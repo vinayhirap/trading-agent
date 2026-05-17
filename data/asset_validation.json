@@ -1,84 +1,84 @@
 {
   "index": {
-    "accuracy": 59.4,
+    "accuracy": 58.5,
     "accuracy_std": 6.6,
     "n_symbols": 5,
-    "n_bars": 3180,
-    "n_features": 84,
+    "n_bars": 3185,
+    "n_features": 85,
     "n_folds_completed": 7,
     "label_horizon": 5,
     "fold_accuracies": [
-      48.9,
-      71.3,
-      64.7,
-      60.7,
-      56.4,
-      57.2,
-      56.7
+      49.7,
+      70.1,
+      63.8,
+      61.1,
+      53.8,
+      59.0,
+      52.3
     ],
     "fold_details": [
       {
         "fold": 1,
-        "accuracy": 0.4887,
-        "n_correct": 194,
-        "n_total": 397,
-        "n_train": 396,
-        "buy_precision": 0.026,
-        "sell_precision": 0.267
+        "accuracy": 0.4975,
+        "n_correct": 198,
+        "n_total": 398,
+        "n_train": 394,
+        "buy_precision": 0.036,
+        "sell_precision": 0.25
       },
       {
         "fold": 2,
-        "accuracy": 0.7128,
-        "n_correct": 283,
-        "n_total": 397,
-        "n_train": 793,
-        "buy_precision": 0.105,
-        "sell_precision": 0.424
+        "accuracy": 0.701,
+        "n_correct": 279,
+        "n_total": 398,
+        "n_train": 792,
+        "buy_precision": 0.111,
+        "sell_precision": 0.418
       },
       {
         "fold": 3,
-        "accuracy": 0.6474,
-        "n_correct": 257,
-        "n_total": 397,
+        "accuracy": 0.6382,
+        "n_correct": 254,
+        "n_total": 398,
         "n_train": 1190,
-        "buy_precision": 0.167,
-        "sell_precision": 0.6
+        "buy_precision": 0.125,
+        "sell_precision": 0.737
       },
       {
         "fold": 4,
-        "accuracy": 0.6071,
-        "n_correct": 241,
-        "n_total": 397,
-        "n_train": 1587,
-        "buy_precision": 0.167,
-        "sell_precision": 0.289
+        "accuracy": 0.6106,
+        "n_correct": 243,
+        "n_total": 398,
+        "n_train": 1588,
+        "buy_precision": 0.152,
+        "sell_precision": 0.255
       },
       {
         "fold": 5,
-        "accuracy": 0.5642,
-        "n_correct": 224,
-        "n_total": 397,
-        "n_train": 1984,
-        "buy_precision": 0.2,
-        "sell_precision": 0.36
+        "accuracy": 0.5377,
+        "n_correct": 214,
+        "n_total": 398,
+        "n_train": 1986,
+        "buy_precision": 0.246,
+        "sell_precision": 0.356
       },
       {
         "fold": 6,
-        "accuracy": 0.5718,
-        "n_correct": 227,
-        "n_total": 397,
-        "n_train": 2381,
-        "buy_precision": 0.303,
-        "sell_precision": 0.306
+        "accuracy": 0.5905,
+        "n_correct": 234,
+        "n_total": 398,
+        "n_train": 2384,
+        "buy_precision": 0.289,
+        "sell_precision": 0.36
       },
       {
         "fold": 7,
-        "accuracy": 0.5668,
-        "n_correct": 225,
-        "n_total": 397,
-        "n_train": 2778,
-        "buy_precision": 0.071,
-        "sell_precision": 0.712
+        "accuracy": 0.5226,
+        "n_correct": 208,
+        "n_total": 398,
+        "n_train": 2782,
+        "buy_precision": 0.085,
+        "sell_precision": 0.667
       }
     ],
     "symbols_ok": [
@@ -92,85 +92,85 @@
     "model_path": "D:\\Project\\trading-agent\\trading-agent\\models\\ensemble_index.pkl"
   },
   "equity": {
-    "accuracy": 51.0,
-    "accuracy_std": 6.0,
+    "accuracy": 52.3,
+    "accuracy_std": 7.7,
     "n_symbols": 25,
-    "n_bars": 14870,
-    "n_features": 85,
+    "n_bars": 14795,
+    "n_features": 84,
     "n_folds_completed": 7,
     "label_horizon": 7,
     "fold_accuracies": [
-      52.4,
-      61.8,
-      44.2,
-      55.6,
-      49.6,
-      50.4,
-      43.2
+      54.6,
+      65.4,
+      41.8,
+      58.6,
+      48.6,
+      53.2,
+      43.6
     ],
     "fold_details": [
       {
         "fold": 1,
-        "accuracy": 0.524,
-        "n_correct": 973,
-        "n_total": 1858,
-        "n_train": 1857,
-        "buy_precision": 0.316,
-        "sell_precision": 0.379
+        "accuracy": 0.546,
+        "n_correct": 1009,
+        "n_total": 1849,
+        "n_train": 1845,
+        "buy_precision": 0.222,
+        "sell_precision": 0.305
       },
       {
         "fold": 2,
-        "accuracy": 0.618,
-        "n_correct": 1148,
-        "n_total": 1858,
-        "n_train": 3715,
-        "buy_precision": 0.311,
-        "sell_precision": 0.634
+        "accuracy": 0.654,
+        "n_correct": 1209,
+        "n_total": 1849,
+        "n_train": 3694,
+        "buy_precision": 0.376,
+        "sell_precision": 0.659
       },
       {
         "fold": 3,
-        "accuracy": 0.442,
-        "n_correct": 821,
-        "n_total": 1858,
-        "n_train": 5573,
-        "buy_precision": 0.391,
-        "sell_precision": 0.279
+        "accuracy": 0.418,
+        "n_correct": 772,
+        "n_total": 1849,
+        "n_train": 5543,
+        "buy_precision": 0.386,
+        "sell_precision": 0.254
       },
       {
         "fold": 4,
-        "accuracy": 0.556,
-        "n_correct": 1033,
-        "n_total": 1858,
-        "n_train": 7431,
-        "buy_precision": 0.083,
-        "sell_precision": 0.686
+        "accuracy": 0.586,
+        "n_correct": 1083,
+        "n_total": 1849,
+        "n_train": 7392,
+        "buy_precision": 0.103,
+        "sell_precision": 0.7
       },
       {
         "fold": 5,
-        "accuracy": 0.496,
-        "n_correct": 921,
-        "n_total": 1858,
-        "n_train": 9289,
-        "buy_precision": 0.165,
-        "sell_precision": 0.293
+        "accuracy": 0.486,
+        "n_correct": 898,
+        "n_total": 1849,
+        "n_train": 9241,
+        "buy_precision": 0.175,
+        "sell_precision": 0.261
       },
       {
         "fold": 6,
-        "accuracy": 0.504,
-        "n_correct": 936,
-        "n_total": 1858,
-        "n_train": 11147,
-        "buy_precision": 0.385,
-        "sell_precision": 0.272
+        "accuracy": 0.532,
+        "n_correct": 983,
+        "n_total": 1849,
+        "n_train": 11090,
+        "buy_precision": 0.443,
+        "sell_precision": 0.284
       },
       {
         "fold": 7,
-        "accuracy": 0.432,
-        "n_correct": 802,
-        "n_total": 1858,
-        "n_train": 13005,
-        "buy_precision": 0.326,
-        "sell_precision": 0.264
+        "accuracy": 0.436,
+        "n_correct": 806,
+        "n_total": 1849,
+        "n_train": 12939,
+        "buy_precision": 0.341,
+        "sell_precision": 0.265
       }
     ],
     "symbols_ok": [
@@ -204,85 +204,85 @@
     "model_path": "D:\\Project\\trading-agent\\trading-agent\\models\\ensemble_equity.pkl"
   },
   "futures": {
-    "accuracy": 53.9,
-    "accuracy_std": 4.9,
+    "accuracy": 55.5,
+    "accuracy_std": 3.9,
     "n_symbols": 5,
     "n_bars": 2576,
-    "n_features": 83,
+    "n_features": 85,
     "n_folds_completed": 7,
     "label_horizon": 7,
     "fold_accuracies": [
-      54.7,
-      45.3,
-      53.4,
-      49.1,
-      55.9,
-      57.1,
-      61.5
+      50.9,
+      52.2,
+      55.3,
+      52.2,
+      56.5,
+      58.7,
+      62.7
     ],
     "fold_details": [
       {
         "fold": 1,
-        "accuracy": 0.5466,
-        "n_correct": 176,
+        "accuracy": 0.5093,
+        "n_correct": 164,
         "n_total": 322,
         "n_train": 315,
-        "buy_precision": 0.308,
-        "sell_precision": 0.292
+        "buy_precision": 0.211,
+        "sell_precision": 0.215
       },
       {
         "fold": 2,
-        "accuracy": 0.4534,
-        "n_correct": 146,
+        "accuracy": 0.5217,
+        "n_correct": 168,
         "n_total": 322,
         "n_train": 637,
-        "buy_precision": 0.278,
-        "sell_precision": 0.098
+        "buy_precision": 0.356,
+        "sell_precision": 0.204
       },
       {
         "fold": 3,
-        "accuracy": 0.5342,
-        "n_correct": 172,
+        "accuracy": 0.5528,
+        "n_correct": 178,
         "n_total": 322,
         "n_train": 959,
-        "buy_precision": 0.194,
-        "sell_precision": 0.5
+        "buy_precision": 0.212,
+        "sell_precision": 0.49
       },
       {
         "fold": 4,
-        "accuracy": 0.4907,
-        "n_correct": 158,
+        "accuracy": 0.5217,
+        "n_correct": 168,
         "n_total": 322,
         "n_train": 1281,
-        "buy_precision": 0.548,
-        "sell_precision": 0.225
+        "buy_precision": 0.568,
+        "sell_precision": 0.234
       },
       {
         "fold": 5,
-        "accuracy": 0.559,
-        "n_correct": 179,
+        "accuracy": 0.5652,
+        "n_correct": 182,
         "n_total": 322,
         "n_train": 1603,
-        "buy_precision": 0.303,
-        "sell_precision": 0.091
+        "buy_precision": 0.267,
+        "sell_precision": 0.127
       },
       {
         "fold": 6,
-        "accuracy": 0.5714,
-        "n_correct": 184,
+        "accuracy": 0.587,
+        "n_correct": 189,
         "n_total": 322,
         "n_train": 1925,
-        "buy_precision": 0.288,
-        "sell_precision": 0.306
+        "buy_precision": 0.353,
+        "sell_precision": 0.344
       },
       {
         "fold": 7,
-        "accuracy": 0.6149,
-        "n_correct": 198,
+        "accuracy": 0.6273,
+        "n_correct": 202,
         "n_total": 322,
         "n_train": 2247,
-        "buy_precision": 0.387,
-        "sell_precision": 0.344
+        "buy_precision": 0.333,
+        "sell_precision": 0.419
       }
     ],
     "symbols_ok": [
@@ -296,76 +296,76 @@
     "model_path": "D:\\Project\\trading-agent\\trading-agent\\models\\ensemble_futures.pkl"
   },
   "crypto": {
-    "accuracy": 46.5,
-    "accuracy_std": 4.1,
+    "accuracy": 47.7,
+    "accuracy_std": 4.7,
     "n_symbols": 5,
     "n_bars": 4860,
     "n_features": 83,
     "n_folds_completed": 7,
     "label_horizon": 3,
     "fold_accuracies": [
-      47.4,
-      40.2,
-      44.6,
-      53.4,
-      44.0,
-      45.2,
+      50.2,
+      42.0,
+      43.6,
+      56.6,
+      45.4,
+      45.0,
       50.8
     ],
     "fold_details": [
       {
         "fold": 1,
-        "accuracy": 0.474,
-        "n_correct": 287,
+        "accuracy": 0.502,
+        "n_correct": 304,
         "n_total": 607,
         "n_train": 608,
-        "buy_precision": 0.231,
-        "sell_precision": 0.415
+        "buy_precision": 0.346,
+        "sell_precision": 0.347
       },
       {
         "fold": 2,
-        "accuracy": 0.402,
-        "n_correct": 244,
+        "accuracy": 0.42,
+        "n_correct": 254,
         "n_total": 607,
         "n_train": 1215,
-        "buy_precision": 0.162,
-        "sell_precision": 0.327
+        "buy_precision": 0.145,
+        "sell_precision": 0.37
       },
       {
         "fold": 3,
-        "accuracy": 0.446,
-        "n_correct": 270,
+        "accuracy": 0.436,
+        "n_correct": 264,
         "n_total": 607,
         "n_train": 1822,
-        "buy_precision": 0.368,
-        "sell_precision": 0.382
+        "buy_precision": 0.346,
+        "sell_precision": 0.396
       },
       {
         "fold": 4,
-        "accuracy": 0.534,
-        "n_correct": 324,
+        "accuracy": 0.566,
+        "n_correct": 343,
         "n_total": 607,
         "n_train": 2429,
-        "buy_precision": 0.121,
-        "sell_precision": 0.603
+        "buy_precision": 0.255,
+        "sell_precision": 0.556
       },
       {
         "fold": 5,
-        "accuracy": 0.44,
-        "n_correct": 267,
+        "accuracy": 0.454,
+        "n_correct": 275,
         "n_total": 607,
         "n_train": 3036,
-        "buy_precision": 0.362,
-        "sell_precision": 0.4
+        "buy_precision": 0.342,
+        "sell_precision": 0.444
       },
       {
         "fold": 6,
-        "accuracy": 0.452,
-        "n_correct": 274,
+        "accuracy": 0.45,
+        "n_correct": 273,
         "n_total": 607,
         "n_train": 3643,
-        "buy_precision": 0.208,
-        "sell_precision": 0.547
+        "buy_precision": 0.175,
+        "sell_precision": 0.592
       },
       {
         "fold": 7,
@@ -373,8 +373,8 @@
         "n_correct": 308,
         "n_total": 607,
         "n_train": 4250,
-        "buy_precision": 0.231,
-        "sell_precision": 0.554
+        "buy_precision": 0.183,
+        "sell_precision": 0.589
       }
     ],
     "symbols_ok": [

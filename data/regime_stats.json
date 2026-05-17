@@ -1,11 +1,11 @@
 {
   "counts": {
-    "RANGING_LOW": 61231,
-    "BULL_TREND": 9788,
-    "RANGING_HIGH": 651,
-    "BEAR_TREND": 630
+    "RANGING_LOW": 97401,
+    "BULL_TREND": 19555,
+    "RANGING_HIGH": 1329,
+    "BEAR_TREND": 1665
   },
-  "total": 72300,
+  "total": 119950,
   "last_regime": "RANGING_LOW",
-  "last_confidence": 0.558
+  "last_confidence": 0.599
 }

@@ -491,3 +491,6 @@ class RealtimeAdvisorService:
             logger.debug("Regime alert err (" + symbol + "): " + str(_rc_err))
 
         return _advice
+
+# Module-level singleton
+realtime_advisor = RealtimeAdvisorService()

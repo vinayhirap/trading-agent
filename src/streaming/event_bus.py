@@ -854,3 +854,6 @@ try:
     import pandas as pd
 except ImportError:
     pass
+
+# Module-level singleton
+event_bus = EventBus()

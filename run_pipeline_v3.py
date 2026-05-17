@@ -90,9 +90,11 @@ def _eval_fold_fast(model, X_te, y_te):
     import numpy as np
     try:
         # Get raw probabilities from XGBoost (fastest path)
+        # EnsembleModel uses _xgb_models (keyed by Regime enum), not _regime_models
+        from src.analysis.regime_detector import Regime
         xgb_model = (
-            model._regime_models.get("TRENDING_UP")
-            or model._regime_models.get("RANGING")
+            model._xgb_models.get(Regime.BULL_TREND)
+            or model._xgb_models.get(Regime.RANGING_LOW)
             or model._global_xgb
         )
         if xgb_model is None:
@@ -253,11 +255,25 @@ def train_asset_class(ac_name, skip_tuning=False, dry_run=False, debug=False):
             # ── Regime series for regime-specific sub-models ─────────────────
             try:
                 close_aligned = df_aligned["close"].reindex(X.index)
-                regime_series = close_aligned.rolling(20).apply(
-                    lambda s: _regime_code(rd, pd.Series(s)), raw=False
-                ).fillna(1)   # 1 = RANGING fallback
-            except Exception:
-                regime_series = pd.Series(1, index=X.index)
+                # Build regime strings via rolling detection
+                # Use raw=False to get pd.Series in the lambda
+                regime_raw = close_aligned.rolling(20).apply(
+                    lambda s: _regime_to_int(_regime_code(rd, s)), raw=False
+                )
+                # Map integers back to regime strings (int codes for rolling compat)
+                # -2=BEAR_TREND, -1=RANGING_HIGH, 0=RANGING_LOW, 1=BULL_TREND  
+                _INT_TO_REGIME = {
+                    2:  "BULL_TREND",
+                    -2: "BEAR_TREND",
+                    1:  "RANGING_LOW",
+                    0:  "RANGING_HIGH",
+                }
+                regime_series = regime_raw.fillna(1).map(
+                    lambda v: _INT_TO_REGIME.get(int(v), "RANGING_LOW")
+                )
+            except Exception as _re:
+                logger.debug(f"regime_series build failed ({_re}) — using RANGING_LOW fallback")
+                regime_series = pd.Series("RANGING_LOW", index=X.index)
 
             nb = int((y == 1).sum())
             nh = int((y == 0).sum())
@@ -422,6 +438,13 @@ def train_asset_class(ac_name, skip_tuning=False, dry_run=False, debug=False):
         "symbols_failed":    [s for s, r in sym_results.items() if not r.get("ok")],
         "model_path":        str(MODEL_PATHS[ac_name]),
     }
+
+
+def _regime_to_int(regime_str: str) -> int:
+    """Convert regime string to int for pandas rolling apply compatibility."""
+    return {"BULL_TREND": 2, "BEAR_TREND": -2, "RANGING_LOW": 1, "RANGING_HIGH": 0}.get(
+        str(regime_str), 1
+    )
 
 
 def _regime_code(rd, close_series):

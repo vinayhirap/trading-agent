@@ -340,10 +340,20 @@ class OptionsOIAnalyzer:
             obj = getattr(angel_one_ticker, "_smart_api", None)
             if obj is None:
                 return None
-            resp = obj.optionGreeks({
-                "name": nse_sym, "expirytype": "NEAR",
-                "strikecount": "20", "sessiontype": "FUT",
-            })
+            # Angel One SmartAPI: use getOptionChainData or optionData
+            # Try multiple method names as API version varies
+            resp = None
+            for method_name in ("optionData", "getOptionChainData", "option_chain_data"):
+                if hasattr(obj, method_name):
+                    try:
+                        resp = getattr(obj, method_name)({
+                            "name": nse_sym, "expirytype": "NEAR",
+                            "strikecount": "20", "sessiontype": "FUT",
+                        })
+                        break
+                    except Exception:
+                        continue
+
             if not resp or resp.get("status") is False:
                 return None
             data = resp.get("data", {})
