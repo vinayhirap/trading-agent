@@ -114,6 +114,7 @@ COMMODITY_CONFIG = {
 _current_tokens: dict[str, dict] = {}
 _last_refresh:   Optional[datetime] = None
 _lock = threading.Lock()
+_fallback_warned: set[str] = set()   # suppress repeated fallback warnings
 
 
 def get_tokens() -> dict[str, dict]:
@@ -247,10 +248,16 @@ def refresh_tokens(instruments: list[dict] | None = None) -> dict[str, dict]:
             existing = _current_tokens.get(commodity)
             if existing:
                 new_tokens[commodity] = existing
-                logger.warning(
-                    f"MCXTokenManager: {commodity} — no new contract found, "
-                    f"keeping {existing['symbol']}"
-                )
+                if commodity not in _fallback_warned:
+                    _fallback_warned.add(commodity)
+                    logger.warning(
+                        f"MCXTokenManager: {commodity} — no new contract found, "
+                        f"keeping {existing['symbol']}"
+                    )
+                else:
+                    logger.debug(
+                        f"MCXTokenManager: {commodity} — still using {existing['symbol']}"
+                    )
             else:
                 # Use hardcoded fallback
                 fallback_token = config["fallback"]
@@ -260,9 +267,15 @@ def refresh_tokens(instruments: list[dict] | None = None) -> dict[str, dict]:
                     "expiry":   datetime.now() + timedelta(days=30),
                     "exchange": config["exchange"],
                 }
-                logger.warning(
-                    f"MCXTokenManager: {commodity} — using fallback token {fallback_token}"
-                )
+                if commodity not in _fallback_warned:
+                    _fallback_warned.add(commodity)
+                    logger.warning(
+                        f"MCXTokenManager: {commodity} — using fallback token {fallback_token}"
+                    )
+                else:
+                    logger.debug(
+                        f"MCXTokenManager: {commodity} — still on fallback token {fallback_token}"
+                    )
 
     with _lock:
         _current_tokens.clear()

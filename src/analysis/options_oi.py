@@ -321,7 +321,11 @@ class OptionsOIAnalyzer:
                 if resp.status_code == 200:
                     return resp.json()
 
-            logger.warning(f"NSE options chain returned {resp.status_code}")
+            # 404 is normal outside NSE market hours (9:15–15:30 IST)
+            if resp.status_code == 404:
+                logger.debug(f"NSE options chain 404 for {nse_sym} — expected outside market hours")
+            else:
+                logger.warning(f"NSE options chain returned {resp.status_code}")
 
         except requests.exceptions.Timeout:
             logger.warning(f"Options chain timeout for {nse_sym}")

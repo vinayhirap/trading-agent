@@ -1,1 +1,306 @@
-s
+{% extends "base.html" %}
+{% block title %}Charts — AI Trading Agent{% endblock %}
+
+{% block content %}
+<div class="page-hd">
+  <div>
+    <div class="page-title">📈 Charts</div>
+    <div class="page-sub">Live TradingView charts · AI signal overlay · Multi-timeframe</div>
+  </div>
+  <div class="page-actions">
+    <select class="sel" id="sym-sel" onchange="loadChart()">
+      <optgroup label="Indices">
+        <option value="NSE:NIFTY">NIFTY 50</option>
+        <option value="NSE:BANKNIFTY">BANK NIFTY</option>
+        <option value="NSE:CNXFINANCE">FINNIFTY</option>
+        <option value="NSE:CNXIT">NIFTY IT</option>
+        <option value="BSE:SENSEX">SENSEX</option>
+      </optgroup>
+      <optgroup label="Commodities">
+        <option value="MCX:GOLD1!">GOLD (MCX)</option>
+        <option value="MCX:SILVER1!">SILVER (MCX)</option>
+        <option value="MCX:CRUDEOIL1!">CRUDE OIL (MCX)</option>
+        <option value="MCX:COPPER1!">COPPER (MCX)</option>
+        <option value="MCX:NATURALGAS1!">NATURAL GAS (MCX)</option>
+      </optgroup>
+      <optgroup label="Crypto">
+        <option value="BINANCE:BTCUSDT">BTC / USDT</option>
+        <option value="BINANCE:ETHUSDT">ETH / USDT</option>
+        <option value="BINANCE:SOLUSDT">SOL / USDT</option>
+        <option value="BINANCE:BNBUSDT">BNB / USDT</option>
+      </optgroup>
+      <optgroup label="Forex">
+        <option value="FX_IDC:USDINR">USD / INR</option>
+        <option value="FX:EURUSD">EUR / USD</option>
+        <option value="FX:GBPUSD">GBP / USD</option>
+      </optgroup>
+      <optgroup label="Large Cap">
+        <option value="NSE:RELIANCE">RELIANCE</option>
+        <option value="NSE:TCS">TCS</option>
+        <option value="NSE:HDFCBANK">HDFC BANK</option>
+        <option value="NSE:INFY">INFOSYS</option>
+        <option value="NSE:ICICIBANK">ICICI BANK</option>
+        <option value="NSE:SBIN">SBI</option>
+        <option value="NSE:WIPRO">WIPRO</option>
+        <option value="NSE:BAJFINANCE">BAJAJ FINANCE</option>
+        <option value="NSE:MARUTI">MARUTI</option>
+        <option value="NSE:AXISBANK">AXIS BANK</option>
+      </optgroup>
+    </select>
+    <select class="sel" id="tf-sel" onchange="loadChart()">
+      <option value="1">1m</option>
+      <option value="5">5m</option>
+      <option value="15">15m</option>
+      <option value="30">30m</option>
+      <option value="60" selected>1h</option>
+      <option value="D">1D</option>
+      <option value="W">1W</option>
+    </select>
+    <select class="sel" id="style-sel" onchange="loadChart()">
+      <option value="1" selected>Candles</option>
+      <option value="8">Heikin Ashi</option>
+      <option value="2">Line</option>
+      <option value="3">Area</option>
+      <option value="9">Hollow Candles</option>
+    </select>
+    <button class="btn btn-ghost btn-sm" onclick="loadChart()">↻ Refresh</button>
+  </div>
+</div>
+
+<!-- AI Signal bar for current symbol -->
+<div id="signal-bar" style="display:none;margin-bottom:14px">
+  <div class="card" style="padding:12px 18px;display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+    <div style="font-size:11px;color:var(--txt-3);text-transform:uppercase;letter-spacing:.08em">AI Signal</div>
+    <div id="sig-badge" class="badge" style="font-size:13px;font-weight:600">—</div>
+    <div style="display:flex;align-items:center;gap:8px;min-width:120px">
+      <div id="sig-bar-fill" style="height:4px;width:0%;background:var(--green);border-radius:2px;transition:width .4s"></div>
+      <div id="sig-conf" class="mono" style="font-size:11px;color:var(--txt-2)">—</div>
+    </div>
+    <div style="display:flex;gap:16px;font-size:11px;color:var(--txt-2)">
+      <span>RSI <span id="sig-rsi" class="mono">—</span></span>
+      <span>ADX <span id="sig-adx" class="mono">—</span></span>
+      <span>Regime <span id="sig-regime" class="mono">—</span></span>
+      <span>Session <span id="sig-session" class="mono">—</span></span>
+    </div>
+    <div style="margin-left:auto;font-size:11px;color:var(--txt-3)" id="sig-updated">—</div>
+  </div>
+</div>
+
+<!-- Chart container -->
+<div class="card" style="padding:0;overflow:hidden;height:600px;position:relative">
+  <div id="tv-container" style="width:100%;height:100%"></div>
+  <div id="chart-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg-1);z-index:10;flex-direction:column;gap:12px">
+    <div class="spin" style="width:32px;height:32px;border-width:3px"></div>
+    <div class="dim" style="font-size:12px">Loading chart…</div>
+  </div>
+</div>
+
+<!-- Multi-chart grid for quick overview -->
+<div style="margin-top:18px">
+  <div class="section-hd">Market Overview — Quick Charts</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-top:10px" id="mini-grid"></div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const MINI_CHARTS = [
+  {sym:"NSE:NIFTY",      lbl:"NIFTY 50",     key:"NIFTY50"},
+  {sym:"NSE:BANKNIFTY",  lbl:"BANK NIFTY",   key:"BANKNIFTY"},
+  {sym:"MCX:GOLD1!",     lbl:"GOLD (MCX)",   key:"GOLD"},
+  {sym:"MCX:CRUDEOIL1!", lbl:"CRUDE OIL",    key:"CRUDEOIL"},
+  {sym:"BINANCE:BTCUSDT",lbl:"BTC / USDT",   key:"BTC"},
+  {sym:"BINANCE:ETHUSDT",lbl:"ETH / USDT",   key:"ETH"},
+];
+
+function tvTheme() {
+  return {
+    theme: "dark",
+    toolbar_bg: "#0b0b14",
+    backgroundColor: "rgba(6,6,12,1)",
+    gridColor: "rgba(255,255,255,0.04)",
+  };
+}
+
+function loadChart() {
+  const sym   = document.getElementById("sym-sel").value;
+  const tf    = document.getElementById("tf-sel").value;
+  const style = document.getElementById("style-sel").value;
+  const cont  = document.getElementById("tv-container");
+  const loading = document.getElementById("chart-loading");
+
+  loading.style.display = "flex";
+  cont.innerHTML = "";
+
+  // TradingView widget embed
+  const script = document.createElement("script");
+  script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+  script.async = true;
+  script.innerHTML = JSON.stringify({
+    autosize: true,
+    symbol: sym,
+    interval: tf,
+    timezone: "Asia/Kolkata",
+    style: style,
+    locale: "en",
+    enable_publishing: false,
+    hide_top_toolbar: false,
+    hide_legend: false,
+    save_image: true,
+    hide_side_toolbar: false,
+    allow_symbol_change: true,
+    studies: ["RSI@tv-basicstudies", "MACD@tv-basicstudies", "ADX@tv-basicstudies"],
+    container_id: "tv-main-chart",
+    ...tvTheme()
+  });
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "tradingview-widget-container";
+  wrapper.style.width = "100%";
+  wrapper.style.height = "100%";
+  wrapper.id = "tv-main-chart";
+  wrapper.appendChild(script);
+  cont.appendChild(wrapper);
+
+  setTimeout(() => { loading.style.display = "none"; }, 1500);
+
+  // Fetch AI signal for the selected symbol
+  const selOpt = document.getElementById("sym-sel").selectedOptions[0];
+  const tvSym  = selOpt.value;
+  // Map TradingView symbol → our API key
+  const TV_TO_API = {
+    "NSE:NIFTY":        "NIFTY50",
+    "NSE:BANKNIFTY":    "BANKNIFTY",
+    "NSE:CNXFINANCE":   "FINNIFTY",
+    "NSE:CNXIT":        "NIFTYIT",
+    "BSE:SENSEX":       "SENSEX",
+    "MCX:GOLD1!":       "GOLD",
+    "MCX:SILVER1!":     "SILVER",
+    "MCX:CRUDEOIL1!":   "CRUDEOIL",
+    "MCX:COPPER1!":     "COPPER",
+    "MCX:NATURALGAS1!": "NATURALGAS",
+    "BINANCE:BTCUSDT":  "BTC",
+    "BINANCE:ETHUSDT":  "ETH",
+    "BINANCE:SOLUSDT":  "SOL",
+    "BINANCE:BNBUSDT":  "BNB",
+    "FX_IDC:USDINR":    "USDINR",
+    "FX:EURUSD":        "EURUSD",
+    "FX:GBPUSD":        "GBPUSD",
+    "NSE:RELIANCE":     "RELIANCE",
+    "NSE:TCS":          "TCS",
+    "NSE:HDFCBANK":     "HDFCBANK",
+    "NSE:INFY":         "INFY",
+    "NSE:ICICIBANK":    "ICICIBANK",
+    "NSE:SBIN":         "SBIN",
+    "NSE:WIPRO":        "WIPRO",
+    "NSE:BAJFINANCE":   "BAJFINANCE",
+    "NSE:MARUTI":       "MARUTI",
+    "NSE:AXISBANK":     "AXISBANK",
+  };
+  const apiKey = TV_TO_API[tvSym];
+  if (apiKey) fetchSignal(apiKey);
+}
+
+function fetchSignal(sym) {
+  fetch(`/api/signals?symbols=${sym}`)
+    .then(r => r.json())
+    .then(data => {
+      const s = data[sym] || data[Object.keys(data)[0]];
+      if (!s) return;
+      const bar = document.getElementById("signal-bar");
+      bar.style.display = "block";
+      const action = s.action || "HOLD";
+      const conf   = Math.round((s.confidence || 0.5) * 100);
+      const isBuy  = action.includes("BUY") || action.includes("CALL");
+      const isSell = action.includes("SELL") || action.includes("PUT");
+      const badge  = document.getElementById("sig-badge");
+      badge.textContent = action;
+      badge.style.color      = isBuy ? "var(--green)" : isSell ? "var(--red)" : "var(--txt-2)";
+      badge.style.background = isBuy ? "var(--green-dim)" : isSell ? "var(--red-dim)" : "rgba(255,255,255,0.04)";
+      badge.style.padding    = "3px 10px";
+      badge.style.borderRadius = "4px";
+      badge.style.fontSize   = "12px";
+      badge.style.fontWeight = "600";
+      badge.style.letterSpacing = "0.06em";
+      const fill = document.getElementById("sig-bar-fill");
+      fill.style.width      = conf + "%";
+      fill.style.background = action.includes("BUY") ? "var(--green)" : action.includes("SELL") ? "var(--red)" : "var(--txt-3)";
+      document.getElementById("sig-conf").textContent    = conf + "%";
+      document.getElementById("sig-rsi").textContent     = s.rsi ? s.rsi.toFixed(1) : "—";
+      document.getElementById("sig-adx").textContent     = s.adx ? s.adx.toFixed(1) : "—";
+      document.getElementById("sig-regime").textContent  = (s.regime || "—").replace("_", " ");
+      document.getElementById("sig-session").textContent = s.session_label || "—";
+      if (s.updated_at) {
+        const d = new Date(s.updated_at);
+        document.getElementById("sig-updated").textContent = "Updated " + d.toLocaleTimeString("en-IN");
+      }
+    })
+    .catch(() => {});
+}
+
+function buildMiniCharts() {
+  const grid = document.getElementById("mini-grid");
+  grid.innerHTML = "";
+  MINI_CHARTS.forEach(({sym, lbl, key}) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.cssText = "padding:0;overflow:hidden;height:200px;cursor:pointer;position:relative";
+    card.onclick = () => {
+      document.getElementById("sym-sel").value = sym;
+      loadChart();
+      window.scrollTo({top:0, behavior:"smooth"});
+    };
+
+    const label = document.createElement("div");
+    label.style.cssText = "position:absolute;top:8px;left:10px;z-index:5;font-size:11px;font-weight:600;color:var(--txt);background:rgba(6,6,12,.75);padding:2px 8px;border-radius:4px;pointer-events:none";
+    label.textContent = lbl;
+
+    const script = document.createElement("script");
+    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js";
+    script.async = true;
+    const cId = "tv-mini-" + key;
+    script.innerHTML = JSON.stringify({
+      symbol: sym,
+      width: "100%",
+      height: 200,
+      locale: "en",
+      dateRange: "1D",
+      colorTheme: "dark",
+      trendLineColor: key === "BTC" || key === "ETH" ? "#4488ff" : "#00e87a",
+      underLineColor: "rgba(0,0,0,0)",
+      underLineBottomColor: "rgba(0,0,0,0)",
+      isTransparent: true,
+      autosize: true,
+      container_id: cId,
+      largeChartUrl: "",
+      noTimeScale: false,
+    });
+
+    const wrap = document.createElement("div");
+    wrap.className = "tradingview-widget-container";
+    wrap.style.cssText = "width:100%;height:200px";
+    wrap.id = cId;
+    wrap.appendChild(script);
+
+    card.appendChild(label);
+    card.appendChild(wrap);
+    grid.appendChild(card);
+  });
+}
+
+// Init
+loadChart();
+buildMiniCharts();
+
+// Refresh signal every 30s
+setInterval(() => {
+  const selOpt = document.getElementById("sym-sel").selectedOptions[0];
+  const TV_TO_API = {
+    "NSE:NIFTY":"NIFTY50","NSE:BANKNIFTY":"BANKNIFTY","MCX:GOLD1!":"GOLD",
+    "MCX:CRUDEOIL1!":"CRUDEOIL","BINANCE:BTCUSDT":"BTC","BINANCE:ETHUSDT":"ETH"
+  };
+  const k = TV_TO_API[selOpt?.value];
+  if (k) fetchSignal(k);
+}, 30000);
+</script>
+{% endblock %}

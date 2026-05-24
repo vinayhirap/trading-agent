@@ -280,6 +280,55 @@ class RealtimeAdvisorService:
             elapsed = time.time() - started
             time.sleep(max(0.5, self.POLL_SECONDS - elapsed))
 
+    # ── MCX / yfinance daily-bar fallback tickers ─────────────────────────────
+    _MCX_DAILY_TICKERS: dict[str, str] = {
+        "GOLD":       "GC=F",
+        "SILVER":     "SI=F",
+        "CRUDEOIL":   "CL=F",
+        "COPPER":     "HG=F",
+        "NATURALGAS": "NG=F",
+    }
+
+    def _get_live_candles(self, symbol: str) -> tuple[pd.DataFrame, str]:
+        """
+        Return (OHLCV DataFrame, source_label) for a symbol.
+
+        Strategy (in order):
+        1. Daily bars via DataManager (parquet cache + yfinance fetch).
+           This is reliable for all symbols and gives enough history for
+           feature engineering.  Live price is then patched in from
+           price_store so the last row reflects the current tick.
+        2. On failure, return empty DataFrame so _compute_advice skips.
+        """
+        sym = symbol.upper()
+        cache_key = (sym, "1d")
+        now = time.time()
+
+        # Serve from bar-cache if fresh (< BAR_CACHE_TTL_SECONDS)
+        if cache_key in self._bar_cache:
+            df_cached, ts_cached = self._bar_cache[cache_key]
+            if now - ts_cached < self.BAR_CACHE_TTL_SECONDS:
+                return df_cached, "cache"
+
+        try:
+            from src.data.models import Interval
+            df = self._dm.get_ohlcv(symbol, interval=Interval.D1, days_back=120)
+            if df.empty or len(df) < 20:
+                return pd.DataFrame(), "no_data"
+
+            # Patch latest close with live tick so signal reflects current price
+            live_px = price_store.get(sym, fallback=False)
+            if live_px and live_px > 0:
+                df = df.copy()
+                df.iloc[-1, df.columns.get_loc("close")] = live_px
+
+            self._bar_cache[cache_key] = (df, now)
+            return df, "daily+live"
+
+        except Exception as e:
+            logger.debug(f"RealtimeAdvisor _get_live_candles({symbol}): {e}")
+            return pd.DataFrame(), "error"
+
     def _compute_advice(self, symbol: str) -> RealtimeAdvice | None:
         candles, source = self._get_live_candles(symbol)
         if candles.empty or len(candles) < 20:

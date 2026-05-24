@@ -111,8 +111,7 @@ def _start_background_services():
 
         try:
             from src.streaming.event_bus import event_bus
-            import threading as _t
-            _t.Thread(target=event_bus.start, daemon=True, name="EventBus").start()
+            event_bus.start_in_thread()
             print("✅ EventBus: started")
         except Exception as e:
             print(f"⚠️  EventBus: {e}")

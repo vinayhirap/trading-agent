@@ -339,11 +339,19 @@ class PriceStore:
         def _poll_loop():
             import time
             import yfinance as yf
-            from src.data.models import ALL_SYMBOLS
+            from src.data.models import ALL_SYMBOLS, AssetClass
 
+            # MCX futures and other non-equity tickers don't support
+            # yf.download(period="1d", interval="1m") — they cause
+            # "possibly delisted" spam. Exclude them; their prices come
+            # from the Angel One WebSocket (MCXTokenManager).
+            _SKIP_IN_BATCH: set[str] = set()
             yf_map: dict[str, str] = {}
             for sym in symbols:
-                info   = ALL_SYMBOLS.get(sym)
+                info = ALL_SYMBOLS.get(sym)
+                if info and info.asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO):
+                    _SKIP_IN_BATCH.add(sym.upper())
+                    continue
                 yf_sym = info.symbol if info else f"{sym}.NS"
                 yf_map[sym.upper()] = yf_sym
 
@@ -351,6 +359,9 @@ class PriceStore:
 
             while True:
                 try:
+                    if not all_yf:
+                        time.sleep(interval_seconds)
+                        continue
                     raw = yf.download(
                         all_yf,
                         period      = "1d",
