@@ -14,7 +14,7 @@ All commands are for the VS Code terminal (PowerShell), from:
 | Start the dashboard | `powershell -ExecutionPolicy Bypass -File .\win\run.ps1` |
 | Size a share trade | `powershell -ExecutionPolicy Bypass -File .\win\plan.ps1 --capital 25000 --entry 250 --stop 238` |
 | Size an option trade | `powershell -ExecutionPolicy Bypass -File .\win\plan.ps1 --capital 25000 --entry 100 --stop 70 --product options --lot 65` |
-| Backtest NSP | `.\.venv\Scripts\python.exe scripts\nsp_backtest.py --scale 0.01` |
+| Backtest NSP | `.\venv\Scripts\python.exe scripts\nsp_backtest.py --scale 0.01` |
 | Long-term shortlist | `powershell -ExecutionPolicy Bypass -File .\win\screen.ps1` |
 | Reset paper account | `powershell -ExecutionPolicy Bypass -File .\win\reset_paper.ps1` |
 

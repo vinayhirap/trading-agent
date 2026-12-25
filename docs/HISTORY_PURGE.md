@@ -7,7 +7,7 @@ Old copies (forks, clones, GitHub caches) can still hold the data; ask GitHub Su
 # 1. Back up personal files from your working folder
 cd D:\Project\trading-agent\trading-agent
 New-Item -ItemType Directory -Force $HOME\trading-backup
-Copy-Item .env, data\groww_holdings.json, data\paper_trades.json $HOME\trading-backup -ErrorAction SilentlyContinue
+Copy-Item .env, data\groww_holdings.json, data\paper_trades.json, data\learning_v2.json $HOME\trading-backup -ErrorAction SilentlyContinue
 
 # 2. Rewrite a separate mirror clone (your working folder is not touched)
 py -m pip install git-filter-repo
@@ -27,4 +27,10 @@ Copy-Item $HOME\trading-backup\.env trading-agent\
 Copy-Item $HOME\trading-backup\*.json trading-agent\data\
 ```
 
-Then recreate `.venv` with `win\setup.ps1`, and delete `trading-agent-old` once all works.
+Then recreate the virtual environment, and delete `trading-agent-old` once all works:
+
+```powershell
+cd trading-agent
+py -3.13 -m venv venv
+powershell -ExecutionPolicy Bypass -File .\win\setup.ps1
+```

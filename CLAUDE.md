@@ -6,7 +6,7 @@ Branch: `safety-fixes` if it exists on GitHub, otherwise `main`. Say which one y
 If `safety-fixes` is missing on GitHub, tell me: my local work is not pushed.
 
 ## Owner setup
-- Windows 11, VS Code, PowerShell, Python 3.13, venv in `.venv`
+- Windows 11, VS Code, PowerShell, Python 3.13, venv in `venv`
 - Broker: Angel One (SmartAPI). TradingView Essential.
 - Starting capital: Rs 10,000-25,000
 - Run: `python run.py` -> http://127.0.0.1:8010
