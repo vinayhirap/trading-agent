@@ -1,0 +1,403 @@
+{% extends "base.html" %}
+{% block title %}NSP Signals — AI Trading Agent{% endblock %}
+
+{% block extra_css %}
+/* ── NSP page CSS ──────────────────────────────────────────────── */
+.nsp-hero{
+  display:flex;align-items:center;justify-content:space-between;
+  background:var(--bg-3);border:1px solid var(--border);border-radius:8px;
+  padding:14px 18px;margin-bottom:18px;gap:12px;
+}
+.nsp-hero-left{display:flex;align-items:center;gap:12px}
+.nsp-badge{
+  font-size:9px;font-weight:800;letter-spacing:.12em;
+  background:var(--blue-dim);color:var(--blue);
+  padding:3px 9px;border-radius:3px;
+}
+.nsp-title{font-size:15px;font-weight:700;color:var(--txt)}
+.nsp-sub{font-size:10px;color:var(--txt-2);margin-top:2px}
+
+/* Global kill-switch pill */
+.kill-pill{
+  display:flex;align-items:center;gap:8px;
+  background:var(--bg-4);border-radius:20px;padding:6px 14px;
+  font-size:11px;font-weight:600;cursor:pointer;user-select:none;
+  border:1px solid var(--border);transition:all .2s;
+}
+.kill-pill.on {border-color:var(--green);color:var(--green)}
+.kill-pill.off{border-color:var(--red);  color:var(--red)}
+.kill-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.kill-pill.on  .kill-dot{background:var(--green);box-shadow:0 0 6px var(--green)}
+.kill-pill.off .kill-dot{background:var(--red);}
+
+/* Watchlist grid */
+.wl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:700px){.wl-grid{grid-template-columns:1fr}}
+
+/* Symbol card */
+.sym-card{
+  background:var(--bg-3);border:1px solid var(--border);border-radius:7px;
+  padding:12px 14px;display:flex;flex-direction:column;gap:8px;
+  transition:border-color .2s,box-shadow .2s;
+}
+.sym-card.enabled {border-left:3px solid var(--green)}
+.sym-card.disabled{border-left:3px solid var(--border);opacity:.6}
+
+.sym-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sym-name{font-size:13px;font-weight:700;color:var(--txt);letter-spacing:.02em}
+.sym-conf-badge{
+  font-size:9px;font-weight:700;padding:2px 7px;border-radius:3px;
+  background:var(--bg-4);color:var(--txt-2);
+}
+.sym-conf-badge.custom{background:var(--blue-dim);color:var(--blue)}
+
+/* Signal last fired */
+.sym-signal{
+  font-size:10px;padding:4px 8px;border-radius:4px;
+  display:flex;align-items:center;gap:6px;
+}
+.sym-signal.buy {background:var(--green-dim);color:var(--green)}
+.sym-signal.sell{background:var(--red-dim);  color:var(--red)}
+.sym-signal.none{color:var(--txt-3);font-style:italic}
+
+/* Toggle switch */
+.tog{position:relative;width:34px;height:18px;flex-shrink:0;cursor:pointer}
+.tog input{opacity:0;width:0;height:0;position:absolute}
+.tog-track{
+  position:absolute;inset:0;border-radius:9px;
+  background:var(--bg-5,#2a2a2a);border:1px solid var(--border);
+  transition:background .2s,border-color .2s;
+}
+.tog input:checked ~ .tog-track{background:var(--green-dim);border-color:var(--green)}
+.tog-knob{
+  position:absolute;top:2px;left:2px;width:12px;height:12px;
+  border-radius:50%;background:var(--txt-3);transition:transform .2s,background .2s;
+}
+.tog input:checked ~ .tog-knob{transform:translateX(16px);background:var(--green)}
+
+/* Conf editor inline */
+.conf-row{display:flex;align-items:center;gap:6px}
+.conf-inp{
+  width:52px;background:var(--bg-4);border:1px solid var(--border);
+  color:var(--txt);border-radius:4px;padding:3px 6px;
+  font-size:11px;font-family:var(--font-mono,monospace);
+}
+.conf-inp:focus{outline:none;border-color:var(--blue)}
+
+/* Add symbol panel */
+.add-panel{background:var(--bg-3);border:1px solid var(--border);border-radius:7px;padding:14px}
+.add-panel .card-hd{margin-bottom:12px}
+.sym-sel{
+  width:100%;background:var(--bg-4);border:1px solid var(--border);
+  color:var(--txt);border-radius:5px;padding:7px 10px;font-size:12px;
+  margin-bottom:8px;
+}
+.sym-sel:focus{outline:none;border-color:var(--blue)}
+
+/* Status strip */
+.status-strip{
+  display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+  font-size:10px;color:var(--txt-2);
+  background:var(--bg-3);border:1px solid var(--border);
+  border-radius:6px;padding:8px 14px;margin-bottom:14px;
+}
+.strip-pill{
+  background:var(--bg-4);border-radius:12px;padding:2px 9px;
+  font-weight:600;color:var(--txt);
+}
+
+/* Empty state */
+.wl-empty{
+  text-align:center;padding:40px 20px;color:var(--txt-3);
+  font-size:12px;
+}
+{% endblock %}
+
+{% block content %}
+<div class="page-hd">
+  <div>
+    <div class="page-title">NSP v40 Signals</div>
+    <div class="page-sub">Nifty Signal Pro · multi-symbol watchlist · Telegram alerts</div>
+  </div>
+  <div class="page-actions">
+    <button class="btn btn-ghost btn-sm" onclick="load()">↻ Refresh</button>
+  </div>
+</div>
+
+<!-- Hero strip -->
+<div class="nsp-hero">
+  <div class="nsp-hero-left">
+    <div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+        <span class="nsp-badge">NSP v40</span>
+        <span class="nsp-title">Nifty Signal Pro</span>
+      </div>
+      <div class="nsp-sub">5-min bars · EMA/ST/VWAP/ADX/BB · 15-min HTF confluence · ATR-adaptive SL</div>
+    </div>
+  </div>
+  <!-- Global kill-switch -->
+  <div id="kill-pill" class="kill-pill on" onclick="toggleGlobal()" title="Master on/off for ALL NSP alerts">
+    <div class="kill-dot"></div>
+    <span id="kill-label">NSP ON</span>
+  </div>
+</div>
+
+<!-- Status strip -->
+<div class="status-strip">
+  <span>Active symbols:</span>
+  <span id="strip-active" class="strip-pill">…</span>
+  <span style="margin-left:4px">Session:</span>
+  <span id="strip-session" class="strip-pill">…</span>
+  <span style="margin-left:4px">Fires every 5 min · 09:15–15:00 IST · Mon–Fri</span>
+</div>
+
+<div class="g2" style="align-items:start;gap:16px">
+
+  <!-- LEFT: active watchlist -->
+  <div>
+    <div class="card-hd" style="margin-bottom:10px">
+      Watchlist
+      <span class="dim" id="wl-count" style="font-size:10px">0 symbols</span>
+    </div>
+    <div id="wl-grid" class="wl-grid">
+      <div class="wl-empty">Loading…</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: add symbol + info -->
+  <div style="display:flex;flex-direction:column;gap:12px">
+
+    <!-- Add symbol panel -->
+    <div class="add-panel">
+      <div class="card-hd">Add Symbol</div>
+
+      <label class="lbl">Symbol</label>
+      <select class="sym-sel" id="add-sym">
+        <option value="">— select —</option>
+      </select>
+
+      <label class="lbl">Min Confidence % <span class="dim">(leave blank → use global 70%)</span></label>
+      <input class="inp" id="add-conf" type="number" min="60" max="95" placeholder="70"
+             style="margin-bottom:10px">
+
+      <button class="btn btn-primary" style="width:100%;justify-content:center"
+              onclick="addSym()">+ Add to Watchlist</button>
+    </div>
+
+    <!-- Info card -->
+    <div class="card" style="font-size:11px;color:var(--txt-2);line-height:1.7">
+      <div class="card-hd" style="margin-bottom:8px">How it works</div>
+      <div>Each symbol runs the full NSP v40 logic:</div>
+      <ul style="margin:6px 0 0 16px;padding:0">
+        <li>5-min OHLCV from Angel One / yfinance</li>
+        <li>10-component confidence score (max 100)</li>
+        <li>15-min HTF confluence bias</li>
+        <li>Regime-adaptive min confidence threshold</li>
+        <li>Cooldown · same-zone · transition gates</li>
+        <li>SL / T1 / T2 calculated per ATR</li>
+        <li>Telegram alert fires on BUY or SELL signal</li>
+      </ul>
+      <div style="margin-top:10px;padding:8px;background:var(--bg-4);border-radius:5px">
+        🔔 Signals go to your configured Telegram bot.<br>
+        Toggle any symbol off to silence it without removing it.
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+let _state = { global_enabled: true, entries: [], supported: [] };
+
+// ── Load watchlist from API ───────────────────────────────────────────────
+async function load() {
+  try {
+    const r = await fetch('/api/nsp/watchlist');
+    const d = await r.json();
+    if (!d.ok) { showErr(d.error); return; }
+    _state = d;
+    renderKill(d.global_enabled);
+    renderStrip(d);
+    renderGrid(d.entries);
+    populateAddSelect(d.supported, d.entries.map(e => e.symbol));
+  } catch(e) { showErr(e.message); }
+}
+
+// ── Kill-switch ───────────────────────────────────────────────────────────
+async function toggleGlobal() {
+  const newVal = !_state.global_enabled;
+  const r = await fetch('/api/nsp/global', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({enabled: newVal})
+  });
+  const d = await r.json();
+  if (d.ok) { _state.global_enabled = d.global_enabled; renderKill(d.global_enabled); renderStrip(_state); }
+}
+
+function renderKill(on) {
+  const pill  = document.getElementById('kill-pill');
+  const label = document.getElementById('kill-label');
+  pill.className = 'kill-pill ' + (on ? 'on' : 'off');
+  label.textContent = on ? 'NSP ON' : 'NSP OFF';
+}
+
+// ── Status strip ──────────────────────────────────────────────────────────
+function renderStrip(d) {
+  const active = d.entries.filter(e => e.enabled && d.global_enabled).length;
+  document.getElementById('strip-active').textContent =
+    d.global_enabled ? `${active} / ${d.entries.length}` : 'paused (global OFF)';
+
+  const now = new Date();
+  // Convert to IST (UTC+5:30)
+  const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60000);
+  const h = ist.getHours(), m = ist.getMinutes(), dow = ist.getDay();
+  const inSess = dow >= 1 && dow <= 5 &&
+                 (h > 9 || (h === 9 && m >= 15)) &&
+                 (h < 15 || (h === 15 && m === 0));
+  const el = document.getElementById('strip-session');
+  el.textContent = inSess ? '🟢 Active' : '⚫ Closed';
+  el.style.color = inSess ? 'var(--green)' : 'var(--txt-3)';
+}
+
+// ── Watchlist grid ────────────────────────────────────────────────────────
+function renderGrid(entries) {
+  const grid = document.getElementById('wl-grid');
+  const cnt  = document.getElementById('wl-count');
+  cnt.textContent = `${entries.length} symbol${entries.length !== 1 ? 's' : ''}`;
+
+  if (entries.length === 0) {
+    grid.innerHTML = '<div class="wl-empty">No symbols yet. Add one →</div>';
+    return;
+  }
+
+  grid.innerHTML = entries.map(e => {
+    const isDefault = e.symbol === 'NIFTY50';
+    const confLabel = e.min_conf
+      ? `<span class="sym-conf-badge custom">${e.min_conf}% min</span>`
+      : `<span class="sym-conf-badge">global 70%</span>`;
+    const sig = e.last_signal;
+    let sigHtml = '<span class="sym-signal none">No signal yet</span>';
+    if (sig) {
+      const cls  = sig.kind === 'BUY' ? 'buy' : 'sell';
+      const icon = sig.kind === 'BUY' ? '▲' : '▼';
+      const t    = new Date(sig.time);
+      const ts   = t.toLocaleString('en-IN', {timeZone:'Asia/Kolkata',
+        day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
+      const sc   = sig.kind === 'BUY' ? sig.buy_sc : sig.sell_sc;
+      sigHtml = `<span class="sym-signal ${cls}">${icon} ${sig.kind} ${sc}% · ${ts}</span>`;
+    }
+
+    return `
+    <div class="sym-card ${e.enabled ? 'enabled' : 'disabled'}" id="card-${e.symbol}">
+      <div class="sym-row">
+        <span class="sym-name">${e.symbol}</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          ${confLabel}
+          <label class="tog" title="${e.enabled ? 'Click to disable' : 'Click to enable'}">
+            <input type="checkbox" ${e.enabled ? 'checked' : ''}
+                   onchange="toggleSym('${e.symbol}')">
+            <div class="tog-track"></div>
+            <div class="tog-knob"></div>
+          </label>
+        </div>
+      </div>
+      ${sigHtml}
+      <div class="conf-row">
+        <span style="font-size:10px;color:var(--txt-2)">Min conf:</span>
+        <input class="conf-inp" type="number" min="60" max="95"
+               value="${e.min_conf || ''}" placeholder="70"
+               id="conf-${e.symbol}"
+               onkeydown="if(event.key==='Enter') saveConf('${e.symbol}')">
+        <button class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:10px"
+                onclick="saveConf('${e.symbol}')">Set</button>
+        ${!isDefault
+          ? `<button class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:10px;color:var(--red)"
+                     onclick="removeSym('${e.symbol}')">✕</button>`
+          : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Add select dropdown ───────────────────────────────────────────────────
+function populateAddSelect(supported, existing) {
+  const sel = document.getElementById('add-sym');
+  const available = supported.filter(s => !existing.includes(s));
+  sel.innerHTML = '<option value="">— select —</option>' +
+    available.map(s => `<option value="${s}">${s}</option>`).join('');
+}
+
+// ── Actions ───────────────────────────────────────────────────────────────
+async function addSym() {
+  const symbol   = document.getElementById('add-sym').value.trim();
+  const confRaw  = document.getElementById('add-conf').value.trim();
+  const min_conf = confRaw ? parseInt(confRaw) : null;
+  if (!symbol) { alert('Pick a symbol first'); return; }
+
+  const r = await fetch('/api/nsp/add', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({symbol, min_conf})
+  });
+  const d = await r.json();
+  if (d.ok) { document.getElementById('add-conf').value=''; load(); }
+  else       { alert('Error: ' + d.error); }
+}
+
+async function removeSym(symbol) {
+  if (!confirm(`Remove ${symbol} from NSP watchlist?`)) return;
+  const r = await fetch('/api/nsp/remove', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({symbol})
+  });
+  const d = await r.json();
+  if (d.ok) load();
+  else       alert('Error: ' + d.error);
+}
+
+async function toggleSym(symbol) {
+  const r = await fetch('/api/nsp/toggle', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({symbol})
+  });
+  const d = await r.json();
+  if (d.ok) {
+    // Update local state + re-render without full reload for snappiness
+    const entry = _state.entries.find(e => e.symbol === symbol);
+    if (entry) entry.enabled = d.entry.enabled;
+    renderGrid(_state.entries);
+    renderStrip(_state);
+  }
+}
+
+async function saveConf(symbol) {
+  const raw      = document.getElementById('conf-' + symbol).value.trim();
+  const min_conf = raw ? parseInt(raw) : null;
+  const r = await fetch('/api/nsp/set_conf', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({symbol, min_conf})
+  });
+  const d = await r.json();
+  if (d.ok) {
+    const entry = _state.entries.find(e => e.symbol === symbol);
+    if (entry) entry.min_conf = d.entry.min_conf;
+    renderGrid(_state.entries);
+  } else {
+    alert('Error: ' + d.error);
+  }
+}
+
+function showErr(msg) {
+  document.getElementById('wl-grid').innerHTML =
+    `<div class="wl-empty" style="color:var(--red)">Error: ${msg}</div>`;
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────
+load();
+setInterval(load, 30000);   // refresh every 30 s to pick up last_signal updates
+</script>
+{% endblock %}
