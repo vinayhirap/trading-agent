@@ -37,3 +37,6 @@ Thumbs.db
 data/edge_report.json
 data/screener_results.csv
 data/paper_trades.backup-*.json
+
+data/groww_holdings.json
+data/paper_trades.json
