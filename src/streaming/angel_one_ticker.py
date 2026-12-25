@@ -204,7 +204,7 @@ class AngelOneTicker:
 
             self._auth_token = data["data"]["jwtToken"]
             self._feed_token = data["data"]["feedToken"]
-            logger.info(f"AngelOneTicker: authenticated | client={settings.ANGEL_CLIENT_ID}")
+            logger.info(f"AngelOneTicker: authenticated")
             return True
 
         except ImportError:

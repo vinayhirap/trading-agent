@@ -37,10 +37,16 @@ added; dead old risk engine and trading loop removed; `pipeline_out.txt` untrack
 
 Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed symbols.
 
+### NSP backtest, run by owner 26 Dec 2026
+NIFTY50 5-minute, Angel One, 26 Dec 2025 to 24 Dec 2026, Rs 25,000, ETF-scale, 0.05% slippage.
+572 trades, win rate 11.7% after costs, expectancy -Rs 36.62, net -Rs 20,949 (charges Rs 17,712),
+return and max drawdown 83.8%, buy-and-hold -3.76%, every month negative. FAILED.
+Do not tune settings on this same year and call it a pass.
+
 ### Open flaws
 | Severity | Flaw |
 |---|---|
-| High | NSP backtest tool exists but has not been run on real candles: NSP is unproven |
+| High | NSP failed its backtest (below): do not trade its signals |
 | High | Git history holds holdings until the owner runs `docs/HISTORY_PURGE.md` |
 | Medium | MCX signals and backtests use US dollar futures, not MCX rupee prices |
 | Medium | Market hours assume 15:30 close; check current closing-auction and F&O timings |
@@ -62,7 +68,7 @@ Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 - Intraday costs and noise make it the lowest priority.
 
 ## Next
-1. Run `python scripts/nsp_backtest.py --days 365 --capital 25000 --scale 0.01` with Angel One connected.
+1. Keep NSP alerts off. Make the repo private, settle `data/learning_v2.json`, run the history purge.
 2. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
 3. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
 4. Paper-trade journal with expectancy and drawdown.

@@ -129,7 +129,7 @@ class AngelOneAdapter(BaseDataAdapter):
             if data["status"]:
                 self._auth_token = data["data"]["jwtToken"]
                 self._connected  = True
-                logger.info(f"Angel One connected | client={settings.ANGEL_CLIENT_ID}")
+                logger.info(f"Angel One connected")
                 return True
             else:
                 logger.error(f"Angel One auth failed: {data['message']}")
