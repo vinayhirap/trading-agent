@@ -34,7 +34,6 @@
 <div id="combined-signal" class="signal-box neutral" style="margin-bottom:18px">
   <div style="font-size:32px;font-weight:800;margin-bottom:6px" id="sig-label">Loading…</div>
   <div style="font-size:12px;opacity:.8" id="sig-sub">Fetching institutional flow data…</div>
-  <div style="font-size:10px;opacity:.6;margin-top:4px" id="sig-hist">Historical accuracy: FII+DII buying → 82% Nifty up next day</div>
 </div>
 
 <!-- KPIs -->
@@ -81,7 +80,7 @@
     <div class="card-hd" style="margin-bottom:10px">Interpretation Guide</div>
     <div style="display:flex;flex-direction:column;gap:6px">
       {% for sig, desc, col in [
-        ("FII ↑ + DII ↑","STRONG BULL — both buying, 82% Nifty up","var(--green)"),
+        ("FII ↑ + DII ↑","Both buying","var(--green)"),
         ("FII ↑ + DII ↓","MILD BULL — FII leading, DII hedging","#00a855"),
         ("FII ↓ + DII ↑","NEUTRAL — DII supporting, FII cautious","var(--txt-2)"),
         ("FII ↓ + DII ↓","STRONG BEAR — institutional exit, avoid longs","var(--red)"),
@@ -162,9 +161,9 @@ function fmtCr(v) {
 
 function getSignalClass(fii, dii) {
   // If both zero — data unavailable, show neutral
-  if (fii === 0 && dii === 0) return {cls:"neutral", label:"⚪ NO DATA", sub:"FII/DII data unavailable — market closed or NSE blocked"};
+  if (!fii && !dii) return {cls:"neutral", label:"⚪ NO DATA", sub:"FII/DII data unavailable — market closed or NSE blocked"};
   const f = fii > 0, d = dii > 0;
-  if (f && d)   return {cls:"strong-bull", label:"🟢 STRONG BULL", sub:"Both FII & DII buying — 82% Nifty up next day"};
+  if (f && d)   return {cls:"strong-bull", label:"🟢 STRONG BULL", sub:"Both FII and DII bought"};
   if (f && !d)  return {cls:"bull",        label:"📈 MILD BULL",   sub:"FII buying, DII selling — moderate bullish"};
   if (!f && d)  return {cls:"neutral",     label:"⚪ NEUTRAL",     sub:"FII selling, DII supporting — wait for confirmation"};
   return              {cls:"strong-bear",  label:"🔴 STRONG BEAR", sub:"Both FII & DII selling — avoid fresh longs"};
@@ -188,7 +187,7 @@ function renderGauge(id, fillId, labelId, net, range=5000) {
   }
   if (label) {
     label.textContent = fmtCr(net);
-    label.style.color = isBuy ? "var(--green)" : "var(--red)";
+    label.style.color = net === null ? "" : isBuy ? "var(--green)" : "var(--red)";
   }
 }
 
@@ -202,16 +201,17 @@ async function loadData() {
 
   const d = data.data;
   const today  = d.today || {};
-  const fiiNet = today.fii_net || 0;
-  const diiNet = today.dii_net || 0;
-  const combo  = fiiNet + diiNet;
+  const noData = !d.today || (!today.fii_net && !today.dii_net);
+  const fiiNet = noData ? null : today.fii_net || 0;
+  const diiNet = noData ? null : today.dii_net || 0;
+  const combo  = noData ? null : fiiNet + diiNet;
 
   // KPIs
   const setKpi = (id, v, positive) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.textContent = fmtCr(v);
-    el.className = "kpi-val " + (v >= 0 ? "up" : "dn");
+    el.className = "kpi-val " + (v === null ? "" : v >= 0 ? "up" : "dn");
   };
   setKpi("k-fii-net", fiiNet);
   setKpi("k-dii-net", diiNet);

@@ -65,6 +65,19 @@ HOLIDAY_NAMES = {_d(y, md): n for y, days in _HOLIDAYS.items() for md, n in days
 NSE_HOLIDAYS: set[date] = set(HOLIDAY_NAMES)
 CALENDAR_YEARS = frozenset(_HOLIDAYS)
 
+
+
+def monthly_expiry(year: int, month: int, exchange: str = "NSE") -> date:
+    """Last Tuesday (NSE) or Thursday (BSE); the previous trading day if it is a holiday."""
+    weekday = {"NSE": 1, "BSE": 3}[exchange]
+    d = date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+    while d.weekday() != weekday:
+        d -= timedelta(days=1)
+    while d.weekday() > 4 or d in NSE_HOLIDAYS:
+        d -= timedelta(days=1)
+    return d
+
+
 # ── MCX: both sessions closed / evening session closed ────────────────────
 # Other NSE holidays: MCX morning closed, evening open. 2027 from secondary sources.
 MCX_FULL_CLOSURES: set[date] = {

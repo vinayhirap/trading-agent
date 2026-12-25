@@ -247,7 +247,7 @@ setInterval(() => {
     }
 
     // Age = seconds since we last got a WS push for this symbol
-    const ageSec = (now - receivedAt) / 1000;
+    const ageSec = feedAge(sym);
 
     if (ageSec < 1.5) {
       sEl.textContent = "● live";
@@ -255,7 +255,7 @@ setInterval(() => {
     } else if (ageSec < 15) {
       sEl.textContent = ageSec.toFixed(1) + "s ago";
       sEl.style.color = ageSec < 5 ? "" : "var(--gold)";
-    } else if (ageSec < 120) {
+    } else if (ageSec <= STALE_AFTER) {
       sEl.textContent = Math.round(ageSec) + "s ago";
       sEl.style.color = "var(--gold)";
     } else {
@@ -275,8 +275,8 @@ async function loadSignals() {
 
   for (const sym of WATCHLIST) {
     const s = sigs[sym]; if (!s) continue;
-    const rec    = (s.recommended_instrument || s.action || "HOLD").toUpperCase();
-    const conf   = Math.round((s.confidence || 0.5) * 100);
+    const rec    = (s.price ? (s.recommended_instrument || s.action || "HOLD") : "NO DATA").toUpperCase();
+    const conf   = s.price ? Math.round((s.confidence || 0) * 100) : 0;
     const isBuy  = rec.includes("BUY") || rec.includes("CALL");
     const isSell = rec.includes("SELL") || rec.includes("PUT");
     const cls    = isBuy ? "buy" : isSell ? "sell" : "hold";
@@ -314,8 +314,8 @@ async function loadSignals() {
   document.getElementById("sig-count").textContent = `${allSyms.length} symbols`;
   document.getElementById("sig-tbody").innerHTML = allSyms.map(sym => {
     const s = sigs[sym]; if (!s) return "";
-    const rec    = (s.recommended_instrument || s.action || "—").toUpperCase();
-    const conf   = Math.round((s.confidence || 0.5) * 100);
+    const rec    = (s.price ? (s.recommended_instrument || s.action || "HOLD") : "NO DATA").toUpperCase();
+    const conf   = s.price ? Math.round((s.confidence || 0) * 100) : 0;
     const isBuy  = rec.includes("BUY") || rec.includes("CALL");
     const isSell = rec.includes("SELL") || rec.includes("PUT");
     const aCls   = isBuy ? "up" : isSell ? "dn" : "";
@@ -358,12 +358,12 @@ async function loadPortfolio() {
     ? `₹${(v / 100000).toFixed(2)}L`
     : `₹${(v || 0).toLocaleString("en-IN", {maximumFractionDigits: 0})}`;
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  set("pf-val",  fmt(p.total_value || 10000));
+  set("pf-val",  p.total_value == null ? "—" : fmt(p.total_value));
   set("pf-cash", fmt(p.cash || 0));
   set("pf-pos",  (p.n_positions || 0) + " open");
   const pEl = document.getElementById("pf-pnl");
   if (pEl) {
-    pEl.textContent = (pnl >= 0 ? "+" : "") + fmt(Math.abs(pnl));
+    pEl.textContent = (pnl > 0 ? "+" : pnl < 0 ? "-" : "") + fmt(Math.abs(pnl));
     pEl.className   = "kpi-val " + (pnl >= 0 ? "up" : "dn");
   }
 }
@@ -385,12 +385,12 @@ setInterval(loadPortfolio, 60000);
 async function loadDashFii() {
   const data = await api("/api/fii-dii");
   const el   = document.getElementById("dash-fii-body");
-  if (!data.ok || !data.today) {
+  if (!data.ok || !data.data?.today) {
     el.innerHTML = `<div style="font-size:11px;color:var(--txt-3);text-align:center;padding:10px">
       FII/DII data unavailable — market closed</div>`;
     return;
   }
-  const t = data.today;
+  const t = data.data.today;
   const fii = t.fii_net || 0, dii = t.dii_net || 0;
   if (fii === 0 && dii === 0) {
     el.innerHTML = `<div style="font-size:11px;color:var(--txt-3);text-align:center;padding:10px">
