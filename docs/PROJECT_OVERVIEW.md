@@ -1,6 +1,6 @@
 # Project overview
 
-Last updated: 26 Dec 2026. Based on `safety-fixes` at 35b07b2.
+Last updated: 26 Dec 2026. Based on `safety-fixes` at 864913f.
 
 ## What it is
 A local FastAPI dashboard for NSE/MCX (plus crypto): live prices, rule and ML signals,
@@ -35,6 +35,8 @@ trade page with real charges.
 Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed
 symbols (not MCX or crypto). Feed prices can be delayed.
 
+Also 26 Dec: data cache coverage bug fixed; research in `docs/RESEARCH_AND_ROADMAP.md`.
+
 ### Open flaws
 | Severity | Flaw |
 |---|---|
@@ -43,6 +45,8 @@ symbols (not MCX or crypto). Feed prices can be delayed.
 | High | Git history still holds personal holdings |
 | High | `src/prediction/model.py` is missing; old risk engine and three test files cannot import |
 | Medium | Backtest signal-flip exit fills at the close that produced the signal |
+| High | Model history is Yahoo only; model gate does not compare with NIFTY 50; survivorship bias |
+| Medium | Live model threshold differs from the tested selection rule |
 | Medium | Stock lot sizes unverified; MCX signals use US dollar futures |
 
 Not tested: live Angel One login or data, Telegram delivery, `.ps1` scripts, Windows.
@@ -61,12 +65,8 @@ Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 - Intraday costs and noise make it the lowest priority.
 
 ## Next
-1. Add 2027 NSE and MCX holidays from the exchange circulars.
-2. Backtest NSP with full costs, next-bar fills and walk-forward, against NIFTY 50.
-3. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
-4. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
-5. Paper-trade journal with expectancy and drawdown.
-6. TradingView alerts to a narrow, authenticated webhook.
+Follow the change list in `docs/RESEARCH_AND_ROADMAP.md`, starting with 1 to 3.
+Then: 2027 NSE and MCX holidays, NSP backtest, long-term screen, paper journal.
 
 ## Future ideas
 Study, do not copy blindly, and check licences: freqtrade (strategy and backtest hygiene),
