@@ -6,8 +6,7 @@ Free APIs only. Cache TTL: 3 minutes.
 import time
 import hashlib
 from datetime import datetime, timezone
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 import requests
 import feedparser
 from loguru import logger

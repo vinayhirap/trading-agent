@@ -22,7 +22,6 @@ Usage:
     from src.features.regime_features import add_regime_features
     featured_df = add_regime_features(featured_df)
 """
-import numpy as np
 import pandas as pd
 
 

@@ -23,7 +23,6 @@ Pro indicators added:
 """
 import numpy as np
 import pandas as pd
-from loguru import logger
 
 
 # ── Trend ────────────────────────────────────────────────────────────────────

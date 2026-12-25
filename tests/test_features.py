@@ -2,12 +2,11 @@
 """
 Run: python -m pytest tests/test_features.py -v -s
 """
-import pytest
 import pandas as pd
 import numpy as np
-from datetime import datetime, timezone, timedelta
-from src.utils.market_hours import MarketHours, MarketSession, IST
-from src.features.indicators import ema, rsi, macd, bollinger_bands, atr, vwap
+from datetime import datetime, timedelta
+from src.utils.market_hours import MarketHours
+from src.features.indicators import ema, rsi, macd, bollinger_bands, atr
 from src.features.feature_engine import FeatureEngine
 
 
@@ -19,7 +18,6 @@ class TestMarketHours:
 
     def _make_ist(self, hour, minute, weekday_offset=0):
         """Helper: create an IST datetime for a known trading day."""
-        from datetime import date
         from zoneinfo import ZoneInfo
         # Use a known Monday (2026-03-30) as base
         base = datetime(2026, 3, 30, hour, minute, 0, tzinfo=ZoneInfo("Asia/Kolkata"))

@@ -2,7 +2,7 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
 import pandas as pd
-from src.data.models import OHLCVBar, Interval, Exchange
+from src.data.models import Interval
 from loguru import logger
 
 

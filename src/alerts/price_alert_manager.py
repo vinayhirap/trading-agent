@@ -37,8 +37,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, asdict
 from loguru import logger
 from zoneinfo import ZoneInfo
 

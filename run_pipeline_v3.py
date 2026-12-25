@@ -100,7 +100,6 @@ def _eval_fold_fast(model, X_te, y_te):
         if xgb_model is None:
             raise RuntimeError("No XGBoost model found")
 
-        import pandas as pd
         feat_cols = model.feature_cols
         X_aligned = X_te.reindex(columns=feat_cols).fillna(0)
 

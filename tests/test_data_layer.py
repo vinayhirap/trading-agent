@@ -8,7 +8,7 @@ import os
 import pytest
 from datetime import datetime, timedelta
 import pandas as pd
-from src.data.models import Interval, Exchange, AssetClass, NSE_SYMBOLS, CRYPTO_SYMBOLS
+from src.data.models import Interval, Exchange, NSE_SYMBOLS
 from src.data.adapters.yfinance_adapter import YFinanceAdapter
 from src.data.store import LocalDataStore
 from src.data.manager import DataManager

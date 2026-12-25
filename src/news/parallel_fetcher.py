@@ -21,12 +21,11 @@ Feed coverage:
   - Forex:      Investing.com RSS, FXStreet
   - Global:     Reuters World, AP Business
 """
-import asyncio
 import time
 import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 from loguru import logger
 

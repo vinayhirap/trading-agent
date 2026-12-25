@@ -53,15 +53,13 @@ Integration with existing system:
 """
 from __future__ import annotations
 import asyncio
-import json
 import time
 import threading
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Coroutine, Optional
+from typing import Callable, Coroutine, Optional
 from loguru import logger
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -730,122 +728,6 @@ class RegimeChangeDetector:
                 })
                 logger.info(f"Regime change: {old} → {regime}")
 
-
-# ── Dashboard page ────────────────────────────────────────────────────────────
-
-def render_event_bus_page():
-    """
-    Add to app.py:
-        elif page == "⚡ Event Bus":
-            from src.streaming.event_bus import render_event_bus_page
-            render_event_bus_page()
-    """
-    import streamlit as st
-
-    st.header("⚡ Event-Driven Architecture")
-    st.caption(
-        "Real-time event bus replacing 30s polling. "
-        "Sub-second reaction to price moves, news, signals, and market sessions."
-    )
-
-    bus = get_bus()
-    stats = bus.get_stats()
-
-    # Status
-    status_color = "#00cc66" if stats["running"] else "#ff4444"
-    st.markdown(
-        f'<div style="background:rgba(0,0,0,0.2);border:1px solid {status_color};'
-        f'border-radius:6px;padding:12px;margin-bottom:12px">'
-        f'<span style="color:{status_color};font-weight:700;font-size:16px">'
-        f'{"🟢 RUNNING" if stats["running"] else "🔴 STOPPED"}</span>'
-        f' — EventBus'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
-
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Emitted",   stats["emitted"])
-    k2.metric("Processed", stats["processed"])
-    k3.metric("Dropped",   stats["dropped"])
-    k4.metric("Errors",    stats["errors"])
-    k5.metric("Queue",     stats["queue_size"])
-
-    st.divider()
-
-    # Handlers registered
-    st.subheader("Registered Handlers")
-    if stats["handlers"]:
-        rows = [{"Event Type": k, "Handlers": v}
-                for k, v in stats["handlers"].items() if v > 0]
-        if rows:
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-    else:
-        st.info("No handlers registered yet.")
-
-    # Event history
-    st.subheader("Recent Events")
-    history = bus.get_history(n=20)
-    if history:
-        rows = []
-        for e in history:
-            rows.append({
-                "Time":   datetime.fromtimestamp(e["timestamp"]).strftime("%H:%M:%S"),
-                "Type":   e["type"],
-                "Source": e.get("source",""),
-                "Data":   str(e.get("data",{}))[:60],
-            })
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-    else:
-        st.info("No events yet.")
-
-    # Start/stop controls
-    st.divider()
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        if st.button("🚀 Start Event Bus", type="primary"):
-            if not stats["running"]:
-                bus.start_in_thread()
-                st.success("EventBus started in background")
-            else:
-                st.info("Already running")
-    with col2:
-        if st.button("📡 Start Regime Monitor"):
-            rd = RegimeChangeDetector(bus)
-            rd.start()
-            st.success("Regime monitor started (checks every 5min)")
-    with col3:
-        if st.button("⏰ Start Market Timer"):
-            timer = MarketSessionTimer(bus)
-            timer.start()
-            st.success("Market session timer started")
-
-    # Architecture diagram
-    st.divider()
-    with st.expander("📐 Architecture Diagram"):
-        st.markdown("""
-```
-PRODUCERS                    EVENT BUS                   CONSUMERS
-─────────                    ─────────                   ─────────
-price_store ──PRICE_UPDATE──→ [queue] ──→ SignalHandler  → ML signal
-                                      ──→ AlertHandler   → Telegram
-news_fetcher──NEWS_ITEM─────→ [queue] ──→ SignalHandler  → sentiment
-                                      ──→ AlertHandler   → notify
-
-ML model ───SIGNAL_GENERATED→ [queue] ──→ RiskHandler    → approve/block
-                                      ──→ AlertHandler   → Telegram
-
-risk_mgr ───RISK_BREACH─────→ [queue] ──→ AlertHandler   → urgent notify
-
-timer ──────MARKET_OPEN─────→ [queue] ──→ SessionHandler → warm-up
-            MARKET_CLOSE────→ [queue] ──→ SessionHandler → summary
-
-regime ─────REGIME_CHANGE───→ [queue] ──→ AlertHandler   → notify
-                                      ──→ SignalHandler  → re-evaluate
-```
-**Latency comparison:**
-- Old polling: 0-30s delay per event
-- New event bus: <100ms reaction time
-        """)
 
 
 # ── Convenience imports ───────────────────────────────────────────────────────

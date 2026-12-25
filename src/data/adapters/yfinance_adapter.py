@@ -5,7 +5,7 @@ import yfinance as yf
 from loguru import logger
 
 from src.data.base_adapter import BaseDataAdapter
-from src.data.models import Interval, NSE_SYMBOLS, CRYPTO_SYMBOLS
+from src.data.models import Interval
 
 # yfinance uses its own interval strings — map ours to theirs
 INTERVAL_MAP = {

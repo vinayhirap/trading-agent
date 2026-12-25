@@ -13,7 +13,6 @@ Risk-free rate: 6.5% (approximate Indian T-bill rate).
 """
 import numpy as np
 import pandas as pd
-from loguru import logger
 
 RISK_FREE_RATE = 0.065   # 6.5% per annum (Indian T-bill proxy)
 TRADING_DAYS   = 252

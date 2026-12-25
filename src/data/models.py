@@ -1,9 +1,8 @@
 # trading-agent/src/data/models.py
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from typing import Optional
-import pandas as pd
 
 
 class AssetClass(str, Enum):

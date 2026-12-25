@@ -19,7 +19,7 @@ Setup (one-time):
    ANGEL_TOTP_SECRET=your_totp_secret
 """
 import pyotp
-from datetime import datetime, timedelta
+from datetime import datetime
 from loguru import logger
 import pandas as pd
 

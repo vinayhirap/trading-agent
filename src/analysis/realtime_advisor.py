@@ -40,7 +40,6 @@ class _IntradayStub:
 
 intraday_engine = _IntradayStub()
 from src.data.manager import DataManager
-from src.data.models import Interval
 from src.features.feature_engine import FeatureEngine
 from src.features.model_features import FEATURE_SCHEMA, build_model_features
 from src.fotrading.fo_engine import fo_engine

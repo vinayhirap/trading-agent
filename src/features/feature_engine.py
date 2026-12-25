@@ -3,10 +3,10 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 from src.features.indicators import (
-    ema, sma, wma, hma, dema, tema,
+    ema, sma, hma, dema, tema,
     macd, adx, rsi, stochastic, williams_r, cmo,
     atr, bollinger_bands, keltner_channel,
-    vwap, vwap_bands, obv, cvd, mfi, cmf,
+    vwap_bands, obv, cvd, mfi, cmf,
     supertrend, ichimoku, donchian_channel,
     live_volume_rate, fair_value_gaps,
     market_structure, heikin_ashi,

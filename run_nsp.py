@@ -17,7 +17,6 @@ Optional (Angel One live data — falls back to yfinance if absent):
     ANGEL_TOTP_SECRET=...
 """
 import sys
-import os
 from pathlib import Path
 
 ROOT = Path(__file__).parent

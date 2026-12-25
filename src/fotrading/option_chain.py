@@ -105,7 +105,6 @@ class OptionChainFetcher:
 
     def _fetch_futures_from_api(self, underlying: str, expiry: date) -> Optional[FuturesContract]:
         try:
-            from src.streaming.price_store import price_store
             from src.streaming.mcx_token_manager import mcx_token_manager
 
             sym    = self._underlying_to_angel(underlying)

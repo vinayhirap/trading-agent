@@ -29,7 +29,6 @@ import json
 import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Optional
 from loguru import logger
 
 ROOT       = Path(__file__).resolve().parents[2]  # src/analysis → src → project root

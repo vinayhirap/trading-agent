@@ -10,12 +10,10 @@ Improvements vs v2:
   5. max(1, qty) — fixes BTC/NIFTY 0-trade bug
   6. Regime-aware signal (ADX gate)
 """
-import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
-import numpy as np
 import pandas as pd
 from loguru import logger
 

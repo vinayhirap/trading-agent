@@ -49,7 +49,7 @@ import json
 import pickle
 import random
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 import numpy as np
@@ -555,106 +555,3 @@ class RLPositionSizer:
 
         logger.info(f"RL warm-up: loaded {loaded} experiences from history")
         return loaded
-
-
-# ── Dashboard widget ──────────────────────────────────────────────────────────
-
-def render_rl_widget():
-    """
-    Embed in System Health or create dedicated page:
-        from src.prediction.rl_position_sizer import render_rl_widget
-        render_rl_widget()
-    """
-    import streamlit as st
-    import plotly.graph_objects as go
-
-    st.subheader("🧠 RL Position Sizer")
-    st.caption(
-        "DQN agent learns optimal position sizing from trade outcomes. "
-        "Pure numpy — no PyTorch needed. Trains every 50 trades."
-    )
-
-    sizer = RLPositionSizer()
-    stats = sizer.get_stats()
-
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Model Loaded",  "✅ Yes" if stats["trained"] else "⚠️ Untrained")
-    k2.metric("Exploration ε", f"{stats['epsilon']:.3f}",
-              "1.0=random, 0.05=optimal")
-    k3.metric("Training Steps",stats["step_count"])
-    k4.metric("Avg Reward",    f"{stats['avg_reward']:+.3f}")
-
-    # Action distribution
-    dist = stats.get("action_dist", {})
-    if dist:
-        st.subheader("Position Size Distribution (last 100 decisions)")
-        fig = go.Figure(go.Bar(
-            x=list(dist.keys()),
-            y=list(dist.values()),
-            marker_color="#4da6ff",
-            text=list(dist.values()),
-            textposition="outside",
-        ))
-        fig.update_layout(
-            height=220, template="plotly_dark",
-            title="How often each size is recommended",
-            xaxis_title="Position Size", yaxis_title="Count",
-            showlegend=False,
-        )
-        st.plotly_chart(fig, use_container_width=True)
-
-    # Simulate sizing
-    st.subheader("Size Simulator")
-    sim1, sim2, sim3 = st.columns(3)
-    with sim1:
-        sim_regime = st.selectbox("Regime", ["BULL_TREND","RANGING_LOW","RANGING_HIGH","BEAR_TREND"], key="rl_regime")
-        sim_conf   = st.slider("Confidence", 0.50, 0.95, 0.65, 0.05, key="rl_conf")
-    with sim2:
-        sim_atr    = st.slider("ATR Ratio", 0.5, 3.0, 1.0, 0.1, key="rl_atr")
-        sim_wr     = st.slider("Win Rate (10)", 0.2, 0.9, 0.5, 0.05, key="rl_wr")
-    with sim3:
-        sim_dd     = st.slider("Drawdown %", 0.0, 0.15, 0.02, 0.01, key="rl_dd")
-        sim_streak = st.slider("Streak", -5, 5, 0, 1, key="rl_streak")
-
-    context = {
-        "regime_str": sim_regime, "confidence": sim_conf,
-        "atr_ratio": sim_atr, "rsi": 55,
-        "win_rate_10": sim_wr, "drawdown_pct": sim_dd,
-        "session_quality": 0.7, "fii_signal": 0,
-        "streak": sim_streak, "sharpe_20": 0.5,
-    }
-    size = sizer.get_size(context, greedy=True)
-    size_rs = size * 10000
-
-    color = "#00cc66" if size > 0.01 else "#ffaa00" if size > 0 else "#ff4444"
-    st.markdown(
-        f'<div style="background:rgba(0,0,0,0.2);border-radius:6px;padding:12px;text-align:center">'
-        f'<div style="font-size:28px;font-weight:700;color:{color}">{size:.1%}</div>'
-        f'<div style="color:#888;font-size:13px">of capital = ₹{size_rs:,.0f} on ₹10,000</div>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
-
-    # Training controls
-    st.divider()
-    col_t1, col_t2 = st.columns(2)
-    with col_t1:
-        if st.button("🏃 Warm-up from trade history", key="rl_warmup"):
-            with st.spinner("Loading trade history..."):
-                try:
-                    from src.execution.paper_broker import PaperBroker
-                    from config.settings import settings
-                    broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
-                    history = broker.get_trade_history()
-                    n = sizer.warm_up_from_history(history)
-                    st.success(f"Loaded {n} experiences from {len(history)} trades")
-                except Exception as e:
-                    st.error(f"Warm-up failed: {e}")
-    with col_t2:
-        if st.button("🔧 Force train (100 steps)", key="rl_train"):
-            with st.spinner("Training..."):
-                losses = sizer.force_train(100)
-                if losses:
-                    st.success(f"Trained {len(losses)} steps | avg loss: {np.mean(losses):.4f}")
-                else:
-                    st.warning("Need more experiences first. Run warm-up.")

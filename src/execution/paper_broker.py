@@ -19,7 +19,7 @@ import json
 from loguru import logger
 
 from src.risk.costs import leg_charges
-from src.risk.models import TradeOrder, OrderStatus, OrderSide, Position
+from src.risk.models import TradeOrder, OrderStatus, OrderSide
 
 
 # ── Indian brokerage cost structure (Zerodha as reference) ───────────────────

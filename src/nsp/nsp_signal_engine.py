@@ -35,9 +35,7 @@ Scheduler:  APScheduler (every 5 min, session hours only)
 from __future__ import annotations
 
 import math
-import os
-import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -45,7 +43,6 @@ import pandas as pd
 from loguru import logger
 
 # -- Project imports ─────────────────────────────────────────────────────────
-from config.settings import settings
 from src.data.adapters.angel_one_adapter import AngelOneAdapter
 from src.data.models import Interval
 from src.alerts.telegram_sender import TelegramSender

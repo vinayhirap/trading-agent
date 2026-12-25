@@ -26,9 +26,9 @@ import time
 from datetime import datetime, timezone
 from loguru import logger
 
-from src.news.news_manager import NewsManager, ScoredNewsItem
-from src.news.parallel_fetcher import ParallelFetcher, parallel_fetcher
-from src.news.symbol_linker import SymbolLinker, symbol_linker, LinkedArticle
+from src.news.news_manager import NewsManager
+from src.news.parallel_fetcher import parallel_fetcher
+from src.news.symbol_linker import symbol_linker, LinkedArticle
 
 
 class NewsIntelligence:

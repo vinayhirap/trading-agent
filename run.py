@@ -5,7 +5,7 @@ Run: python run.py
 Access: http://localhost:8010
 API Docs: http://localhost:8010/docs
 """
-import sys, os
+import sys
 from pathlib import Path
 
 # Ensure project root is in path

@@ -2,7 +2,6 @@
 """
 Run: python -m pytest tests/test_execution.py -v -s
 """
-import pytest
 from pathlib import Path
 from datetime import datetime, timezone
 from src.execution.paper_broker import PaperBroker

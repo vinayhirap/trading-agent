@@ -15,7 +15,7 @@ import pyotp
 from loguru import logger
 
 from config.settings import settings
-from src.streaming.price_store import price_store, ACTIVE_EXPIRY
+from src.streaming.price_store import price_store
 
 
 # ── Static NSE tokens (indices + equities — no expiry) ───────────────────────

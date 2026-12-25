@@ -17,7 +17,6 @@ Triple Barrier traces the CHRONOLOGICAL price path:
 This ensures the model learns what a real trader would see,
 not an idealized "could have been profitable" view.
 """
-import numpy as np
 import pandas as pd
 from loguru import logger
 

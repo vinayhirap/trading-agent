@@ -29,13 +29,13 @@ Strategy logic:
     → Never let options expire worthless (exit by DTE=1)
 """
 from dataclasses import dataclass, field
-from datetime import date, time, datetime
+from datetime import date
 from typing import Optional
 from loguru import logger
 
 from src.fotrading.fo_models import (
-    OptionChain, OptionStrike, OptionType, FuturesContract,
-    InstrumentType, PositionType, LOT_SIZES, Greeks,
+    OptionChain, OptionType, FuturesContract,
+    Greeks,
 )
 
 

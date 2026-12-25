@@ -25,12 +25,11 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Optional
 import joblib
 from loguru import logger
 
 from src.prediction.labels import Signal
-from src.analysis.regime_detector import RegimeDetector, Regime, RegimeResult, REGIME_PARAMS
+from src.analysis.regime_detector import RegimeDetector, Regime, RegimeResult
 
 @dataclass
 class EnsemblePrediction:
@@ -329,7 +328,6 @@ class EnsembleModel:
         Returns accuracy stats per regime + overall.
         """
         from sklearn.metrics import accuracy_score
-        import numpy as np
 
         all_preds   = []
         all_actuals = []

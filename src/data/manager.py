@@ -1,13 +1,11 @@
 # trading-agent/src/data/manager.py
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 import pandas as pd
 from loguru import logger
 
 from src.data.adapters.yfinance_adapter import YFinanceAdapter
 from src.data.store import LocalDataStore
 from src.data.models import Interval
-from config.settings import settings
 
 
 class DataManager:

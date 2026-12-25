@@ -21,8 +21,7 @@ import csv
 import io
 from datetime import datetime, timezone
 from pathlib import Path
-from dataclasses import dataclass, field, asdict
-from typing import Optional
+from dataclasses import dataclass
 from loguru import logger
 import yfinance as yf
 
