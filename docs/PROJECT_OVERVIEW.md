@@ -1,6 +1,6 @@
 # Project overview
 
-Last updated: 26 Dec 2026. Based on `safety-fixes` at 35b07b2.
+Last updated: 26 Dec 2026.
 
 ## What it is
 A local FastAPI dashboard for NSE/MCX (plus crypto): live prices, rule and ML signals,
@@ -24,32 +24,33 @@ scanner, backtest, paper trading, option chain and OI, FII/DII, news, alerts.
 - Last commit on `main` fixed six runtime bugs.
 
 ## Current state
-`main` and `safety-fixes` hold the safety work. Checked 26 Dec 2026 (Linux, Python 3.12):
-safety, execution, features and fixes tests, 44 passed. Server, pages and NSP scheduler start.
+Checked 26 Dec 2026 (Linux, Python 3.12): `pytest tests` gives 61 passed, 6 skipped (network tests;
+`RUN_NETWORK_TESTS=1` runs them). Dashboard, trade, NSP and backtest pages load.
 
-Fixed: live orders disabled, local-only server, risk guard (including top-ups), paper stop and
-target auto-exit, long-only backtest with next-open fills, costs and index lot sizes, NSP page and
-API, closed candles only, NSP cooldown, Angel One candle timezone, shared watchlist, paper-only
-trade page with real charges.
+Fixed earlier: live orders disabled, local-only server, risk guard, paper auto-exit, next-open entries,
+costs, closed candles only, NSP cooldown, Angel One candle timezone, paper-only trade page.
 
-Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed
-symbols (not MCX or crypto). Feed prices can be delayed.
+Fixed 26 Dec: 2025/2026 holidays corrected and 2027 added; MCX no longer tradeable on holiday mornings;
+expiry moves off holidays; stock and SENSEX lot sizes (January 2027 series); signal-flip and end-of-test
+exits fill with slippage (flip at next open); NSP no longer silent on zero-volume candles; NSP backtest
+added; dead old risk engine and trading loop removed; `pipeline_out.txt` untracked.
+
+Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed symbols.
 
 ### Open flaws
 | Severity | Flaw |
 |---|---|
-| High | NSP signals have never been backtested: treat as unproven |
-| High | Holiday list in `src/utils/market_hours.py` ends at 2026; 2027 dates are needed |
-| High | Git history still holds personal holdings |
-| High | `src/prediction/model.py` is missing; old risk engine and three test files cannot import |
-| Medium | Backtest signal-flip exit fills at the close that produced the signal |
-| Medium | Stock lot sizes unverified; MCX signals use US dollar futures |
+| High | NSP backtest tool exists but has not been run on real candles: NSP is unproven |
+| High | Git history holds holdings until the owner runs `docs/HISTORY_PURGE.md` |
+| Medium | MCX signals and backtests use US dollar futures, not MCX rupee prices |
+| Medium | Market hours assume 15:30 close; check current closing-auction and F&O timings |
+| Low | MCX 2027 sessions and lot sizes come from secondary sources; Muhurat sessions not modelled |
 
-Not tested: live Angel One login or data, Telegram delivery, `.ps1` scripts, Windows.
+Not tested: live Angel One login or data, Telegram delivery, `.ps1` scripts, Windows, network tests.
 Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 
 ## Market facts (checked 26 Dec 2026, secondary sources; confirm with NSE and Angel One)
-- Lots: NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120, SENSEX 20.
+- Lots: NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120, SENSEX 25 from January 2027 series (20 before).
 - STT: delivery 0.1% buy and sell; intraday 0.025% sell; futures 0.05% sell; options 0.15% of premium on sell.
 - Angel One: equity brokerage lower of Rs 20 or 0.1% (min Rs 5); F&O Rs 20 per order; DP Rs 20 + GST per delivery sell.
 - API orders need a whitelisted static IP (from 1 April 2026).
@@ -61,11 +62,11 @@ Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 - Intraday costs and noise make it the lowest priority.
 
 ## Next
-1. Add 2027 NSE and MCX holidays from the exchange circulars.
-2. Backtest NSP with full costs, next-bar fills and walk-forward, against NIFTY 50.
-3. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
-4. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
-5. Paper-trade journal with expectancy and drawdown.
+1. Run `python scripts/nsp_backtest.py --days 365 --capital 25000 --scale 0.01` with Angel One connected.
+2. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
+3. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
+4. Paper-trade journal with expectancy and drawdown.
+5. MCX prices from Angel One MCX contracts.
 6. TradingView alerts to a narrow, authenticated webhook.
 
 ## Future ideas

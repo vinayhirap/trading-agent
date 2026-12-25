@@ -12,7 +12,7 @@ Key concept: NSE and MCX have different holiday lists.
 On NSE holidays (like Mahavir Jayanti), MCX still opens at 5 PM.
 Only on certain holidays (Diwali Muhurat, etc.) is MCX also closed.
 
-Mahavir Jayanti 2026 = March 31, 2026
+Example, 31 Mar 2026 (Mahavir Jayanti):
   NSE/BSE: CLOSED all day
   MCX: Evening session 5:00 PM - 11:30 PM IST
 """
@@ -22,8 +22,11 @@ from zoneinfo import ZoneInfo
 from enum import Enum
 from dataclasses import dataclass
 
+from loguru import logger
+
 IST = ZoneInfo("Asia/Kolkata")
 UTC = ZoneInfo("UTC")
+_warned_years: set[int] = set()
 
 
 class MarketSession(str, Enum):
@@ -34,56 +37,42 @@ class MarketSession(str, Enum):
     MCX_EVENING = "mcx_evening"   # NSE holiday but MCX evening open
 
 
-# ── NSE/BSE Holidays (confirmed from NSE circulars) ──────────────────────────
-NSE_HOLIDAYS_2025: set[date] = {
-    date(2025,  1, 26),   # Republic Day
-    date(2025,  2, 19),   # Chhatrapati Shivaji Maharaj Jayanti
-    date(2025,  3, 14),   # Holi
-    date(2025,  3, 31),   # Id-ul-Fitr (Ramzan Id) — tentative
-    date(2025,  4, 10),   # Dr. Ambedkar Jayanti
-    date(2025,  4, 14),   # Ram Navami
-    date(2025,  4, 18),   # Good Friday
-    date(2025,  5,  1),   # Maharashtra Day
-    date(2025,  8, 15),   # Independence Day
-    date(2025,  8, 27),   # Ganesh Chaturthi
-    date(2025, 10,  2),   # Mahatma Gandhi Jayanti
-    date(2025, 10, 21),   # Diwali (Laxmi Puja)
-    date(2025, 10, 22),   # Diwali (Balipratipada)
-    date(2025, 11,  5),   # Guru Nanak Jayanti
-    date(2025, 12, 25),   # Christmas
+# ── NSE/BSE weekday holidays ──────────────────────────────────────────────
+# 2026: NSE/CMTR/71775 + addendum 72260 (15 Jan). 2027: NSE/CMTR/78111 (22 Dec 2026).
+# Checked 26 Dec 2026. Exchanges can add holidays by circular. Muhurat sessions are not modelled.
+_HOLIDAYS = {
+    2025: {"02-26": "Mahashivratri", "03-14": "Holi", "03-31": "Id-ul-Fitr", "04-10": "Mahavir Jayanti",
+           "04-14": "Ambedkar Jayanti", "04-18": "Good Friday", "05-01": "Maharashtra Day",
+           "08-15": "Independence Day", "08-27": "Ganesh Chaturthi", "10-02": "Gandhi Jayanti",
+           "10-21": "Diwali", "10-22": "Diwali Balipratipada", "11-05": "Guru Nanak Jayanti",
+           "12-25": "Christmas"},
+    2026: {"01-15": "Maharashtra elections", "01-26": "Republic Day", "03-03": "Holi", "03-26": "Ram Navami",
+           "03-31": "Mahavir Jayanti", "04-03": "Good Friday", "04-14": "Ambedkar Jayanti",
+           "05-01": "Maharashtra Day", "05-28": "Bakri Id", "06-26": "Muharram", "09-14": "Ganesh Chaturthi",
+           "10-02": "Gandhi Jayanti", "10-20": "Dussehra", "11-10": "Diwali Balipratipada",
+           "11-24": "Guru Nanak Jayanti", "12-25": "Christmas"},
+    2027: {"01-26": "Republic Day", "03-10": "Id-ul-Fitr", "03-22": "Holi", "03-26": "Good Friday",
+           "04-14": "Ambedkar Jayanti", "04-15": "Ram Navami", "04-19": "Mahavir Jayanti", "05-17": "Bakri Id",
+           "06-16": "Muharram", "10-29": "Diwali"},
 }
 
-NSE_HOLIDAYS_2026: set[date] = {
-    date(2026,  1, 26),   # Republic Day
-    date(2026,  3, 20),   # Holi
-    date(2026,  3, 31),   # Mahavir Jayanti ← TODAY (user confirmed)
-    date(2026,  4,  3),   # Good Friday
-    date(2026,  4, 14),   # Dr. Ambedkar Jayanti
-    date(2026,  5,  1),   # Maharashtra Day
-    date(2026,  8, 15),   # Independence Day
-    date(2026,  9, 16),   # Ganesh Chaturthi (approx)
-    date(2026, 10,  2),   # Gandhi Jayanti
-    date(2026, 10, 19),   # Diwali Laxmi Puja (approx)
-    date(2026, 10, 20),   # Diwali Balipratipada (approx)
-    date(2026, 11, 24),   # Guru Nanak Jayanti (approx)
-    date(2026, 12, 25),   # Christmas
-}
 
-NSE_HOLIDAYS: set[date] = NSE_HOLIDAYS_2025 | NSE_HOLIDAYS_2026
+def _d(year: int, md: str) -> date:
+    return date(year, int(md[:2]), int(md[3:]))
 
-# ── MCX-specific full closures (MCX closed even for evening session) ──────────
-# These are holidays where MCX also does NOT open at 5pm
+
+HOLIDAY_NAMES = {_d(y, md): n for y, days in _HOLIDAYS.items() for md, n in days.items()}
+NSE_HOLIDAYS: set[date] = set(HOLIDAY_NAMES)
+CALENDAR_YEARS = frozenset(_HOLIDAYS)
+
+# ── MCX: both sessions closed / evening session closed ────────────────────
+# Other NSE holidays: MCX morning closed, evening open. 2027 from secondary sources.
 MCX_FULL_CLOSURES: set[date] = {
-    date(2025,  1, 26),   # Republic Day
-    date(2025,  8, 15),   # Independence Day
-    date(2025, 10,  2),   # Gandhi Jayanti
-    date(2025, 10, 21),   # Diwali Laxmi Puja (MCX Muhurat trading only)
-    date(2025, 12, 25),   # Christmas
-    date(2026,  1, 26),   # Republic Day
-    date(2026,  8, 15),   # Independence Day
-    date(2026, 10,  2),   # Gandhi Jayanti
-    date(2026, 12, 25),   # Christmas
+    date(2025, 4, 18), date(2025, 8, 15), date(2025, 10, 2), date(2025, 10, 21), date(2025, 12, 25),
+    date(2026, 1, 26), date(2026, 4, 3), date(2026, 10, 2), date(2026, 12, 25),
+    date(2027, 1, 26), date(2027, 3, 26), date(2027, 10, 29),
 }
+MCX_EVENING_CLOSURES: set[date] = {date(2026, 1, 1), date(2027, 1, 1)}
 
 # ── MCX normal session ────────────────────────────────────────────────────────
 MCX_NORMAL_START    = time(9,  0)
@@ -109,22 +98,6 @@ class MarketStatus:
     secs_to_mcx_close: int
 
 
-# Human-readable holiday names
-HOLIDAY_NAMES = {
-    date(2026, 3, 31): "Mahavir Jayanti",
-    date(2026, 4,  3): "Good Friday",
-    date(2026, 1, 26): "Republic Day",
-    date(2026, 8, 15): "Independence Day",
-    date(2025, 1, 26): "Republic Day",
-    date(2025, 3, 14): "Holi",
-    date(2025, 4, 18): "Good Friday",
-    date(2025, 8, 15): "Independence Day",
-    date(2025, 10,21): "Diwali",
-    date(2025, 12,25): "Christmas",
-    date(2026, 12,25): "Christmas",
-}
-
-
 class MarketHours:
     """
     Complete market hours handler for NSE, BSE, and MCX.
@@ -146,6 +119,9 @@ class MarketHours:
 
     def is_nse_holiday(self, dt: datetime = None) -> bool:
         dt = dt or self.now_ist()
+        if dt.year not in CALENDAR_YEARS and dt.year not in _warned_years:
+            _warned_years.add(dt.year)
+            logger.warning(f"No holiday calendar for {dt.year}: add it in src/utils/market_hours.py")
         return dt.date() in NSE_HOLIDAYS
 
     def is_mcx_full_closure(self, dt: datetime = None) -> bool:
@@ -192,13 +168,14 @@ class MarketHours:
                 return "closed"
 
         # Normal weekday
-        if MCX_NORMAL_START <= t <= MCX_NORMAL_END:
+        end = MCX_EVENING_START if dt.date() in MCX_EVENING_CLOSURES else MCX_NORMAL_END
+        if MCX_NORMAL_START <= t <= end:
             return "open"
         return "closed"
 
     def is_mcx_tradeable(self, dt: datetime = None) -> bool:
         sess = self.get_mcx_session(dt)
-        return "open" in sess
+        return sess.startswith("open")
 
     # ── Countdown helpers ─────────────────────────────────────────────────────
 
@@ -243,7 +220,8 @@ class MarketHours:
     def secs_to_mcx_close(self, dt: datetime = None) -> int:
         dt = dt or self.now_ist()
         if not self.is_mcx_tradeable(dt): return 0
-        close = dt.replace(hour=23, minute=30, second=0, microsecond=0)
+        hour, minute = (17, 0) if dt.date() in MCX_EVENING_CLOSURES else (23, 30)
+        close = dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
         return max(0, int((close - dt).total_seconds()))
 
     # ── Full status ───────────────────────────────────────────────────────────

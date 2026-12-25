@@ -175,6 +175,8 @@ def _vwap_session(df: pd.DataFrame) -> pd.Series:
     """Session-anchored VWAP, resets each calendar day."""
     prices = (df["high"] + df["low"] + df["close"]) / 3
     vol    = df["volume"]
+    if not (vol > 0).any():          # no volume: session average of typical price
+        vol = pd.Series(1.0, index=df.index)
     dates  = df.index.normalize()
     cum_pv = (prices * vol).groupby(dates).cumsum()
     cum_v  = vol.groupby(dates).cumsum()
@@ -334,6 +336,10 @@ class NSPSignalEngine:
 
         vol_avg = vol.rolling(20).mean()
         vol_ok  = vol > vol_avg * 0.75
+        # Index feeds often send zero volume, which silently blocked every signal
+        no_volume = not (vol > 0).any()
+        if no_volume:
+            vol_ok = pd.Series(True, index=close.index)
 
         e21_up4  = ema21 > ema21.shift(4)
         e21_dn4  = ema21 < ema21.shift(4)
@@ -344,8 +350,9 @@ class NSPSignalEngine:
         body       = (close - df["open"]).abs()
         bull_bar   = (close > df["open"]) & (body > atr5 * 0.3)
         bear_bar   = (close < df["open"]) & (body > atr5 * 0.3)
-        bull_strong= bull_bar & (body > atr5 * 0.6) & (vol > vol_avg * 1.2)
-        bear_strong= bear_bar & (body > atr5 * 0.6) & (vol > vol_avg * 1.2)
+        surge      = True if no_volume else (vol > vol_avg * 1.2)
+        bull_strong= bull_bar & (body > atr5 * 0.6) & surge
+        bear_strong= bear_bar & (body > atr5 * 0.6) & surge
 
         range_5bar    = high.rolling(5).max() - low.rolling(5).min()
         is_compressed = range_5bar < atr14 * 0.8

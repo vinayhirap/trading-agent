@@ -3,6 +3,8 @@
 Data layer tests.
 Run: python -m pytest tests/test_data_layer.py -v
 """
+import os
+
 import pytest
 from datetime import datetime, timedelta
 import pandas as pd
@@ -35,6 +37,10 @@ class TestDataModels:
         assert not bad_bar.is_valid()
 
 
+network = pytest.mark.skipif(not os.getenv("RUN_NETWORK_TESTS"), reason="set RUN_NETWORK_TESTS=1")
+
+
+@network
 class TestYFinanceAdapter:
     def setup_method(self):
         self.adapter = YFinanceAdapter()
@@ -107,6 +113,7 @@ class TestLocalDataStore:
         loaded = self.store.load("MERGE_TEST", "1d")
         assert len(loaded) == 8   # 5 + 5 with overlap → 8 unique timestamps
 
+@network
 class TestDataManager:
     def setup_method(self):
         self.dm = DataManager()

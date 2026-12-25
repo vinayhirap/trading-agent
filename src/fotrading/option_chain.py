@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from loguru import logger
 
+from src.utils.market_hours import NSE_HOLIDAYS
 from src.fotrading.fo_models import (
     OptionChain, OptionStrike, OptionType, FuturesContract,
     InstrumentType, LOT_SIZES, STRIKE_INTERVALS, Greeks,
@@ -368,27 +369,35 @@ class OptionChainFetcher:
         intv = STRIKE_INTERVALS.get(underlying, 50)
         return round(spot / intv) * intv
 
-    def _nearest_expiry(self, underlying: str) -> date:
+    def _nearest_expiry(self, underlying: str, today: date = None) -> date:
         """
         NIFTY: weekly, Tuesday. SENSEX: weekly, Thursday.
         BANKNIFTY and other NSE contracts: monthly, last Tuesday.
-        Exchange holidays are NOT handled: confirm the date with your broker.
+        An expiry on an exchange holiday moves to the previous trading day.
         """
-        today = date.today()
+        today = today or date.today()
         name  = underlying.upper()
+
+        def trading_day(day: date) -> date:
+            while day.weekday() >= 5 or day in NSE_HOLIDAYS:
+                day -= timedelta(days=1)
+            return day
+
         if name in ("NIFTY", "NIFTY50", "SENSEX"):
             weekday = 3 if name == "SENSEX" else 1
-            return today + timedelta(days=(weekday - today.weekday()) % 7)
+            day = today + timedelta(days=(weekday - today.weekday()) % 7)
+            while trading_day(day) < today:
+                day += timedelta(days=7)
+            return trading_day(day)
 
-        def last_tuesday(year: int, month: int) -> date:
+        year, month = today.year, today.month
+        while True:
             nxt  = date(year + month // 12, month % 12 + 1, 1)
             last = nxt - timedelta(days=1)
-            return last - timedelta(days=(last.weekday() - 1) % 7)
-
-        expiry = last_tuesday(today.year, today.month)
-        if expiry < today:
-            expiry = last_tuesday(today.year + today.month // 12, today.month % 12 + 1)
-        return expiry
+            expiry = trading_day(last - timedelta(days=(last.weekday() - 1) % 7))
+            if expiry >= today:
+                return expiry
+            year, month = nxt.year, nxt.month
 
     def _nearest_expiry_str(self, underlying: str) -> str:
         return self._nearest_expiry(underlying).strftime("%d%b%Y").upper()

@@ -14,6 +14,7 @@ All commands are for the VS Code terminal (PowerShell), from:
 | Start the dashboard | `powershell -ExecutionPolicy Bypass -File .\win\run.ps1` |
 | Size a share trade | `powershell -ExecutionPolicy Bypass -File .\win\plan.ps1 --capital 25000 --entry 250 --stop 238` |
 | Size an option trade | `powershell -ExecutionPolicy Bypass -File .\win\plan.ps1 --capital 25000 --entry 100 --stop 70 --product options --lot 65` |
+| Backtest NSP | `.\.venv\Scripts\python.exe scripts\nsp_backtest.py --scale 0.01` |
 | Long-term shortlist | `powershell -ExecutionPolicy Bypass -File .\win\screen.ps1` |
 | Reset paper account | `powershell -ExecutionPolicy Bypass -File .\win\reset_paper.ps1` |
 
@@ -30,13 +31,11 @@ Put your capital in `.env`: `INITIAL_CAPITAL=25000`, then reset the paper accoun
 ## Still open
 - Live trading: needs exchange-side stop orders, order-status reconciliation, `-EQ` trading symbols,
   a static IP registered with Angel One (required for API orders since April 2026), tested on 1 share.
-- `src/prediction/model.py` is missing from the repo, so `src/risk/engine.py`, `trading_loop.py`
-  and three old test files cannot import.
 - `run_pipeline_v3.py` is superseded; the dashboard ignores models it produces.
 - The Backtest page tests a hand-written rule, not the ML model.
 - Market hours, holidays and contract expiry dates need checking against current exchange circulars
   (derivatives now trade past 15:30).
 - Gold, silver and crude signals use US dollar futures, not MCX prices.
-- Stock option lot sizes, synthetic option premiums, and the news / FII-DII / options-OI modules are unaudited.
+- Synthetic option premiums, and the news / FII-DII / options-OI modules are unaudited.
 - TradingView Essential includes webhooks. Receiving them needs a public HTTPS endpoint; do not
   expose this dashboard. Consider OpenAlgo (github.com/marketcalls/openalgo) for that and for execution.

@@ -173,7 +173,8 @@ def _options_section(symbol: str, side: str, price: float, sl: float, target: fl
     premium_est = round(price * 0.006)
     sl_prem     = round(premium_est * 0.40)  # -40% of premium
     tgt_prem    = round(premium_est * 1.00)  # +100% of premium (2x)
-    lot_size    = 75 if "NIFTY50" in symbol.upper() else 30  # NIFTY lot=75, BANKNIFTY=30
+    from src.fotrading.fo_models import LOT_SIZES
+    lot_size    = LOT_SIZES["NIFTY" if "NIFTY50" in symbol.upper() else "BANKNIFTY"]
     cost        = premium_est * lot_size
 
     lines = [

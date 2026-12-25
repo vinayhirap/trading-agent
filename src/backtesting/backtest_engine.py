@@ -184,6 +184,7 @@ class BacktestEngine:
         cash          = self.initial_capital
         position      = None
         pending       = None
+        pending_exit  = False
         trades        = []
         equity        = {}
         trade_num     = 0
@@ -214,6 +215,10 @@ class BacktestEngine:
                 continue
 
             opn = float(bar["open"])
+            if pending_exit and position:  # sell signal on yesterday's close: fill at today's open
+                trade, cash, _ = self._close(position, opn, today, "SIGNAL_FLIP", cash, i)
+                trades.append(trade); trade_num += 1; position = None
+            pending_exit = False
             if pending:  # signal was on yesterday's close, so fill at today's open
                 signal, conf, atr = pending
                 pending = None
@@ -258,8 +263,7 @@ class BacktestEngine:
                 if not day_halted and "BUY" in signal and conf >= self.min_confidence:
                     pending = (signal, conf, float(feat.get("atr_14", price * 0.015)))
             elif "SELL" in signal and conf >= 0.65 and i > position["entry_bar"] + 2:
-                trade, cash, _ = self._close(position, price, today, "SIGNAL_FLIP", cash, i)
-                trades.append(trade); trade_num += 1; position = None
+                pending_exit = True
 
             if position and self.use_trailing and i > position["entry_bar"] + 1:
                 profit_pct = (price - position["entry_price"]) / position["entry_price"]
@@ -279,6 +283,7 @@ class BacktestEngine:
             ld = df.index[-1].date() if hasattr(df.index[-1], "date") else df.index[-1]
             trade, cash, _ = self._close(position, lp, ld, "END_OF_TEST", cash, len(bars) - 1)
             trades.append(trade)
+            equity[bars[-1]] = cash   # include the exit's costs
 
         return trades, pd.Series(equity), halted_days
 
@@ -287,7 +292,7 @@ class BacktestEngine:
         entry  = pos["entry_price"]
         side   = pos["side"]
 
-        if reason == "SL_HIT":
+        if reason != "TARGET_HIT":   # every market order slips; a target is a limit order
             slip       = exit_price * SLIPPAGE_PCT
             exit_price = (exit_price - slip) if side == "BUY" else (exit_price + slip)
             exit_price = round(exit_price, 2)

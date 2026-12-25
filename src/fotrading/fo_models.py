@@ -37,23 +37,24 @@ LOT_SIZES = {
     "BANKNIFTY": 30,
     "FINNIFTY":  60,
     "MIDCPNIFTY":120,
-    "SENSEX":    20,   # exchange revisions happen: check before every contract month
-    # Stock lots below are NOT verified and are likely stale: check the NSE list
-    "RELIANCE":  250,
-    "TCS":       150,
-    "HDFCBANK":  550,
-    "INFY":      300,
-    "ICICIBANK": 700,
-    "SBIN":      1500,
-    "WIPRO":     1500,
-    "AXISBANK":  625,
-    "KOTAKBANK": 400,
-    "LT":        300,
-    "BAJFINANCE":125,
-    "MARUTI":    100,
-    "SUNPHARMA": 700,
-    "BHARTIARTL":950,
-    "TATAMOTORS":1425,
+    "SENSEX":    25,    # January 2027 series onwards (20 before)
+    # Stocks: January 2027 series. Secondary sources, checked 26 Dec 2026; confirm in the broker app.
+    # TATAMOTORS is the passenger-vehicle company (NSE symbol TMPV).
+    "RELIANCE":    500,
+    "TCS":         250,
+    "HDFCBANK":    750,
+    "INFY":        500,
+    "ICICIBANK":   700,
+    "SBIN":        750,
+    "WIPRO":       3000,
+    "AXISBANK":    625,
+    "KOTAKBANK":   2000,
+    "LT":          175,
+    "BAJFINANCE":  750,
+    "MARUTI":      50,
+    "SUNPHARMA":   350,
+    "BHARTIARTL":  475,
+    "TATAMOTORS":  1750,
     # MCX commodities (in units)
     "GOLD":      1,        # 1 kg per lot
     "SILVER":    30,       # 30 kg per lot
