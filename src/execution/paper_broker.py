@@ -68,6 +68,7 @@ class PaperPortfolio:
     initial_capital: float
     positions:      dict = field(default_factory=dict)
     trade_log:      list = field(default_factory=list)
+    closed_trades:  list = field(default_factory=list)
     daily_pnl:      dict = field(default_factory=dict)   # IST date -> realised net P&L
     total_charges:  float = 0.0
 
@@ -228,6 +229,12 @@ class PaperBroker:
 
         total_value = self.portfolio.cash + positions_value
         total_pnl   = total_value - self.portfolio.initial_capital
+        pnls   = [t["pnl"] for t in self.portfolio.closed_trades]
+        wins   = [p for p in pnls if p > 0]
+        losses = [p for p in pnls if p <= 0]
+
+        def avg(xs):
+            return round(sum(xs) / len(xs), 2) if xs else None
 
         return {
             "cash":            round(self.portfolio.cash, 2),
@@ -239,6 +246,15 @@ class PaperBroker:
             "n_trades":        len(self.portfolio.trade_log),
             "n_positions":     len(self.portfolio.positions),
             "positions":       position_details,
+            "capital":         self.portfolio.initial_capital,
+            "closed_trades":   self.portfolio.closed_trades[-50:][::-1],
+            "n_closed":        len(pnls),
+            "win_rate":        round(len(wins) / len(pnls) * 100, 1) if pnls else None,
+            "avg_win":         avg(wins),
+            "avg_loss":        avg(losses),
+            "expectancy":      avg(pnls),
+            "best_trade":      max(pnls, default=None),
+            "worst_trade":     min(pnls, default=None),
         }
 
     def get_trade_history(self) -> list[dict]:
@@ -274,6 +290,12 @@ class PaperBroker:
         share = quantity / pos["quantity"]
         entry_charges = pos.get("entry_charges", 0.0) * share
         pnl = (fill_price - pos["entry_price"]) * quantity - charges - entry_charges
+        self.portfolio.closed_trades.append({
+            "symbol": symbol, "side": "BUY", "quantity": quantity,
+            "entry_price": pos["entry_price"], "exit_price": fill_price,
+            "pnl": round(pnl, 2), "pnl_pct": round(pnl / (pos["entry_price"] * quantity) * 100, 2),
+            "charges": round(charges + entry_charges, 2), "date": _today_ist(),
+        })
         pos["quantity"]     -= quantity
         pos["entry_charges"] = pos.get("entry_charges", 0.0) - entry_charges
         if pos["quantity"] <= 0:
@@ -291,6 +313,7 @@ class PaperBroker:
                 initial_capital=data["initial_capital"],
                 positions=data.get("positions", {}),
                 trade_log=data.get("trade_log", []),
+                closed_trades=data.get("closed_trades", []),
                 daily_pnl=data.get("daily_pnl") if isinstance(data.get("daily_pnl"), dict) else {},
                 total_charges=data.get("total_charges", 0),
             )
@@ -306,6 +329,7 @@ class PaperBroker:
                 "initial_capital": self.portfolio.initial_capital,
                 "positions":       self.portfolio.positions,
                 "trade_log":       self.portfolio.trade_log,
+                "closed_trades":   self.portfolio.closed_trades,
                 "daily_pnl":       self.portfolio.daily_pnl,
                 "total_charges":   self.portfolio.total_charges,
             }, f, indent=2, default=str)

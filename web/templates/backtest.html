@@ -1,302 +1,126 @@
 {% extends "base.html" %}
-{% block title %}Backtesting — AI Trading Agent{% endblock %}
-
+{% block title %}Backtest — AI Trading Agent{% endblock %}
 {% block extra_css %}
-.metric-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:11px}
-.metric-row:last-child{border-bottom:none}
+.metric-row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
+.verdict{padding:12px 14px;border-radius:8px;border:1px solid;font-size:13px;margin-bottom:12px}
+.verdict.good{border-color:var(--green);background:var(--green-dim)}
+.verdict.bad{border-color:var(--red);background:var(--red-dim)}
+.bt-grid{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:900px){.bt-grid{grid-template-columns:minmax(0,1fr)}}
 {% endblock %}
-
 {% block content %}
 <div class="page-hd">
-  <div><div class="page-title">Walk-Forward Backtester</div>
-  <div class="page-sub">7-fold walk-forward · Triple Barrier labels · ATR stops · Confidence gate 55%</div></div>
+  <div><div class="page-title">Backtest</div>
+  <div class="page-sub">One fixed indicator rule on daily candles. It does not test the ML model or NSP.</div></div>
 </div>
-
-<div class="g2" style="align-items:start">
-  <!-- Config form -->
+<div class="bt-grid">
   <div class="card">
-    <div class="card-hd">Backtest Configuration</div>
-
-    <div class="fg">
-      <label class="lbl">Symbol</label>
+    <div class="card-hd">Settings</div>
+    <div class="fg"><label class="lbl" for="bt-sym">Symbol</label>
       <select class="sel" id="bt-sym" style="width:100%">
+        <optgroup label="NSE shares">{% for s in ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","BAJFINANCE","MARUTI"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
         <optgroup label="Indices">{% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
-        <optgroup label="MCX">{% for s in ["GOLD","SILVER","CRUDEOIL","COPPER"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
+        <optgroup label="Commodities (US dollar futures)">{% for s in ["GOLD","SILVER","CRUDEOIL","COPPER"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
         <optgroup label="Crypto">{% for s in ["BTC","ETH","SOL"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
-        <optgroup label="Equities">{% for s in ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","BAJFINANCE","MARUTI"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
-      </select>
-    </div>
-
-    <div class="g2">
-      <div class="fg">
-        <label class="lbl">Start Date</label>
-        <input class="inp" id="bt-start" type="date" value="2024-01-01">
-      </div>
-      <div class="fg">
-        <label class="lbl">End Date</label>
-        <input class="inp" id="bt-end" type="date" value="2024-12-31">
-      </div>
-    </div>
-
-    <div class="g2">
-      <div class="fg">
-        <label class="lbl">Initial Capital (₹)</label>
-        <input class="inp" id="bt-capital" type="number" value="10000">
-      </div>
-      <div class="fg">
-        <label class="lbl">Risk Per Trade (%)</label>
-        <input class="inp" id="bt-risk" type="number" value="1" step="0.1" min="0.1" max="5">
-      </div>
-    </div>
-
-    <!-- System parameters (read-only) -->
-    <div style="background:var(--bg-3);border-radius:6px;padding:10px 12px;margin-bottom:14px">
-      <div class="kpi-lbl" style="margin-bottom:8px">Fixed System Parameters</div>
-      {% for k,v in [
-        ("Confidence Gate","55% minimum"),
-        ("Stop Loss","1.5× ATR (equity) / 2.0× ATR (crypto)"),
-        ("Target","2.0× ATR (equity) / 3.0× ATR (crypto)"),
-        ("Trailing Stop","Triggers at +1% profit, 0.5% steps"),
-        ("Walk-Forward Folds","7 folds"),
-        ("Label Method","Triple Barrier"),
-      ] %}
-      <div style="display:flex;justify-content:space-between;font-size:10px;padding:3px 0;border-bottom:1px solid var(--border)">
-        <span class="dim">{{ k }}</span><span class="mono" style="color:var(--txt)">{{ v }}</span>
-      </div>
-      {% endfor %}
-    </div>
-
-    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px" onclick="runBacktest()" id="bt-btn">
-      ▶ Run Backtest
-    </button>
-    <div id="bt-progress" style="display:none;margin-top:10px">
-      <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--txt-2)">
-        <div class="spin"></div>
-        <span id="bt-progress-msg">Running backtest…</span>
-      </div>
-      <div style="height:3px;background:var(--bg-4);border-radius:2px;margin-top:8px">
-        <div id="bt-progress-bar" style="height:100%;background:var(--blue);border-radius:2px;width:0%;transition:width .3s"></div>
-      </div>
-    </div>
+      </select></div>
+    <div class="fg"><label class="lbl" for="bt-start">Start date</label><input class="inp" id="bt-start" type="date"></div>
+    <div class="fg"><label class="lbl" for="bt-end">End date</label><input class="inp" id="bt-end" type="date"></div>
+    <div class="fg"><label class="lbl" for="bt-capital">Capital (₹)</label><input class="inp" id="bt-capital" type="number" value="25000" min="1000"></div>
+    <div class="fg"><label class="lbl" for="bt-risk">Risk per trade (%)</label><input class="inp" id="bt-risk" type="number" value="1" step="0.5" min="0.5" max="2"></div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px" onclick="runBacktest()" id="bt-btn">Run backtest</button>
+    <p style="font-size:12px;color:var(--txt-2);margin-top:12px">Signals use the closed candle and fill at the next open, with slippage and charges. A result for one symbol you picked yourself is not evidence of an edge.</p>
   </div>
-
-  <!-- Results panel -->
   <div class="gap">
-    <div class="card" id="results-card">
-      <div class="card-hd">Results</div>
-      <div id="bt-results" style="color:var(--txt-3);font-size:12px;text-align:center;padding:20px">
-        Configure and run a backtest to see results
-      </div>
-    </div>
-
-    <!-- Equity curve chart (shown after run) -->
+    <div class="card"><div class="card-hd">Result</div>
+      <div id="bt-results" aria-live="polite" style="color:var(--txt-2);font-size:12px">Choose a symbol and dates, then run the backtest.</div></div>
     <div class="card" id="equity-card" style="display:none">
-      <div class="card-hd">Equity Curve
-        <span id="bt-grade" class="mono" style="font-size:12px;margin-left:8px"></span>
-      </div>
-      <canvas id="equity-canvas" height="160" style="width:100%;max-height:160px"></canvas>
-      <div style="margin-top:8px;display:flex;gap:16px;font-size:10px;color:var(--txt-3)">
-        <span>— Portfolio value</span>
-        <span style="color:var(--blue)">— Benchmark (B&H)</span>
-      </div>
+      <div class="card-hd">Account value</div>
+      <div style="height:240px"><canvas id="equity-canvas"></canvas></div>
     </div>
-
-    <!-- Theory reference -->
-    <div class="card">
-      <div class="card-hd">Walk-Forward Theory</div>
-      <div style="display:flex;flex-direction:column;gap:8px;font-size:11px;color:var(--txt-2)">
-        <p><strong style="color:var(--txt)">Why walk-forward?</strong> Static train/test splits are misleading for time-series data — future data leaks into training. Walk-forward prevents this.</p>
-        <p><strong style="color:var(--txt)">7-fold structure:</strong> Each fold trains on previous N months, tests on next M months. Accuracy across folds gives honest out-of-sample performance.</p>
-        <p><strong style="color:var(--txt)">Triple Barrier labels:</strong> Instead of fixed lookahead, labels are determined by which barrier (SL/target/time) is hit first — giving realistic trade outcomes.</p>
-        <p><strong style="color:var(--txt)">EV framing:</strong> 52% accuracy at 1:1.5 R:R → EV = +0.025 per trade. Profitable even without high accuracy.</p>
+    <div class="card" id="trades-card" style="display:none">
+      <div class="card-hd">Trades</div>
+      <div class="tbl-wrap" style="max-height:320px;overflow:auto">
+        <table><thead><tr><th>Entry</th><th>Exit</th><th>Qty</th><th>Buy ₹</th><th>Sell ₹</th><th>Net P&L ₹</th><th>Charges ₹</th><th>Exit reason</th></tr></thead>
+        <tbody id="bt-trades"></tbody></table>
       </div>
     </div>
   </div>
 </div>
 {% endblock %}
-
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
-let progressInterval = null;
+const el = id => document.getElementById(id);
+const n2 = v => v == null ? "—" : v.toLocaleString("en-IN", {maximumFractionDigits: 2});
+const money = v => v == null ? "—" : (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
+const pct = v => v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%";
+let chart = null;
+
+function fail(message) {
+  el("bt-results").textContent = message;
+  el("equity-card").style.display = el("trades-card").style.display = "none";
+}
 
 async function runBacktest() {
-  const sym     = document.getElementById("bt-sym").value;
-  const start   = document.getElementById("bt-start").value;
-  const end     = document.getElementById("bt-end").value;
-  const capital = parseFloat(document.getElementById("bt-capital").value) || 10000;
-  const risk    = parseFloat(document.getElementById("bt-risk").value) / 100 || 0.01;
-  if (!start || !end) { toast("Set start and end dates","err"); return; }
-
-  const btn = document.getElementById("bt-btn");
-  btn.disabled = true; btn.textContent = "⏳ Running…";
-  document.getElementById("bt-progress").style.display = "block";
-  document.getElementById("bt-results").innerHTML =
-    `<div style="display:flex;align-items:center;justify-content:center;gap:8px;padding:30px;color:var(--txt-3)">
-      <div class="spin"></div> Running walk-forward backtest for ${sym}…
-    </div>`;
-
-  let pct = 0;
-  progressInterval = setInterval(() => {
-    pct = Math.min(pct + Math.random()*8, 90);
-    document.getElementById("bt-progress-bar").style.width = pct+"%";
-    const msgs = ["Loading price data…","Engineering features…","Training XGBoost folds…","Running walk-forward…","Computing metrics…"];
-    document.getElementById("bt-progress-msg").textContent = msgs[Math.floor(pct/20)]||"Running backtest…";
-  }, 400);
-
-  const data = await api("/api/backtest/run","POST",{symbol:sym, start, end, capital, risk});
-  clearInterval(progressInterval);
-  document.getElementById("bt-progress-bar").style.width = "100%";
-  btn.disabled = false; btn.textContent = "▶ Run Backtest";
-  setTimeout(() => document.getElementById("bt-progress").style.display = "none", 800);
-
-  if (!data.ok) {
-    document.getElementById("bt-results").innerHTML =
-      `<div style="color:var(--red);padding:16px;text-align:center">${data.error||"Backtest failed"}</div>`;
-    toast("Backtest failed: "+(data.error||"unknown"),"err"); return;
+  const symbol = el("bt-sym").value, start = el("bt-start").value, end = el("bt-end").value;
+  const capital = Number(el("bt-capital").value), risk = Number(el("bt-risk").value) / 100;
+  if (!start || !end || start >= end) return toast("Choose a start date before the end date", "err");
+  if (!(capital > 0) || !(risk > 0 && risk <= 0.02)) return toast("Capital must be positive and risk at most 2%", "err");
+  const btn = el("bt-btn");
+  btn.disabled = true; btn.textContent = "Running…";
+  el("bt-results").textContent = `Testing ${symbol}…`;
+  try {
+    const data = await api("/api/backtest/run", "POST", {symbol, start, end, capital, risk});
+    if (!data.ok) return fail("Backtest failed: " + (data.error || "unknown error"));
+    render(data.result);
+  } finally {
+    btn.disabled = false; btn.textContent = "Run backtest";
   }
-
-  renderResults(data.result, sym, capital);
-  toast(`Backtest complete: ${sym}`,"ok");
 }
 
-function renderResults(r, sym, capital) {
-  if (!r) { document.getElementById("bt-results").innerHTML=`<div style="color:var(--txt-3)">No results returned</div>`; return; }
-  const pnl      = r.total_pnl || r.pnl || 0;
-  const ret      = r.total_return || (pnl/capital*100) || 0;
-  const winRate  = r.win_rate || 0;
-  const trades   = r.total_trades || r.trades || 0;
-  const maxDD    = r.max_drawdown || 0;
-  const sharpe   = r.sharpe_ratio || 0;
-  const acc      = r.accuracy || winRate;
-  const metrics  = [
-    ["Symbol", sym],
-    ["Total Trades", trades],
-    ["Win Rate", winRate.toFixed(1)+"%"],
-    ["Accuracy", acc ? acc.toFixed(1)+"%" : "—"],
-    ["Total P&L", (pnl>=0?"+":"")+`₹${Math.abs(pnl).toLocaleString("en-IN",{maximumFractionDigits:0})}`],
-    ["Return", (ret>=0?"+":"")+ret.toFixed(2)+"%"],
-    ["Max Drawdown", maxDD.toFixed(2)+"%"],
-    ["Sharpe Ratio", sharpe.toFixed(2)],
-    ["Profit Factor", r.profit_factor ? r.profit_factor.toFixed(2) : "—"],
-    ["Avg Win", r.avg_win ? `₹${r.avg_win.toFixed(0)}` : "—"],
-    ["Avg Loss", r.avg_loss ? `₹${r.avg_loss.toFixed(0)}` : "—"],
-    ["Total Charges", r.total_charges ? `₹${r.total_charges.toFixed(0)}` : "—"],
+function render(r) {
+  const beat = r.total_return > r.benchmark_return && r.total_return > 0;
+  const verdict = !r.n_trades
+    ? "No trades. Either the rule never fired, or one unit did not fit the risk budget."
+    : beat ? `Returned more than buying and holding ${r.symbol}. Still in-sample: not proof of an edge.`
+           : `Did not beat buying and holding ${r.symbol}, or lost money. Do not trade this rule.`;
+  const rows = [
+    ["Rule return", pct(r.total_return)], ["Buy and hold, same symbol", pct(r.benchmark_return)],
+    ["Final value", money(r.final_capital)], ["Worst drawdown", pct(r.max_drawdown)],
+    ["Trades", r.n_trades], ["Win rate", r.win_rate == null ? "—" : r.win_rate.toFixed(1) + "%"],
+    ["Expectancy per trade", money(r.expectancy)], ["Average win", money(r.avg_win)],
+    ["Average loss", money(r.avg_loss)], ["Profit factor", n2(r.profit_factor)],
+    ["Sharpe ratio", n2(r.sharpe_ratio)], ["Total charges", money(r.total_charges)],
   ];
-  // Grade badge
-  if (r._grade) {
-    const gradeColors = {"A+":"var(--green)","A":"var(--green)","B":"var(--blue)","C":"var(--gold)","D":"var(--txt-3)","F":"var(--red)"};
-    const gc = gradeColors[r._grade] || "var(--txt-2)";
-    document.getElementById("bt-grade").innerHTML =
-      `<span style="color:${gc};font-weight:700">${r._grade}</span>` +
-      (r._grade_note ? `<span style="color:var(--txt-3);font-size:10px;margin-left:6px">${r._grade_note}</span>` : "");
-  }
+  el("bt-results").innerHTML =
+    `<div class="verdict ${beat && r.n_trades ? "good" : "bad"}">${verdict}</div>` +
+    (r.n_trades < 50 ? `<p style="color:var(--gold);margin-bottom:8px">Only ${r.n_trades} trades: too few to judge.</p>` : "") +
+    rows.map(([k, v]) => `<div class="metric-row"><span class="dim">${k}</span><span class="mono">${v}</span></div>`).join("");
 
-  document.getElementById("bt-results").innerHTML = `
-    <div class="kpi-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
-      <div class="kpi">
-        <div class="kpi-lbl">Return</div>
-        <div class="kpi-val ${ret>=0?"up":"dn"}">${ret>=0?"+":""}${typeof ret === "number" ? ret.toFixed(2) : ret}%</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-lbl">Win Rate</div>
-        <div class="kpi-val ${winRate>=55?"up":winRate>=40?"":"dn"}">${typeof winRate === "number" ? winRate.toFixed(1) : winRate}%</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-lbl">Trades</div>
-        <div class="kpi-val">${trades}</div>
-      </div>
-    </div>
-    ${metrics.map(([k,v]) => `<div class="metric-row"><span class="dim">${k}</span><span class="mono">${v}</span></div>`).join("")}
-    <div style="margin-top:12px;padding:8px 10px;border-radius:6px;
-      background:${pnl>=0?"var(--green-dim)":"var(--red-dim)"};
-      border:1px solid ${pnl>=0?"rgba(0,232,122,.3)":"rgba(255,51,102,.3)"};
-      font-size:11px;color:${pnl>=0?"var(--green)":"var(--red)"};text-align:center;font-weight:700">
-      ${pnl>=0?"✅ PROFITABLE":"❌ UNPROFITABLE"} — ${ret>=0?"+":""}${typeof ret === "number" ? ret.toFixed(2) : ret}% return on ₹${capital.toLocaleString("en-IN")}
-    </div>
-  `;
+  el("trades-card").style.display = r.trades.length ? "" : "none";
+  el("bt-trades").innerHTML = r.trades.slice().reverse().map(t =>
+    `<tr><td>${t.entry_date}</td><td>${t.exit_date}</td><td>${t.qty}</td><td>${n2(t.entry)}</td><td>${n2(t.exit)}</td>
+     <td class="${t.pnl > 0 ? "up" : "dn"}">${n2(t.pnl)}</td><td>${n2(t.charges)}</td><td>${t.reason.replaceAll("_", " ").toLowerCase()}</td></tr>`).join("");
 
-  // ── Equity curve chart ──────────────────────────────────────────────────
-  const ec = r._equity_curve || [];
-  const equityCard = document.getElementById("equity-card");
-  if (ec.length >= 2) {
-    equityCard.style.display = "";
-    const labels = ec.map(p => p.date);
-    const values = ec.map(p => p.value);
-
-    // Build benchmark: buy-and-hold from initial capital
-    const initVal = values[0];
-    const finalBench = initVal * (1 + (r._benchmark_return || 0) / 100);
-    const benchValues = values.map((_, i) => initVal + (finalBench - initVal) * (i / (values.length - 1)));
-
-    const canvas = document.getElementById("equity-canvas");
-    // Destroy existing chart if any
-    if (canvas._chartInstance) { canvas._chartInstance.destroy(); }
-
-    const isProfit = values[values.length-1] >= initVal;
-    canvas._chartInstance = new Chart(canvas, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [
-          {
-            label: "Portfolio",
-            data:  values,
-            borderColor: isProfit ? "var(--green)" : "var(--red)",
-            backgroundColor: isProfit ? "rgba(0,232,122,.08)" : "rgba(255,51,102,.08)",
-            borderWidth: 2,
-            pointRadius: 0,
-            fill: true,
-            tension: 0.3,
-          },
-          {
-            label: "Benchmark (B&H)",
-            data:  benchValues,
-            borderColor: "rgba(68,136,255,.6)",
-            borderWidth: 1,
-            borderDash: [4,4],
-            pointRadius: 0,
-            fill: false,
-            tension: 0.1,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { intersect: false, mode: "index" },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              label: ctx => ctx.dataset.label + ": ₹" + ctx.raw.toLocaleString("en-IN", {maximumFractionDigits:0}),
-            },
-          },
-        },
-        scales: {
-          x: {
-            ticks: { maxTicksLimit: 8, color: "var(--txt-3)", font: { size: 9 } },
-            grid:  { color: "rgba(255,255,255,.04)" },
-          },
-          y: {
-            ticks: {
-              color: "var(--txt-3)", font: { size: 9 },
-              callback: v => "₹" + (v/1000).toFixed(0) + "k",
-            },
-            grid: { color: "rgba(255,255,255,.04)" },
-          },
-        },
-      },
-    });
-  } else {
-    equityCard.style.display = "none";
-  }
+  el("equity-card").style.display = "";
+  if (chart) chart.destroy();
+  const hold = Object.fromEntries(r.benchmark_curve.map(p => [p.date, p.value]));
+  const line = (label, data, color, dash) => ({label, data, borderColor: color, borderDash: dash, borderWidth: 2, pointRadius: 0, spanGaps: true});
+  chart = new Chart(el("equity-canvas"), {
+    type: "line",
+    data: {labels: r.equity_curve.map(p => p.date), datasets: [
+      line("Rule", r.equity_curve.map(p => p.value), "#00e87a", []),
+      line("Buy and hold", r.equity_curve.map(p => hold[p.date] ?? null), "#4488ff", [6, 4]),
+    ]},
+    options: {maintainAspectRatio: false, interaction: {intersect: false, mode: "index"},
+      plugins: {legend: {labels: {color: "#a6a6c2"}}},
+      scales: {x: {ticks: {maxTicksLimit: 7, color: "#a6a6c2"}}, y: {ticks: {color: "#a6a6c2", callback: v => money(v)}}}},
+  });
 }
 
-// Set default dates
-const today = new Date();
-const oneYearAgo = new Date(today); oneYearAgo.setFullYear(oneYearAgo.getFullYear()-1);
-document.getElementById("bt-end").value   = today.toISOString().split("T")[0];
-document.getElementById("bt-start").value = oneYearAgo.toISOString().split("T")[0];
+const today = new Date(), back = new Date();
+back.setFullYear(back.getFullYear() - 2);
+el("bt-end").value = today.toISOString().slice(0, 10);
+el("bt-start").value = back.toISOString().slice(0, 10);
 </script>
 {% endblock %}

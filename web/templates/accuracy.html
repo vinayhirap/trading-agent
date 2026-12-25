@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-hd">
   <div><div class="page-title">Prediction Accuracy</div>
-  <div class="page-sub">Live signal tracking · Model accuracy · Expected value · Walk-forward targets</div></div>
+  <div class="page-sub">Outcomes of recorded signals, and an expected value calculator</div></div>
   <div class="page-actions">
     <button class="btn btn-ghost btn-sm" onclick="loadAccuracy()">↻ Refresh</button>
   </div>
@@ -59,33 +59,6 @@
         <div id="ev-verdict" style="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px">—</div>
       </div>
     </div>
-
-    <div class="card">
-      <div class="card-hd">Walk-forward Targets (backtest)</div>
-      <div style="font-size:10px;color:var(--txt-3);margin-bottom:8px">Live accuracy is 3–6% below backtest due to slippage + drift</div>
-      <div style="display:flex;flex-direction:column;gap:5px">
-        {% for cls, ac_key, backtest, live, color in [
-          ("NSE Indices",  "index",   "55–62%", "52–59%", "var(--green)"),
-          ("Equity Stocks","equity",  "52–58%", "49–55%", "var(--blue)"),
-          ("MCX Futures",  "futures", "54–60%", "51–57%", "var(--gold)"),
-          ("Crypto",       "crypto",  "52–58%", "49–55%", "var(--txt-2)"),
-        ] %}
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--bg-3);border-radius:5px">
-          <div>
-            <div style="font-size:11px;font-weight:600;color:var(--txt)">{{ cls }}</div>
-            <div class="mono" style="font-size:10px;color:{{ color }}" id="live-{{ ac_key }}">Awaiting data</div>
-          </div>
-          <div style="text-align:right">
-            <div style="font-size:10px;color:var(--green)">BT: {{ backtest }}</div>
-            <div style="font-size:10px;color:var(--gold)">Live target: {{ live }}</div>
-          </div>
-        </div>
-        {% endfor %}
-        <div style="font-size:10px;color:var(--txt-3);padding:4px 0">
-          Break-even at 1:1.5 R:R = <span style="color:var(--red)">40%</span>
-        </div>
-      </div>
-    </div>
   </div>
 </div>
 
@@ -127,9 +100,9 @@ function calcEV() {
   document.getElementById("ev-breakeven").textContent = (be*100).toFixed(1)+"%";
   document.getElementById("ev-edge").textContent = (edge>=0?"+":"")+edge.toFixed(1)+"%";
   const v = document.getElementById("ev-verdict");
-  if (ev > 0.05) { v.textContent="✅ Positive EV — profitable system"; v.style.cssText="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px;background:var(--green-dim);color:var(--green)"; }
-  else if (ev > 0) { v.textContent="⚠️ Marginal EV — monitor closely"; v.style.cssText="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px;background:var(--gold-dim);color:var(--gold)"; }
-  else { v.textContent="❌ Negative EV — adjust parameters"; v.style.cssText="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px;background:var(--red-dim);color:var(--red)"; }
+  if (ev > 0.05) { v.textContent="Positive on these inputs, before charges. This is arithmetic, not a result."; v.style.cssText="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px;background:var(--green-dim);color:var(--green)"; }
+  else if (ev > 0) { v.textContent="Barely positive before charges; charges would likely erase it."; v.style.cssText="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px;background:var(--gold-dim);color:var(--gold)"; }
+  else { v.textContent="Negative on these inputs."; v.style.cssText="text-align:center;font-size:13px;font-weight:700;padding:8px;border-radius:6px;background:var(--red-dim);color:var(--red)"; }
 }
 
 function pct(v){ return (v*100).toFixed(1)+"%" }

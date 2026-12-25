@@ -6,7 +6,6 @@
 <title>{% block title %}AI Trading Agent{% endblock %}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 <style>
 /* ═══════════════════════════════════════════════════════════
    AI TRADING AGENT — DESIGN SYSTEM v3
@@ -23,8 +22,8 @@
   --border-2:   rgba(255,255,255,0.10);
   --border-3:   rgba(255,255,255,0.16);
   --txt:        #e2e2f0;
-  --txt-2:      #8888aa;
-  --txt-3:      #44445e;
+  --txt-2:      #a6a6c2;
+  --txt-3:      #7e7e9c;
   --mono:       #b0b0d0;
   --green:      #00e87a;
   --green-glow: rgba(0,232,122,0.15);
@@ -39,6 +38,7 @@
   --purple:     #8855ff;
   --sidebar:    220px;
   --topbar:     48px;
+  --riskbar:    34px;
   --r:          8px;
   --r-sm:       5px;
   --font:       'Syne', sans-serif;
@@ -54,7 +54,7 @@ a{color:inherit;text-decoration:none}
 button{font-family:var(--font);cursor:pointer}
 
 /* ── App shell ─────────────────────────────────────────────── */
-.shell{display:grid;grid-template-columns:var(--sidebar) 1fr;grid-template-rows:var(--topbar) 1fr;height:100vh;overflow:hidden}
+.shell{display:grid;grid-template-columns:var(--sidebar) 1fr;grid-template-rows:var(--topbar) var(--riskbar) 1fr;height:100vh;height:100dvh;overflow:hidden}
 
 /* ── Topbar ─────────────────────────────────────────────────── */
 .topbar{
@@ -270,6 +270,17 @@ tr:hover td{background:var(--bg-3)}
 }
 .sidebar-overlay.active{display:block}
 
+/* ── Risk strip ─────────────────────────────────────────────── */
+.riskbar{grid-column:1/-1;display:flex;align-items:center;gap:22px;padding:0 16px;overflow-x:auto;white-space:nowrap;
+  background:var(--bg-2);border-bottom:1px solid var(--border-2);font-size:12px;color:var(--txt-2)}
+.riskbar b{font-family:var(--mono-font);font-weight:600;color:var(--txt);margin-left:6px}
+.riskbar .warn b{color:var(--gold)}.riskbar .bad,.riskbar .bad b{color:var(--red)}.riskbar .good b{color:var(--green)}
+.riskbar .paper{color:var(--gold);font-weight:700}
+.t-chip.stale,.sb-val.stale{opacity:.45}
+.t-chip.stale{border-style:dashed;border-color:var(--gold)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
 /* ── Responsive ─────────────────────────────────────────────── */
 @media(max-width:900px){
   .shell{grid-template-columns:1fr}
@@ -292,6 +303,8 @@ tr:hover td{background:var(--bg-3)}
   .t-val{font-size:11px}
   .t-chg{display:none}
   .kpi-row{grid-template-columns:1fr 1fr !important}
+  .shell{grid-template-rows:var(--topbar) auto 1fr}
+  .riskbar{flex-wrap:wrap;white-space:normal;gap:4px 14px;padding:6px 10px;font-size:11px}
   .clock{display:none}
   .page-title{font-size:16px}
   .page-hd{flex-wrap:wrap;gap:8px}
@@ -348,37 +361,46 @@ tr:hover td{background:var(--bg-3)}
   </div>
 </header>
 
+<div class="riskbar" id="riskbar" aria-label="Risk limits and data status">
+  <span class="paper">Paper only</span>
+  <span id="rk-feed">Prices<b>waiting</b></span>
+  <span id="rk-pos">Positions<b>—</b></span>
+  <span id="rk-day">Realised today<b>—</b></span>
+  <span id="rk-room">Daily loss room<b>—</b></span>
+  <span id="rk-open">Loss if all stops hit<b>—</b></span>
+</div>
+
 <!-- ═══ SIDEBAR ══════════════════════════════════════════════ -->
 <nav class="sidebar">
-  <span class="nav-label">Markets</span>
-  <a href="/"         class="nav-link {{ 'active' if active_page == 'dashboard' }}"><span class="nav-icon">📊</span>Dashboard</a>
-  <a href="/nsp"      class="nav-link {{ 'active' if active_page == 'nsp' }}"><span class="nav-icon">🎯</span>NSP Signals</a>
-  <a href="/scanner"  class="nav-link {{ 'active' if active_page == 'scanner' }}"><span class="nav-icon">🔍</span>Signal Scanner</a>
-  <a href="/charts"   class="nav-link {{ 'active' if active_page == 'charts' }}"><span class="nav-icon">📈</span>Charts</a>
-  <a href="/crude"    class="nav-link {{ 'active' if active_page == 'crude' }}"><span class="nav-icon">🛢️</span>Crude Intel</a>
+  <span class="nav-label">Trade</span>
+  <a href="/" class="nav-link {{ 'active' if active_page == 'dashboard' }}">Dashboard</a>
+  <a href="/trade" class="nav-link {{ 'active' if active_page == 'trade' }}">Trade</a>
+  <a href="/portfolio" class="nav-link {{ 'active' if active_page == 'portfolio' }}">Portfolio</a>
+  <a href="/alerts" class="nav-link {{ 'active' if active_page == 'alerts' }}">Alerts</a>
 
-  <span class="nav-label">Intelligence</span>
-  <a href="/news"         class="nav-link {{ 'active' if active_page == 'news' }}"><span class="nav-icon">📰</span>News Feed</a>
-  <a href="/nerve-center" class="nav-link {{ 'active' if active_page == 'nerve_center' }}"><span class="nav-icon">🧠</span>Nerve Center</a>
-  <a href="/ai"           class="nav-link {{ 'active' if active_page == 'ai' }}"><span class="nav-icon">🤖</span>AI Insights</a>
-  <a href="/events"       class="nav-link {{ 'active' if active_page == 'events' }}"><span class="nav-icon">🌍</span>Events</a>
-  <a href="/timing"       class="nav-link {{ 'active' if active_page == 'timing' }}"><span class="nav-icon">⏰</span>Timing</a>
+  <span class="nav-label">Find setups</span>
+  <a href="/scanner" class="nav-link {{ 'active' if active_page == 'scanner' }}">Signal scanner</a>
+  <a href="/charts" class="nav-link {{ 'active' if active_page == 'charts' }}">Charts</a>
+  <a href="/nsp" class="nav-link {{ 'active' if active_page == 'nsp' }}">NSP signals</a>
+  <a href="/regime" class="nav-link {{ 'active' if active_page == 'regime' }}">Market regime</a>
 
-  <span class="nav-label">Analytics</span>
-  <a href="/regime"       class="nav-link {{ 'active' if active_page == 'regime' }}"><span class="nav-icon">🔭</span>Regime Detector</a>
-  <a href="/fii-dii"      class="nav-link {{ 'active' if active_page == 'fii_dii' }}"><span class="nav-icon">📡</span>FII/DII Tracker</a>
-  <a href="/options-oi"   class="nav-link {{ 'active' if active_page == 'options_oi' }}"><span class="nav-icon">📊</span>Options OI</a>
+  <span class="nav-label">Test</span>
+  <a href="/backtest" class="nav-link {{ 'active' if active_page == 'backtest' }}">Backtest</a>
+  <a href="/accuracy" class="nav-link {{ 'active' if active_page == 'accuracy' }}">Signal accuracy</a>
 
-  <span class="nav-label">Trading</span>
-  <a href="/trade"        class="nav-link {{ 'active' if active_page == 'trade' }}"><span class="nav-icon">📟</span>Trade</a>
-  <a href="/alerts"       class="nav-link {{ 'active' if active_page == 'alerts' }}"><span class="nav-icon">🔔</span>Alerts</a>
-  <a href="/portfolio"    class="nav-link {{ 'active' if active_page == 'portfolio' }}"><span class="nav-icon">💼</span>Portfolio</a>
-  <a href="/backtest"     class="nav-link {{ 'active' if active_page == 'backtest' }}"><span class="nav-icon">📊</span>Backtest</a>
+  <span class="nav-label">Context</span>
+  <a href="/news" class="nav-link {{ 'active' if active_page == 'news' }}">News</a>
+  <a href="/nerve-center" class="nav-link {{ 'active' if active_page == 'nerve_center' }}">News heatmap</a>
+  <a href="/events" class="nav-link {{ 'active' if active_page == 'events' }}">Events</a>
+  <a href="/timing" class="nav-link {{ 'active' if active_page == 'timing' }}">Market timing</a>
+  <a href="/fii-dii" class="nav-link {{ 'active' if active_page == 'fii_dii' }}">FII and DII flows</a>
+  <a href="/options-oi" class="nav-link {{ 'active' if active_page == 'options_oi' }}">Options OI</a>
+  <a href="/crude" class="nav-link {{ 'active' if active_page == 'crude' }}">Crude oil</a>
+  <a href="/ai" class="nav-link {{ 'active' if active_page == 'ai' }}">AI chat</a>
 
   <span class="nav-label">System</span>
-  <a href="/accuracy"     class="nav-link {{ 'active' if active_page == 'accuracy' }}"><span class="nav-icon">🎯</span>Accuracy</a>
-  <a href="/status"       class="nav-link {{ 'active' if active_page == 'status' }}"><span class="nav-icon">⚙️</span>Status</a>
-  <a href="/system-health"class="nav-link {{ 'active' if active_page == 'system_health' }}"><span class="nav-icon">🏥</span>System Health</a>
+  <a href="/status" class="nav-link {{ 'active' if active_page == 'status' }}">Status</a>
+  <a href="/system-health" class="nav-link {{ 'active' if active_page == 'system_health' }}">System health</a>
 
   <!-- Mini price board -->
   <div class="sb-prices" id="sb-prices">
@@ -427,6 +449,39 @@ const HEADER_SYMS  = ["NIFTY50","BANKNIFTY","GOLD","CRUDEOIL","BTC","ETH","USDIN
 const SIDEBAR_SYMS = ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","GOLD","SILVER","CRUDEOIL","BTC","ETH","USDINR"];
 let prev = {}, wsDelay = 1000, ws = null;
 
+/* ════════ Feed freshness: age comes from the server, plus time since we heard it ════════ */
+const feed = {};   // sym → {age, at}
+const STALE_AFTER = 120;
+const feedAge = sym => !feed[sym] || feed[sym].age == null ? Infinity
+  : feed[sym].age + (Date.now() - feed[sym].at) / 1000;
+window.feedAge = feedAge;
+function cell(id, value, cls) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = cls || "";
+  el.querySelector("b").textContent = value;
+}
+function paintFeed() {
+  const ages = Object.keys(feed).map(feedAge);
+  const stale = ages.filter(a => a > STALE_AFTER).length;
+  if (!ages.length) cell("rk-feed", "none received", "bad");
+  else if (stale === ages.length) cell("rk-feed", "all stale", "bad");
+  else if (stale) cell("rk-feed", `${stale} of ${ages.length} stale`, "warn");
+  else cell("rk-feed", "up to date", "good");
+  for (const sym of HEADER_SYMS) document.getElementById("tc-" + sym)?.classList.toggle("stale", !!feed[sym] && feedAge(sym) > STALE_AFTER);
+  for (const sym of SIDEBAR_SYMS) document.getElementById("sb-" + sym)?.classList.toggle("stale", !!feed[sym] && feedAge(sym) > STALE_AFTER);
+}
+const rupees = v => (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
+async function paintRisk() {
+  const r = await api("/api/risk");
+  if (!r.ok) { for (const id of ["rk-pos","rk-day","rk-room","rk-open"]) cell(id, "unavailable", "bad"); return; }
+  const room = Math.max(0, r.daily_loss_limit + Math.min(0, r.realized_today));
+  cell("rk-pos", `${r.open_positions} of ${r.max_positions}`, r.open_positions >= r.max_positions ? "warn" : "");
+  cell("rk-day", rupees(r.realized_today), r.realized_today < 0 ? "bad" : "");
+  cell("rk-room", r.entries_blocked ? "used up, no new entries" : rupees(room), r.entries_blocked ? "bad" : "");
+  cell("rk-open", rupees(r.open_risk) + (r.unpriced.length ? ` (${r.unpriced.length} unpriced)` : ""), r.unpriced.length ? "warn" : "");
+}
+
 function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws/prices`);
@@ -440,6 +495,7 @@ function connectWS() {
     const data = JSON.parse(e.data);
     if (data.type !== "prices") return;
     const { prices, usdinr } = data;
+    for (const [sym, info] of Object.entries(prices)) feed[sym] = {age: info.age, at: Date.now()};
 
     // Update header ticker
     for (const sym of HEADER_SYMS) {
@@ -491,6 +547,7 @@ function pingWS() {
 }
 setInterval(pingWS, 5000);
 connectWS();
+setInterval(paintFeed, 2000);
 
 /* ════════════════════════════════════════════════════════════
    LIVE CLOCK (IST)
@@ -529,6 +586,9 @@ window.api = async (url, method="GET", body=null) => {
     return {ok:false,error:e.message};
   }
 };
+
+paintRisk();
+setInterval(paintRisk, 15000);
 
 // ── Mobile sidebar toggle ────────────────────────────────────
 function toggleSidebar() {
