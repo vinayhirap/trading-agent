@@ -564,7 +564,7 @@ class AlertHandler:
                     "parse_mode": "Markdown",
                 }, timeout=aiohttp.ClientTimeout(total=5))
         except Exception as e:
-            logger.debug(f"Telegram send failed: {e}")
+            logger.debug(f"Telegram send failed: {type(e).__name__}")  # never log the URL
 
 
 class MarketSessionHandler:

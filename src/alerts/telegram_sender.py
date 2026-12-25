@@ -283,7 +283,9 @@ class TelegramSender:
             logger.warning("Telegram send timed out")
             return False
         except Exception as e:
-            logger.error(f"Telegram send error: {e}")
+            # request errors quote the URL, which contains the bot token
+            safe = str(e).replace(self.bot_token or "<token>", "<token>")
+            logger.error(f"Telegram send error: {safe}")
             return False
 
     def _format_alert(self, fire) -> str:

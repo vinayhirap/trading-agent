@@ -25,7 +25,7 @@
     <!-- Buy / Sell toggle -->
     <div style="display:flex;gap:8px;margin-bottom:16px">
       <button class="trade-side-btn buy-btn active" id="btn-buy" onclick="setSide('BUY')">▲ BUY / LONG</button>
-      <button class="trade-side-btn sell-btn" id="btn-sell" onclick="setSide('SELL')">▼ SELL / SHORT</button>
+      <button class="trade-side-btn sell-btn" id="btn-sell" onclick="setSide('SELL')">▼ SELL / EXIT</button>
     </div>
 
     <div class="fg">
@@ -60,11 +60,11 @@
     <div class="g2">
       <div class="fg">
         <label class="lbl">Stop Loss (₹)</label>
-        <input class="inp" id="t-sl" type="number" placeholder="Auto (ATR)" step="0.01">
+        <input class="inp" id="t-sl" type="number" placeholder="Required for a buy" step="0.01">
       </div>
       <div class="fg">
         <label class="lbl">Target (₹)</label>
-        <input class="inp" id="t-target" type="number" placeholder="Auto (1.5× ATR)" step="0.01">
+        <input class="inp" id="t-target" type="number" placeholder="Optional" step="0.01">
       </div>
     </div>
 
@@ -110,10 +110,10 @@
       <div style="display:flex;flex-direction:column;gap:8px">
         {% for rule in [
           ("Daily Loss Limit","2% of portfolio — trading halts if hit","🛡️"),
-          ("Max Positions","2 per sector at any time","📊"),
-          ("Min Confidence","55% — below this, signal is HOLD","🎯"),
-          ("No Averaging Down","Cannot add to losing positions","🚫"),
-          ("Trailing Stop","Activates at +1%, steps 0.5%","📈"),
+          ("Max Positions","3 open at once (MAX_OPEN_POSITIONS)","📊"),
+          ("Risk Per Trade","2% of capital, charges included","🎯"),
+          ("No Averaging Down","Cannot add below your entry or lower a stop","🚫"),
+          ("Stop / Target","Paper trades close automatically in NSE hours","📈"),
         ] %}
         <div style="display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--bg-3);border-radius:5px">
           <span style="font-size:14px">{{ rule[2] }}</span>

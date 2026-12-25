@@ -274,8 +274,9 @@ class AngelOneTicker:
 
             ltp_raw = tick.get("last_traded_price", 0)
 
-            # Angel One sends ALL ticks in paise (NSE, BSE, MCX, CDS)
-            ltp = ltp_raw / 100.0
+            # Currency (CDS) ticks are scaled by 10^7, everything else is in paise
+            cds = tick.get("exchange_type") == EXCHANGE_TYPE_MAP["CDS"]
+            ltp = ltp_raw / (10_000_000.0 if cds else 100.0)
 
             if ltp > 0:
                 price_store.update(symbol, ltp)

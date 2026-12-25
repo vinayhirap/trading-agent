@@ -14,6 +14,7 @@ Just restart run.py after a rollover and tokens auto-update.
 """
 from __future__ import annotations
 
+import re
 import json
 import threading
 import time
@@ -177,9 +178,10 @@ def _find_near_month(
         sym = inst.get("symbol", "").upper()
         name = inst.get("name", "").upper()
 
-        # Must match at least one prefix
+        # Exact contract only: a prefix match also picks SILVER100, SILVERM, GOLDTEN...
         if not any(
-            sym.startswith(p.upper()) or name.startswith(p.upper())
+            name == p.upper() if name
+            else re.fullmatch(rf"{p.upper()}\d{{2}}[A-Z]{{3}}\d{{2}}FUT", sym)
             for p in config["prefixes"]
         ):
             continue

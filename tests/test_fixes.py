@@ -170,3 +170,60 @@ def test_trade_page_is_paper_only_with_real_charges():
 def test_setup_installs_what_nsp_and_angel_need():
     req = (ROOT / "requirements-core.txt").read_text().lower()
     assert "apscheduler==" in req and "smartapi-python==" in req
+
+
+def test_telegram_errors_never_contain_the_token(monkeypatch):
+    import requests
+    from loguru import logger
+    from src.alerts.telegram_sender import TelegramSender
+    secret = "123456:SECRET-TOKEN"
+
+    def boom(url, **kw):
+        raise requests.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(requests, "post", boom)
+    seen = []
+    sink = logger.add(seen.append, level="DEBUG")
+    try:
+        sender = TelegramSender.__new__(TelegramSender)
+        sender.bot_token, sender.chat_id = secret, "1"
+        assert sender._send("hello") is False
+    finally:
+        logger.remove(sink)
+    assert seen and secret not in "".join(seen)
+
+
+@pytest.mark.parametrize("token, raw, symbol, price", [
+    ("1", 953275000, "USDINR", 95.3275),   # currency ticks are scaled by 10,000,000
+    ("2", 12504600, "GOLD", 125046.0),     # everything else is in paise
+])
+def test_tick_price_scaling(monkeypatch, token, raw, symbol, price):
+    from src.streaming import angel_one_ticker as t
+    got = {}
+    monkeypatch.setattr(t.price_store, "update", lambda s, p: got.update({s: p}))
+    ticker = t.AngelOneTicker.__new__(t.AngelOneTicker)
+    ticker._token_to_symbol, ticker._tick_count = {token: symbol}, 0
+    ticker._on_tick(None, {"token": token, "last_traded_price": raw,
+                           "exchange_type": 13 if symbol == "USDINR" else 5})
+    assert got[symbol] == pytest.approx(price)
+
+
+@pytest.mark.parametrize("commodity, lookalike", [("SILVER", "SILVER100"), ("GOLD", "GOLDTEN"),
+                                                  ("SILVER", "SILVERM")])
+def test_main_contract_is_chosen_over_mini_contracts(commodity, lookalike):
+    from src.streaming.mcx_token_manager import COMMODITY_CONFIG, _find_near_month
+
+    def inst(name, token, days):
+        expiry = (datetime.now() + timedelta(days=days)).strftime("%d%b%Y").upper()
+        return dict(exch_seg="MCX", instrumenttype="FUTCOM", name=name, token=token,
+                    symbol=f"{name}{expiry[:5]}{expiry[-2:]}FUT", expiry=expiry)
+
+    rows = [inst(lookalike, "mini", 10), inst(commodity, "main", 60)]
+    assert _find_near_month(rows, commodity, COMMODITY_CONFIG[commodity])["token"] == "main"
+
+
+def test_trade_page_describes_the_real_rules():
+    from web.main import app
+    page = TestClient(app).get("/trade").text
+    for claim in ("SHORT", "Auto (ATR)", "per sector", "Trailing Stop"):
+        assert claim not in page, claim
