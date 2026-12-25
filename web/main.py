@@ -24,19 +24,16 @@ import sys
 import asyncio
 import json
 import math
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 import uvicorn
 from loguru import logger
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from config.settings import settings
 
 # ── Path setup ────────────────────────────────────────────────────────────────
 ROOT = Path(__file__).resolve().parents[1]   # project root
@@ -1156,20 +1153,10 @@ async def api_system_health():
 
     PHASES = [
         {
-            "name": "Phase 1 — Intelligence",
-            "status": "complete",
-            "items": [
-                {"name": "Alpha Vantage adapter",       "path": "src/data/adapters/alphavantage_adapter.py"},
-                {"name": "Nerve Center",                "path": "src/dashboard/pages/nerve_center.py"},
-                {"name": "Company Intelligence",        "path": "src/dashboard/pages/company_intelligence.py"},
-            ],
-        },
-        {
             "name": "Phase 2 — Regime & Valuation",
             "status": "complete",
             "items": [
                 {"name": "Regime Detector (HMM)",       "path": "src/analysis/regime_detector.py"},
-                {"name": "Valuation Comps",             "path": "src/dashboard/pages/valuation_comps.py"},
             ],
         },
         {
@@ -1195,7 +1182,6 @@ async def api_system_health():
             "items": [
                 {"name": "RL Position Sizer (DQN)",     "path": "src/prediction/rl_position_sizer.py"},
                 {"name": "Event-Driven Architecture",   "path": "src/streaming/event_bus.py"},
-                {"name": "Angel One Live Trading",      "path": "src/brokers/angel_one_live.py"},
             ],
         },
     ]
@@ -1261,14 +1247,6 @@ async def api_system_health():
         except Exception:
             pass
 
-    # AV rate limit
-    av_rate = {"calls_today": 0, "calls_remaining": 25, "daily_limit": 25}
-    try:
-        from src.data.adapters.alphavantage_adapter import get_rate_limit_status
-        av_rate = get_rate_limit_status()
-    except Exception:
-        pass
-
     # APIs configured
     apis = {}
     try:
@@ -1281,7 +1259,6 @@ async def api_system_health():
             "coinswitch":    bool(getattr(_s, "COINSWITCH_API_KEY", None)),
             "telegram":      bool(getattr(_s, "TELEGRAM_BOT_TOKEN", None)),
             "angel":         bool(getattr(_s, "ANGEL_API_KEY", None)),
-            "alpha_vantage": bool(getattr(_s, "ALPHA_VANTAGE_KEY", None)),
         }
     except Exception:
         pass
@@ -1343,14 +1320,11 @@ async def api_system_health():
             "modules_total":  len(QUICK_MODULES),
             "models_trained": trained_ct,
             "models_total":   len(models),
-            "av_calls":       av_rate.get("calls_today", 0),
-            "av_limit":       av_rate.get("daily_limit", 25),
             "apis_ok":        sum(1 for v in apis.values() if v),
             "apis_total":     len(apis),
             "phases":         PHASES,
             "models":         models,
             "accuracy":       accuracy,
-            "av_rate":        av_rate,
             "apis":           apis,
             "cache":          cache,
             "sys_info":       sys_info,
@@ -1380,7 +1354,6 @@ async def api_system_health_modules():
             "Multi-Agent Engine":  "src.analysis.multi_agent_engine",
         },
         "Intelligence (Phase 1)": {
-            "Alpha Vantage":       "src.data.adapters.alphavantage_adapter",
             "News Intelligence":   "src.news.news_intelligence",
             "Price Alert Manager": "src.alerts.price_alert_manager",
             "Daily Summary":       "src.alerts.daily_summary",
@@ -1458,7 +1431,6 @@ _optuna_jobs: dict = {}  # asset_class → {"status","best_accuracy","n_trials",
 @api.get("/optuna/status")
 async def api_optuna_status():
     try:
-        from src.prediction.optuna_tuner import OptunaTuner
         results = {}
         for ac in ("index", "equity", "futures", "crypto"):
             job = _optuna_jobs.get(ac, {})
@@ -1564,7 +1536,7 @@ async def api_events():
     2. RBI MPC meeting schedule (from known 2026 calendar)
     3. US economic events from Investing.com RSS
     """
-    from datetime import datetime, timedelta
+    from datetime import datetime
     from zoneinfo import ZoneInfo
     IST = ZoneInfo("Asia/Kolkata")
     now = datetime.now(IST)
@@ -1607,7 +1579,7 @@ async def api_events():
 
     # ── US Events from RSS ───────────────────────────────────────────────────
     try:
-        import feedparser, re
+        import feedparser
         from datetime import timezone
         RSS_URLS = [
             "https://feeds.content.dowjones.io/public/rss/mw_topstories",

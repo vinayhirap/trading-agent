@@ -36,11 +36,10 @@
     <div style="font-size:8px;color:var(--txt-3);letter-spacing:.06em">HEALTH</div>
   </div>
   <div style="flex:1">
-    <div class="kpi-row" style="grid-template-columns:repeat(6,1fr);margin:0">
+    <div class="kpi-row" style="grid-template-columns:repeat(5,1fr);margin:0">
       <div class="kpi"><div class="kpi-lbl">Modules OK</div><div class="kpi-val" id="k-mods">—</div></div>
       <div class="kpi"><div class="kpi-lbl">Models Trained</div><div class="kpi-val" id="k-models">—</div></div>
       <div class="kpi"><div class="kpi-lbl">APIs Configured</div><div class="kpi-val" id="k-apis">—</div></div>
-      <div class="kpi"><div class="kpi-lbl">AV Calls Today</div><div class="kpi-val" id="k-av">—</div></div>
       <div class="kpi"><div class="kpi-lbl">Cache Files</div><div class="kpi-val" id="k-cache">—</div></div>
       <div class="kpi"><div class="kpi-lbl">Python</div><div class="kpi-val" id="k-py" style="font-size:12px">—</div></div>
     </div>
@@ -85,12 +84,6 @@
     <div class="card">
       <div class="card-hd">API Keys Configured</div>
       <div id="apis-list">
-        <div style="color:var(--txt-3);font-size:11px">Loading…</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-hd">Alpha Vantage Rate Limit</div>
-      <div id="av-status">
         <div style="color:var(--txt-3);font-size:11px">Loading…</div>
       </div>
     </div>
@@ -235,7 +228,6 @@ function renderBanner(h) {
   document.getElementById("k-mods").textContent   = h.modules_ok + "/" + h.modules_total;
   document.getElementById("k-models").textContent = h.models_trained + "/" + h.models_total;
   document.getElementById("k-apis").textContent   = h.apis_ok + "/" + h.apis_total;
-  document.getElementById("k-av").textContent     = h.av_calls + "/" + h.av_limit;
   document.getElementById("k-cache").textContent  = h.cache?.files || "0";
   document.getElementById("k-py").textContent     = h.sys_info?.python || "—";
 }
@@ -297,13 +289,12 @@ function renderAPIs(h) {
   const API_LABELS = {
     anthropic: "Anthropic Claude", news_api: "NewsAPI", gnews: "GNews",
     coinswitch: "CoinSwitch", telegram: "Telegram Bot",
-    angel: "Angel One SmartAPI", alpha_vantage: "Alpha Vantage",
+    angel: "Angel One SmartAPI",
   };
   const API_USE = {
     anthropic: "AI analysis, nerve center", news_api: "News feed sentiment",
     gnews: "Latest news service", coinswitch: "Crypto portfolio",
     telegram: "Signal alerts", angel: "Live trading execution",
-    alpha_vantage: "Fundamentals data",
   };
   document.getElementById("apis-list").innerHTML = Object.entries(apis).map(([k, v]) => `
     <div class="api-row">
@@ -313,21 +304,6 @@ function renderAPIs(h) {
       </div>
       <span class="${v ? "up" : "dn"}" style="font-size:11px;font-weight:700">${v ? "✅ OK" : "❌ Missing"}</span>
     </div>`).join("") || `<div style="color:var(--txt-3);font-size:11px">No API data</div>`;
-
-  const av = h.av_rate || {};
-  const avPct = av.daily_limit ? Math.round(av.calls_today / av.daily_limit * 100) : 0;
-  const avCol = avPct > 80 ? "var(--red)" : avPct > 60 ? "var(--gold)" : "var(--green)";
-  document.getElementById("av-status").innerHTML = `
-    <div style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--txt-3);margin-bottom:4px">
-        <span>Calls used today</span><span style="color:${avCol}">${av.calls_today||0} / ${av.daily_limit||25}</span>
-      </div>
-      <div style="height:8px;background:var(--bg-4);border-radius:4px;overflow:hidden">
-        <div style="width:${avPct}%;height:100%;background:${avCol};border-radius:4px;transition:width .6s"></div>
-      </div>
-    </div>
-    <div style="font-size:11px;color:var(--txt-2)">${av.calls_remaining||25} calls remaining today</div>
-    <div style="font-size:10px;color:var(--txt-3);margin-top:6px">Free tier: 25 calls/day · Premium: 500 calls/day · Used for fundamentals fetching</div>`;
 }
 
 function renderPackages(h) {
