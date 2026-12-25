@@ -1,8 +1,9 @@
 # Session notes: data
 
-Branch `chat/data`, based on `origin/main` at 5afb028. Updated 26 Dec 2026.
+Branch `chat/data`, based on `origin/main` at be849dc. Updated 26 Dec 2026.
 
 ## Done
+- The cache fix, its test and the research doc are already on `main`.
 - Fixed: `DataManager.get_ohlcv` returned a short cache for a long request (`tests/test_data_cache.py`).
   A symbol listed after the requested start is now downloaded on every call (Low).
 - Research and change list: `docs/RESEARCH_AND_ROADMAP.md`.
