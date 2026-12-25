@@ -2,8 +2,14 @@
 
 Read this, then `docs/PROJECT_OVERVIEW.md`, then `git log`. Read `UPGRADE_GUIDE.md` if present.
 Repo: https://github.com/vinayhirap/trading-agent  (clone it first)
-Branch: `safety-fixes` if it exists on GitHub, otherwise `main`. Say which one you used.
-If `safety-fixes` is missing on GitHub, tell me: my local work is not pushed.
+Base: the latest `origin/main`. Work on your own branch `chat/<area>` and say which commit you started from.
+
+## Parallel chats
+Several chats change this repo at once.
+- Edit only files for your area. Ask before touching a shared file (this file, the overview, `config/`,
+  `web/main.py`, requirements).
+- Put session notes in `docs/notes/<area>.md`. Only change the overview when the owner asks.
+- Before delivering: fetch, rebase onto `origin/main`, resolve conflicts yourself, run the tests.
 
 ## Owner setup
 - Windows 11, VS Code, PowerShell, Python 3.13, venv in `venv`
@@ -39,15 +45,19 @@ If `safety-fixes` is missing on GitHub, tell me: my local work is not pushed.
 - Say what you did not run, test or review.
 
 ## Delivery
-Claude cannot push. Give a git bundle plus PowerShell commands:
+Claude cannot push. Give a git bundle of `chat/<area>` only, plus PowerShell commands with real names filled in.
+The owner applies one bundle at a time:
 
-    git fetch $HOME\Downloads\<name>.bundle <branch>
-    git merge FETCH_HEAD
+    git checkout main
+    git pull
+    git fetch $HOME\Downloads\<name>.bundle chat/<area>
+    git merge --no-edit FETCH_HEAD
     powershell -ExecutionPolicy Bypass -File .\win\test.ps1
+    git push
 
-End each session by updating the "Current state" and "Next" sections of the overview.
+Push only if the merge and tests succeed. On a conflict: `git merge --abort`, then the chat rebases.
 
 ## Paste this to start a new chat
-> Clone https://github.com/vinayhirap/trading-agent (branch `safety-fixes`, else `main`).
-> Read CLAUDE.md, docs/PROJECT_OVERVIEW.md and git log, then follow CLAUDE.md.
-> Today's task: <write it here>
+> My area: <name>. Today's task: <task>.
+> Clone https://github.com/vinayhirap/trading-agent, read CLAUDE.md, docs/PROJECT_OVERVIEW.md,
+> docs/notes/ and git log, then follow CLAUDE.md.
