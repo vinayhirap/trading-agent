@@ -59,7 +59,10 @@ class DataManager:
         # --- Try cache first ---
         if not force_refresh:
             cached = self.store.load(cache_key, interval.value, asset_type, start, end)
-            if not cached.empty:
+            # A short cache must not stand in for a long request (7 days allows for holidays)
+            covers = (not cached.empty
+                      and cached.index.min() <= pd.Timestamp(start, tz="UTC") + pd.Timedelta(days=7))
+            if covers:
                 # Cache hit — check if it's recent enough
                 latest_cached = cached.index.max()
                 staleness_hours = (pd.Timestamp.now("UTC") - latest_cached).total_seconds() / 3600
