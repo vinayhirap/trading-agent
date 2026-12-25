@@ -35,6 +35,13 @@ expiry moves off holidays; stock and SENSEX lot sizes (January 2027 series); sig
 exits fill with slippage (flip at next open); NSP no longer silent on zero-volume candles; NSP backtest
 added; dead old risk engine and trading loop removed; `pipeline_out.txt` untracked.
 
+UI pass 26 Dec (tests: 68 passed, 6 skipped; Chromium on synthetic data, no live feed):
+fixed stale prices shown as live; open paper positions never marked to market; Portfolio page
+(undefined entry, NaN P&L, no closed trades, losses without minus sign); Backtest results never
+rendering and describing a method the engine does not use; NSE expiry shown as last Thursday;
+FII/DII wrong key on dashboard and AI page; unsupported accuracy claims; no-data shown as HOLD 50%.
+Added a header risk strip and `/api/risk`. Closed trades are journalled from this change onwards. NSP page now shows its failed backtest.
+
 Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed symbols.
 
 ### NSP backtest, run by owner 26 Dec 2026
@@ -49,6 +56,10 @@ Do not tune settings on this same year and call it a pass.
 | High | NSP failed its backtest (below): do not trade its signals |
 | High | Git history holds holdings until the owner runs `docs/HISTORY_PURGE.md` |
 | Medium | MCX signals and backtests use US dollar futures, not MCX rupee prices |
+| Medium | System Health page reports 100% and lists files that do not exist; Status page shows hard-coded "Running" |
+| Medium | Crude page contract details and Events page RBI dates / calendar text are hard-coded and unverified |
+| Medium | 3 positions at 2% each is 6% open risk; `MAX_PORTFOLIO_RISK` (5%) is not enforced by the order guard |
+| Medium | Daily loss limit counts realised losses only |
 | Medium | Market hours assume 15:30 close; check current closing-auction and F&O timings |
 | Low | MCX 2027 sessions and lot sizes come from secondary sources; Muhurat sessions not modelled |
 
@@ -69,6 +80,7 @@ Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 
 ## Next
 1. Keep NSP alerts off. Make the repo private, settle `data/learning_v2.json`, run the history purge.
+   UI: rebuild System Health and Status from real checks; review Charts, Options OI, Regime, NSP pages with live data.
 2. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
 3. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
 4. Paper-trade journal with expectancy and drawdown.

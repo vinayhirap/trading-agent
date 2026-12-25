@@ -12,7 +12,7 @@
 {% block content %}
 <div class="page-hd">
   <div><div class="page-title">Paper Portfolio</div>
-  <div class="page-sub">Simulated trading P&L · Position tracking · Starting capital ₹10,000</div></div>
+  <div class="page-sub">Simulated trading P&L · Open positions and closed paper trades</div></div>
   <div class="page-actions">
     <button class="btn btn-ghost btn-sm" onclick="loadPortfolio()">↻ Refresh</button>
     <span class="dim mono" id="pf-time" style="font-size:11px">—</span>
@@ -99,9 +99,7 @@ window.addEventListener("prices", e => { currentPrices = e.detail.prices; refres
 
 function fmt(v) {
   if (v === undefined || v === null) return "—";
-  const abs = Math.abs(v);
-  if (abs >= 100000) return `₹${(v/100000).toFixed(2)}L`;
-  return `₹${v.toLocaleString("en-IN",{maximumFractionDigits:0})}`;
+  return (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 2});
 }
 function fmtPct(v) { return v !== null && v !== undefined ? (v>=0?"+":"")+v.toFixed(2)+"%" : "—"; }
 
@@ -153,13 +151,13 @@ async function loadPortfolio() {
   if (!data.portfolio) { toast("No portfolio data","err"); return; }
   const p = data.portfolio;
   const pnl     = p.total_pnl || 0;
-  const pnlPct  = p.total_pnl_pct || (pnl / 10000 * 100);
+  const pnlPct  = p.total_pnl_pct || 0;
   document.getElementById("k-value").textContent   = fmt(p.total_value);
   document.getElementById("k-cash").textContent    = fmt(p.cash);
   document.getElementById("k-pos").textContent     = p.n_positions || 0;
-  document.getElementById("k-trades").textContent  = p.total_trades || 0;
+  document.getElementById("k-trades").textContent  = p.n_trades || 0;
   const pnlEl = document.getElementById("k-pnl");
-  pnlEl.textContent  = (pnl>=0?"+":"")+fmt(Math.abs(pnl));
+  pnlEl.textContent  = (pnl>=0?"+":"")+fmt(pnl);
   pnlEl.className    = "kpi-val " + (pnl>=0?"up":"dn");
   const pctEl = document.getElementById("k-pnl-pct");
   pctEl.textContent = fmtPct(pnlPct);
@@ -178,29 +176,28 @@ function renderPositions(positions) {
     el.innerHTML = `<div class="card" style="color:var(--txt-3);text-align:center;padding:24px">No open positions</div>`; return;
   }
   el.innerHTML = positions.map(pos => {
-    const liveInfo  = currentPrices[pos.symbol];
-    const livePrice = liveInfo ? liveInfo.display : pos.current_price || pos.entry_price;
-    const pnl       = (livePrice - pos.entry_price) * pos.quantity * (pos.side==="SELL"?-1:1);
-    const pnlPct    = ((livePrice - pos.entry_price) / pos.entry_price * 100);
-    const isLong    = pos.side==="BUY";
+    const livePrice = pos.current;          // server marks to the last stored price
+    const pnl       = pos.pnl;
+    const pnlPct    = pos.pnl_pct;
+    const isLong    = true;                 // short selling is disabled
     const pnlCls    = pnl>=0?"up":"dn";
     return `<div class="pos-card ${isLong?"long":"short"}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <div style="font-size:14px;font-weight:700;color:var(--txt)">${pos.symbol}</div>
-          <div style="font-size:10px;color:var(--txt-3)">Entry: ₹${pos.entry_price?.toLocaleString("en-IN",{maximumFractionDigits:2})} · Qty: ${pos.quantity}</div>
+          <div style="font-size:10px;color:var(--txt-3)">Entry: ₹${pos.entry?.toLocaleString("en-IN",{maximumFractionDigits:2})} · Qty: ${pos.quantity}</div>
         </div>
         <div style="text-align:right">
-          <div class="${pnlCls}" style="font-size:14px;font-weight:700;font-family:var(--mono-font)">${pnl>=0?"+":""}${fmt(Math.abs(pnl))}</div>
-          <div class="${pnlCls}" style="font-size:10px">${fmtPct(pnlPct)}</div>
+          <div class="${pnlCls}" style="font-size:14px;font-weight:700;font-family:var(--mono-font)">${!pos.priced ? "—" : (pnl>0?"+":"") + fmt(pnl)}</div>
+          <div class="${pnlCls}" style="font-size:10px">${pos.priced ? fmtPct(pnlPct) : "P&L unknown"}</div>
         </div>
       </div>
       <div class="pnl-bar"><div style="width:${Math.min(Math.abs(pnlPct)*10,100)}%;height:100%;background:${pnl>=0?"var(--green)":"var(--red)"};border-radius:2px"></div></div>
       <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:10px;color:var(--txt-3)">
-        <span>Live: ₹${livePrice?.toLocaleString("en-IN",{maximumFractionDigits:2})}</span>
+        <span>${!pos.priced ? "No live price, shown at entry" : (pos.stale ? "Stale price ₹" : "Price ₹") + livePrice.toLocaleString("en-IN",{maximumFractionDigits:2})}</span>
         ${pos.stop_loss  ? `<span class="dn">SL: ₹${pos.stop_loss?.toLocaleString("en-IN",{maximumFractionDigits:0})}</span>` : ""}
-        ${pos.target_price ? `<span class="up">TGT: ₹${pos.target_price?.toLocaleString("en-IN",{maximumFractionDigits:0})}</span>` : ""}
-        <span class="${isLong?"up":"dn"}">${pos.side}</span>
+        ${pos.target ? `<span class="up">TGT: ₹${pos.target?.toLocaleString("en-IN",{maximumFractionDigits:0})}</span>` : ""}
+        <span>Long</span>
       </div>
     </div>`;
   }).join("");
@@ -236,7 +233,7 @@ function renderClosedTrades(trades) {
       <td>₹${t.entry_price?.toLocaleString("en-IN",{maximumFractionDigits:2})}</td>
       <td>₹${t.exit_price?.toLocaleString("en-IN",{maximumFractionDigits:2})}</td>
       <td>${t.quantity}</td>
-      <td class="${pnl>=0?"up":"dn"}">${pnl>=0?"+":""}${fmt(Math.abs(pnl))}</td>
+      <td class="${pnl>=0?"up":"dn"}">${pnl>=0?"+":""}${fmt(pnl)}</td>
       <td class="${pct>=0?"up":"dn"}">${fmtPct(pct)}</td>
       <td class="dn">₹${(t.charges||0).toFixed(2)}</td>
       <td class="dim">${t.date||"—"}</td>
@@ -246,11 +243,13 @@ function renderClosedTrades(trades) {
 
 function renderPerformance(p) {
   const metrics = [
-    ["Win Rate",   p.win_rate   ? p.win_rate.toFixed(1)+"%" : "—"],
+    ["Closed trades", p.n_closed || 0],
+    ["Expectancy per trade", p.expectancy != null ? fmt(p.expectancy) : "—"],
+    ["Win Rate",   p.win_rate != null ? p.win_rate.toFixed(1)+"%" : "—"],
     ["Avg Win",    p.avg_win    ? "+"+fmt(p.avg_win) : "—"],
     ["Avg Loss",   p.avg_loss   ? fmt(p.avg_loss) : "—"],
-    ["Best Trade", p.best_trade ? "+"+fmt(p.best_trade) : "—"],
-    ["Worst Trade",p.worst_trade? fmt(p.worst_trade) : "—"],
+    ["Best Trade", p.best_trade != null ? fmt(p.best_trade) : "—"],
+    ["Worst Trade",p.worst_trade != null ? fmt(p.worst_trade) : "—"],
     ["Total Charges",fmt(p.total_charges||0)],
   ];
   document.getElementById("perf-metrics").innerHTML = metrics.map(([k,v]) =>
@@ -261,8 +260,8 @@ function renderPerformance(p) {
 
 function renderAllocation(p) {
   const cash = p.cash || 0;
-  const invested = (p.total_value||10000) - cash;
-  const total = p.total_value || 10000;
+  const invested = (p.total_value ?? 0) - cash;
+  const total = p.total_value || 1;
   document.getElementById("allocation").innerHTML = `
     <div style="margin-bottom:6px">
       <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px">
@@ -281,7 +280,7 @@ function renderAllocation(p) {
       </div>
     </div>
     <div style="font-size:10px;color:var(--txt-3);margin-top:8px">
-      Initial capital: ₹10,000 · Daily loss limit: 2%
+      Starting capital: ${fmt(p.capital)}
     </div>
   `;
 }
@@ -293,7 +292,7 @@ function renderGrowwKpis(g) {
   document.getElementById("k-trades").textContent = "—";
   const pnl = g.total_pnl || 0, pct = g.total_pnl_pct || 0;
   const pnlEl = document.getElementById("k-pnl");
-  pnlEl.textContent = (pnl>=0?"+":"")+fmt(Math.abs(pnl));
+  pnlEl.textContent = (pnl>=0?"+":"")+fmt(pnl);
   pnlEl.className   = "kpi-val " + (pnl>=0?"up":"dn");
   const pctEl = document.getElementById("k-pnl-pct");
   pctEl.textContent = (pct>=0?"+":"")+pct.toFixed(2)+"%";
@@ -308,7 +307,7 @@ function renderGrowwKpis(g) {
             <div style="font-size:10px;color:var(--txt-3)">${h.name} · Qty: ${h.quantity} · Avg: ₹${h.avg_buy_price?.toLocaleString("en-IN")}</div>
           </div>
           <div style="text-align:right">
-            <div class="${pnlCls}" style="font-size:14px;font-weight:700;font-family:var(--mono-font)">${h.pnl>=0?"+":""}${fmt(Math.abs(h.pnl))}</div>
+            <div class="${pnlCls}" style="font-size:14px;font-weight:700;font-family:var(--mono-font)">${h.pnl>=0?"+":""}${fmt(h.pnl)}</div>
             <div class="${pnlCls}" style="font-size:10px">${h.pnl_pct>=0?"+":""}${h.pnl_pct?.toFixed(2)}%</div>
           </div>
         </div>
@@ -334,7 +333,7 @@ function renderGrowwHoldings(holdings) {
         <div><div style="font-size:12px;font-weight:600;color:var(--txt)">${h.symbol}</div>
           <div style="font-size:10px;color:var(--txt-3)">${h.name} · ${h.quantity} shares</div></div>
         <div style="text-align:right">
-          <div class="${h.pnl>=0?"up":"dn"}" style="font-size:12px;font-weight:700">${h.pnl>=0?"+":""}${fmt(Math.abs(h.pnl))}</div>
+          <div class="${h.pnl>=0?"up":"dn"}" style="font-size:12px;font-weight:700">${h.pnl>=0?"+":""}${fmt(h.pnl)}</div>
           <div style="font-size:10px;color:var(--txt-3)">₹${h.current_price?.toLocaleString("en-IN")}</div>
         </div></div>`).join("")}
     </div>`;

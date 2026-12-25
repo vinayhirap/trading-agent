@@ -23,6 +23,7 @@ Access:
 import sys
 import asyncio
 import json
+import math
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -52,26 +53,15 @@ def run_paper_exits(store=None, market_open: bool | None = None) -> list:
     """Close paper positions that hit stop or target. rupee-priced NSE symbols only."""
     from config.settings import settings
     from src.execution.paper_broker import PaperBroker
-    from src.streaming.price_store import convert_price, price_store
-    store_cls = type(price_store)
     from src.utils.market_hours import market_hours
 
-    store = store or price_store
     if market_open is None:
         market_open = market_hours.is_nse_tradeable()
     if not market_open or not PaperBroker.LOG_PATH.exists():
         return []
 
     broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
-    prices = {}
-    for symbol in broker.portfolio.positions:
-        raw = store.get(symbol, fallback=False)
-        age = store.age_seconds(symbol)
-        if not raw or age is None or age > MAX_EXIT_PRICE_AGE:
-            continue
-        if symbol in store_cls.MCX_SYMBOLS_NO_FALLBACK or convert_price(symbol, raw, 90.0) != raw:
-            continue  # MCX units and hours differ; other non-rupee feeds cannot be compared
-        prices[symbol] = raw
+    prices = rupee_prices(broker.portfolio.positions, store, MAX_EXIT_PRICE_AGE)
     return broker.check_exits(prices)
 
 
@@ -355,6 +345,9 @@ async def signal_broadcast_loop():
 
 
 # ── Data helpers (sync, run in executor) ──────────────────────────────────────
+STALE_AFTER = 120  # seconds without a new price before the UI calls it stale
+
+
 def _get_prices() -> dict:
     try:
         from src.streaming.price_store import (
@@ -363,21 +356,19 @@ def _get_prices() -> dict:
         usdinr = price_store.get("USDINR", fallback=False) or 92.46
         if not (70 < usdinr < 120):
             usdinr = 92.46
-        all_raw = price_store.get_all()
-        result  = {}
-        for sym, raw in all_raw.items():
+        result = {}
+        for sym, raw in price_store.get_all().items():
             if not raw or raw <= 0:
                 continue
-            meta    = PRICE_META.get(sym, {"convert": "none", "label": ""})
-            display = convert_price(sym, raw, usdinr)
-            age     = price_store.age_seconds(sym) or 0
+            meta = PRICE_META.get(sym, {"convert": "none", "label": ""})
+            age  = price_store.age_seconds(sym)
             result[sym] = {
                 "raw":     round(raw, 4),
-                "display": round(display, 2),
+                "display": round(convert_price(sym, raw, usdinr), 2),
                 "label":   meta.get("label", ""),
                 "convert": meta.get("convert", "none"),
-                "age":     round(age, 1),
-                "stale":   age > 300,
+                "age":     None if age is None else round(age, 1),
+                "stale":   age is None or age > STALE_AFTER,
                 "expiry":  ACTIVE_EXPIRY.get(sym, ""),
             }
         return {"type": "prices", "usdinr": usdinr, "prices": result}
@@ -386,33 +377,44 @@ def _get_prices() -> dict:
 
 
 async def _get_prices_async() -> dict:
-    """Fast async price fetch — only reads price_store, no heavy imports."""
-    try:
-        from src.streaming.price_store import (
-            price_store, PRICE_META, ACTIVE_EXPIRY, convert_price
-        )
-        usdinr = price_store.get("USDINR", fallback=False) or 92.46
-        if not (70 < usdinr < 120):
-            usdinr = 92.46
-        all_raw = price_store.get_all()
-        result  = {}
-        for sym, raw in all_raw.items():
-            if not raw or raw <= 0:
-                continue
-            meta    = PRICE_META.get(sym, {"convert": "none", "label": ""})
-            display = convert_price(sym, raw, usdinr)
-            result[sym] = {
-                "raw":     round(raw, 4),
-                "display": round(display, 2),
-                "label":   meta.get("label", ""),
-                "convert": meta.get("convert", "none"),
-                "age":     0.0,
-                "stale":   False,
-                "expiry":  ACTIVE_EXPIRY.get(sym, ""),
-            }
-        return {"type": "prices", "usdinr": usdinr, "prices": result}
-    except Exception as e:
-        return {"type": "prices", "usdinr": 92.46, "prices": {}, "error": str(e)}
+    """Only reads the in-memory price store, so it is safe on the event loop."""
+    return _get_prices()
+
+
+def rupee_prices(symbols, store=None, max_age: float | None = None) -> dict:
+    """Stored prices for NSE rupee symbols. MCX and dollar feeds cannot be compared."""
+    from src.streaming.price_store import convert_price, price_store
+    store_cls = type(price_store)
+    store = store or price_store
+    prices = {}
+    for symbol in symbols:
+        raw = store.get(symbol, fallback=False)
+        age = store.age_seconds(symbol)
+        if not raw or age is None or (max_age is not None and age > max_age):
+            continue
+        if symbol in store_cls.MCX_SYMBOLS_NO_FALLBACK or convert_price(symbol, raw, 90.0) != raw:
+            continue
+        prices[symbol] = raw
+    return prices
+
+
+def paper_snapshot() -> dict:
+    """Paper account valued at the latest stored prices."""
+    from config.settings import settings
+    from src.execution.paper_broker import PaperBroker
+    from src.streaming.price_store import price_store
+
+    broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+    prices = rupee_prices(broker.portfolio.positions)
+    summary = broker.get_portfolio_summary(prices)
+    for pos in summary["positions"]:
+        age = price_store.age_seconds(pos["symbol"]) if pos["symbol"] in prices else None
+        pos["priced"] = pos["symbol"] in prices
+        pos["stale"] = age is None or age > STALE_AFTER
+    summary["recent_trades"] = broker.get_trade_history()[-20:][::-1]
+    summary["realized_today"] = broker.realized_today()
+    return summary
+
 
 def _get_signals() -> dict:
     try:
@@ -641,13 +643,7 @@ async def api_portfolio(source: str = "paper"):
     """
     result = {}
     try:
-        from src.execution.paper_broker import PaperBroker
-        from config.settings import settings
-        broker  = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
-        summary = broker.get_portfolio_summary()
-        history = broker.get_trade_history()
-        summary["recent_trades"] = history[-20:][::-1]  # last 20, newest first
-        result["paper"] = summary
+        result["paper"] = paper_snapshot()
     except Exception as e:
         result["paper"] = {"error": str(e)}
 
@@ -687,6 +683,39 @@ async def api_portfolio(source: str = "paper"):
         return {"ok": True, "portfolio": result.get("groww", {}), "source": "groww"}
     else:
         return {"ok": True, "paper": result.get("paper", {}), "groww": result.get("groww", {})}
+
+
+@api.get("/risk")
+async def api_risk():
+    """What the header shows: how much room is left before the risk limits."""
+    try:
+        from config.settings import settings
+        from src.risk.costs import leg_charges
+        from src.execution.paper_broker import PaperBroker
+
+        snap = paper_snapshot()
+        capital = settings.INITIAL_CAPITAL
+        broker = PaperBroker(initial_capital=capital)
+        open_risk = 0.0
+        for pos in broker.portfolio.positions.values():
+            stop, qty = pos.get("stop_loss", 0), pos["quantity"]
+            open_risk += (max(0.0, (pos["entry_price"] - stop) * qty)
+                          + pos.get("entry_charges", 0.0)
+                          + leg_charges(stop or pos["entry_price"], qty, "SELL")["total"])
+        limit = capital * settings.MAX_DAILY_LOSS_PCT
+        return {
+            "ok": True,
+            "capital": capital,
+            "open_positions": snap["n_positions"],
+            "max_positions": settings.MAX_OPEN_POSITIONS,
+            "realized_today": round(snap["realized_today"], 2),
+            "daily_loss_limit": round(limit, 2),
+            "entries_blocked": snap["realized_today"] <= -limit,
+            "open_risk": round(open_risk, 2),
+            "unpriced": [p["symbol"] for p in snap["positions"] if not p["priced"]],
+        }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
 
 @api.get("/news")
@@ -833,47 +862,48 @@ async def api_backtest(request: Request):
         result = await asyncio.get_event_loop().run_in_executor(
             None, lambda: engine.run(body["symbol"], start, end, verbose=False)
         )
-        BacktestReport.compute_metrics(result)
-        summary = BacktestReport.summary_dict(result)
-
-        # Add numeric fields for charts (summary_dict returns formatted strings)
         r = result
-        summary["_total_return_pct"]  = round(r.total_return_pct, 2)
-        summary["_annual_return"]     = round(r.annual_return, 2)
-        summary["_benchmark_return"]  = round(r.benchmark_return, 2)
-        summary["_max_drawdown_pct"]  = round(r.max_drawdown_pct, 2)
-        summary["_sharpe_ratio"]      = round(r.sharpe_ratio, 3)
-        summary["_win_rate"]          = round(r.win_rate * 100, 1)
-        summary["_n_trades"]          = r.n_trades
-        summary["_final_capital"]     = round(r.final_capital, 2)
-        summary["_initial_capital"]   = round(r.initial_capital, 2)
+        if r.equity_curve is None or len(r.equity_curve) < 2:
+            return {"ok": False, "error": "Not enough price history for this symbol and date range."}
+        BacktestReport.compute_metrics(r)
 
-        # Equity curve — downsample to max 200 points for performance
-        try:
-            ec = r.equity_curve
-            if hasattr(ec, "reset_index"):
-                ec_df = ec.reset_index()
-                ec_df.columns = ["date", "value"]
-                n = len(ec_df)
-                step = max(1, n // 200)
-                sampled = ec_df.iloc[::step]
-                summary["_equity_curve"] = [
-                    {"date": str(row["date"])[:10], "value": round(float(row["value"]), 2)}
-                    for _, row in sampled.iterrows()
-                ]
-            else:
-                summary["_equity_curve"] = []
-        except Exception:
-            summary["_equity_curve"] = []
+        def num(x):
+            return None if x is None or not math.isfinite(float(x)) else round(float(x), 2)
 
-        # Grade
-        try:
-            grade, grade_note = BacktestReport.grade(result)
-            summary["_grade"]      = grade
-            summary["_grade_note"] = grade_note
-        except Exception:
-            summary["_grade"] = "—"
-            summary["_grade_note"] = ""
+        def curve(series):
+            step = max(1, len(series) // 200)
+            picked = list(series.iloc[::step].items())
+            if picked[-1][0] != series.index[-1]:
+                picked.append((series.index[-1], series.iloc[-1]))
+            return [{"date": str(d)[:10], "value": round(float(v), 2)} for d, v in picked]
+
+        grade, note = BacktestReport.grade(r)
+        summary = {
+            "symbol": r.symbol,
+            "initial_capital": num(r.initial_capital),
+            "final_capital": num(r.final_capital),
+            "total_return": num(r.total_return_pct),
+            "annual_return": num(r.annual_return),
+            "benchmark_return": num(r.benchmark_return),
+            "max_drawdown": num(r.max_drawdown_pct),
+            "sharpe_ratio": num(r.sharpe_ratio),
+            "win_rate": num(r.win_rate * 100),
+            "profit_factor": num(r.profit_factor),
+            "expectancy": num(r.expectancy),
+            "avg_win": num(r.avg_win),
+            "avg_loss": num(r.avg_loss),
+            "total_charges": num(sum(t.charges for t in r.trades)),
+            "n_trades": len(r.trades),
+            "grade": grade,
+            "grade_note": note,
+            "equity_curve": curve(r.equity_curve),
+            "benchmark_curve": curve(r.benchmark) if not r.benchmark.empty else [],
+            "trades": [{
+                "entry_date": str(t.entry_date)[:10], "exit_date": str(t.exit_date)[:10],
+                "entry": num(t.entry_price), "exit": num(t.exit_price), "qty": t.quantity,
+                "pnl": num(t.net_pnl), "charges": num(t.charges), "reason": t.exit_reason,
+            } for t in r.trades],
+        }
 
         return {"ok": True, "result": summary}
     except Exception as e:
@@ -1540,33 +1570,22 @@ async def api_events():
     now = datetime.now(IST)
     events = []
 
-    # ── NSE F&O expiry dates (last Thursday of each month) ───────────────────
-    NSE_HOLIDAYS_2026 = {
-        "2026-01-26", "2026-03-31", "2026-04-14", "2026-04-17",
-        "2026-05-01", "2026-08-15", "2026-10-02", "2026-10-26",
-        "2026-11-05", "2026-11-20", "2026-12-25",
-    }
-    for month_offset in range(0, 6):
-        year  = now.year + (now.month + month_offset - 1) // 12
-        month = (now.month + month_offset - 1) % 12 + 1
-        # Last Thursday of month
-        import calendar
-        last_day = calendar.monthrange(year, month)[1]
-        d = datetime(year, month, last_day, tzinfo=IST)
-        while d.weekday() != 3:   # 3 = Thursday
-            d -= timedelta(days=1)
-        # If holiday, move to Wednesday
-        if d.strftime("%Y-%m-%d") in NSE_HOLIDAYS_2026:
-            d -= timedelta(days=1)
-        if d.date() >= now.date():
-            events.append({
-                "title":   "NSE Monthly F&O Expiry",
-                "date":    d.strftime("%Y-%m-%d"),
-                "impact":  "HIGH",
-                "country": "IN",
-                "note":    "Monthly derivatives expiry — high OI unwinding, elevated volatility near close",
-                "source":  "calculated",
-            })
+    # NSE: last Tuesday. BSE: last Thursday. Holidays move expiry one trading day earlier.
+    from src.utils.market_hours import monthly_expiry
+    for offset in range(6):
+        year  = now.year + (now.month + offset - 1) // 12
+        month = (now.month + offset - 1) % 12 + 1
+        for exchange in ("NSE", "BSE"):
+            d = monthly_expiry(year, month, exchange)
+            if d >= now.date():
+                events.append({
+                    "title":   f"{exchange} monthly F&O expiry",
+                    "date":    d.isoformat(),
+                    "impact":  "HIGH",
+                    "country": "IN",
+                    "note":    "Calculated from the holiday calendar; confirm with the exchange circular",
+                    "source":  "calculated",
+                })
 
     # ── RBI MPC 2026 meeting schedule ────────────────────────────────────────
     RBI_MPC_2026 = [

@@ -129,7 +129,7 @@ async function loadAll() {
 function updateKPIs() {
   const buy  = allRows.filter(r => { const a=(r.recommended_instrument||r.action||"").toUpperCase(); return a.includes("BUY")||a.includes("CALL"); }).length;
   const sell = allRows.filter(r => { const a=(r.recommended_instrument||r.action||"").toUpperCase(); return a.includes("SELL")||a.includes("PUT"); }).length;
-  const confs = allRows.map(r => (r.confidence||0.5)*100);
+  const confs = allRows.filter(r => r.price).map(r => (r.confidence||0)*100);
   const avg  = confs.length ? (confs.reduce((a,b)=>a+b,0)/confs.length).toFixed(1) : "—";
   const hc   = confs.filter(c => c >= 60).length;
   document.getElementById("k-total").textContent = allRows.length;
@@ -182,8 +182,8 @@ function renderTable(rows) {
     return;
   }
   document.getElementById("scan-tbody").innerHTML = rows.map(r => {
-    const rec   = (r.recommended_instrument||r.action||"HOLD").toUpperCase();
-    const conf  = Math.round((r.confidence||0.5)*100);
+    const rec   = (r.price ? (r.recommended_instrument||r.action||"HOLD") : "NO DATA").toUpperCase();
+    const conf  = r.price ? Math.round((r.confidence||0)*100) : 0;
     const isBuy = rec.includes("BUY")||rec.includes("CALL");
     const isSell= rec.includes("SELL")||rec.includes("PUT");
     const aCls  = isBuy?"up":isSell?"dn":"";
