@@ -69,8 +69,28 @@ class NSPWatchlistManager:
     def __init__(self):
         self._lock    = threading.Lock()
         self._entries: dict[str, WatchEntry] = {}
-        self.global_enabled: bool = True
+        self._global_enabled: bool = True
+        self._mtime = 0
         self._load()
+
+    @property
+    def global_enabled(self) -> bool:
+        with self._lock:
+            self._refresh()
+            return self._global_enabled
+
+    def _refresh(self) -> None:
+        """The dashboard and the engine are separate processes: reread if the file changed."""
+        try:
+            mtime = WATCHLIST_PATH.stat().st_mtime_ns
+            if mtime == self._mtime:
+                return
+            raw = json.loads(WATCHLIST_PATH.read_text())
+            self._entries = {i["symbol"]: WatchEntry(**i) for i in raw.get("entries", [])}
+            self._global_enabled = raw.get("global_enabled", True)
+            self._mtime = mtime
+        except (OSError, ValueError) as ex:
+            logger.warning(f"NSP watchlist reread failed: {ex}")
 
     # ── Persistence ───────────────────────────────────────────────────────
 
@@ -78,7 +98,7 @@ class NSPWatchlistManager:
         try:
             if WATCHLIST_PATH.exists():
                 raw = json.loads(WATCHLIST_PATH.read_text())
-                self.global_enabled = raw.get("global_enabled", True)
+                self._global_enabled = raw.get("global_enabled", True)
                 for item in raw.get("entries", []):
                     e = WatchEntry(**item)
                     self._entries[e.symbol] = e
@@ -103,10 +123,13 @@ class NSPWatchlistManager:
         try:
             WATCHLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
             payload = {
-                "global_enabled": self.global_enabled,
+                "global_enabled": self._global_enabled,
                 "entries": [e.model_dump() for e in self._entries.values()],
             }
-            WATCHLIST_PATH.write_text(json.dumps(payload, indent=2))
+            tmp = WATCHLIST_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, indent=2))
+            tmp.replace(WATCHLIST_PATH)   # readers never see a half-written file
+            self._mtime = WATCHLIST_PATH.stat().st_mtime_ns
         except Exception as ex:
             logger.error(f"NSP watchlist save error: {ex}")
 
@@ -114,10 +137,12 @@ class NSPWatchlistManager:
 
     def list_symbols(self) -> list[WatchEntry]:
         with self._lock:
+            self._refresh()
             return list(self._entries.values())
 
     def get(self, symbol: str) -> Optional[WatchEntry]:
         with self._lock:
+            self._refresh()
             return self._entries.get(symbol.upper())
 
     def is_active(self, symbol: str) -> bool:
@@ -129,7 +154,8 @@ class NSPWatchlistManager:
 
     def active_symbols(self) -> list[str]:
         with self._lock:
-            if not self.global_enabled:
+            self._refresh()
+            if not self._global_enabled:
                 return []
             return [s for s, e in self._entries.items() if e.enabled]
 
@@ -140,6 +166,7 @@ class NSPWatchlistManager:
         if symbol not in SUPPORTED_SYMBOLS:
             raise ValueError(f"{symbol} not supported. Choose from: {SUPPORTED_SYMBOLS}")
         with self._lock:
+            self._refresh()
             if symbol in self._entries:
                 # Re-enable if it was disabled
                 self._entries[symbol].enabled = True
@@ -161,6 +188,7 @@ class NSPWatchlistManager:
         if symbol in DEFAULT_SYMBOLS:
             raise ValueError(f"{symbol} is a default and cannot be removed — use toggle to disable.")
         with self._lock:
+            self._refresh()
             if symbol not in self._entries:
                 return False
             del self._entries[symbol]
@@ -171,6 +199,7 @@ class NSPWatchlistManager:
     def toggle(self, symbol: str) -> WatchEntry:
         symbol = symbol.upper().strip()
         with self._lock:
+            self._refresh()
             if symbol not in self._entries:
                 raise KeyError(f"{symbol} not in watchlist")
             self._entries[symbol].enabled = not self._entries[symbol].enabled
@@ -182,6 +211,7 @@ class NSPWatchlistManager:
     def set_enabled(self, symbol: str, value: bool) -> WatchEntry:
         symbol = symbol.upper().strip()
         with self._lock:
+            self._refresh()
             if symbol not in self._entries:
                 raise KeyError(f"{symbol} not in watchlist")
             self._entries[symbol].enabled = value
@@ -191,6 +221,7 @@ class NSPWatchlistManager:
     def set_min_conf(self, symbol: str, min_conf: Optional[int]) -> WatchEntry:
         symbol = symbol.upper().strip()
         with self._lock:
+            self._refresh()
             if symbol not in self._entries:
                 raise KeyError(f"{symbol} not in watchlist")
             self._entries[symbol].min_conf = min_conf
@@ -199,7 +230,8 @@ class NSPWatchlistManager:
 
     def set_global(self, value: bool) -> None:
         with self._lock:
-            self.global_enabled = value
+            self._refresh()
+            self._global_enabled = value
             self._save()
             logger.info(f"NSP global kill-switch → {'ON' if value else 'OFF'}")
 
@@ -207,6 +239,7 @@ class NSPWatchlistManager:
         """Called by the engine after a signal fires."""
         symbol = symbol.upper().strip()
         with self._lock:
+            self._refresh()
             if symbol not in self._entries:
                 return
             self._entries[symbol].last_signal = {

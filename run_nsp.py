@@ -41,6 +41,7 @@ def main():
         from src.nsp import nsp_signal_engine as _eng_mod
         _eng_mod._is_session_active = lambda: True   # force-open session
         engine = NSPSignalEngine()
+        engine.allow_stale = True
         logger.info("NSP v40 · single tick mode (session gate bypassed)")
         engine.tick()
         logger.info("Done.")

@@ -2,7 +2,7 @@
 Pre-trade risk gate. Every order from the web app must pass through check_order().
 Exits are never blocked. Entries are refused unless the worst case is bounded.
 """
-from src.risk.costs import round_trip
+from src.risk.costs import leg_charges, round_trip
 
 
 def check_order(*, side: str, qty: int, price: float, stop_loss: float,
@@ -28,10 +28,20 @@ def check_order(*, side: str, qty: int, price: float, stop_loss: float,
     if symbol not in positions and len(positions) >= max_positions:
         return False, f"Already holding the maximum of {max_positions} positions."
 
-    held     = positions.get(symbol)
-    existing = (max(0.0, held["entry_price"] - held.get("stop_loss", 0)) * held["quantity"]
-                if held else 0.0)
-    risk   = (price - stop_loss) * qty + round_trip(price, stop_loss, qty) + existing
+    held = positions.get(symbol) or {}
+    held_qty = held.get("quantity", 0)
+    if held_qty:
+        if price < held["entry_price"]:
+            return False, "No averaging down: this price is below your average entry."
+        if stop_loss < held.get("stop_loss", 0):
+            return False, f"You cannot lower the stop below Rs {held['stop_loss']:,.2f}."
+
+    # Worst case for the WHOLE position, because the new stop applies to all of it
+    total = held_qty + qty
+    avg = (held.get("entry_price", 0) * held_qty + price * qty) / total
+    charges = (held.get("entry_charges", 0.0) + leg_charges(price, qty, "BUY")["total"]
+               + leg_charges(stop_loss, total, "SELL")["total"])
+    risk = max(0.0, (avg - stop_loss) * total) + charges
     budget = capital * max_risk_pct
     if risk > budget:
         return False, (f"Loss at stop would be Rs {risk:,.0f} including charges; "

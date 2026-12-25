@@ -24,27 +24,29 @@ scanner, backtest, paper trading, option chain and OI, FII/DII, news, alerts.
 - Last commit on `main` fixed six runtime bugs.
 
 ## Current state
-`safety-fixes` is the working branch. `main` is older and lacks the safety work.
+`main` and `safety-fixes` hold the safety work. Checked 26 Dec 2026 (Linux, Python 3.12):
+safety, execution, features and fixes tests, 44 passed. Server, pages and NSP scheduler start.
 
-Checked 26 Dec 2026 (Linux, Python 3.12): safety, execution and features tests, 30 passed.
+Fixed: live orders disabled, local-only server, risk guard (including top-ups), paper stop and
+target auto-exit, long-only backtest with next-open fills, costs and index lot sizes, NSP page and
+API, closed candles only, NSP cooldown, Angel One candle timezone, shared watchlist, paper-only
+trade page with real charges.
 
-Fixed on this branch: live orders unwired from the dashboard, server bound to 127.0.0.1 with
-host and origin checks, paper orders pass a risk guard, shared cost model (`src/risk/costs.py`),
-long-only backtest with next-open entry and gap-aware stops, index lot sizes updated.
+Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed
+symbols (not MCX or crypto). Feed prices can be delayed.
 
 ### Open flaws
-| Severity | Flaw | How known |
-|---|---|---|
-| Critical | `main`, the default branch, still tracks personal holdings; git history keeps them too | verified |
-| High | NSP page is not wired: `web/main.py` has no `/nsp` or `/api/nsp/*` routes | code |
-| High | `apscheduler` missing from `requirements-core.txt`, so `python run_nsp.py` stops | code |
-| High | NSP runs 10 s after each 5-min mark and reads the last bar, likely still forming | code, not tested on live data |
-| High | `src/prediction/model.py` is missing; old risk engine and three test files cannot import | verified on main, noted in UPGRADE_GUIDE |
-| Medium | Backtest signal-flip exit fills at the close that produced the signal | code |
-| Medium | Backtest tests a hand-written rule, not the ML model or NSP | UPGRADE_GUIDE |
-| Medium | Stock lot sizes unverified; MCX signals use US dollar futures | code, UPGRADE_GUIDE |
+| Severity | Flaw |
+|---|---|
+| High | NSP signals have never been backtested: treat as unproven |
+| High | Holiday list in `src/utils/market_hours.py` ends at 2026; 2027 dates are needed |
+| High | Git history still holds personal holdings |
+| High | `src/prediction/model.py` is missing; old risk engine and three test files cannot import |
+| Medium | Backtest signal-flip exit fills at the close that produced the signal |
+| Medium | Stock lot sizes unverified; MCX signals use US dollar futures |
 
-Not reviewed: NSP scoring logic, screener, news, FII/DII, options OI, AI engine. `.ps1` scripts not run.
+Not tested: live Angel One login or data, Telegram delivery, `.ps1` scripts, Windows.
+Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 
 ## Market facts (checked 26 Dec 2026, secondary sources; confirm with NSE and Angel One)
 - Lots: NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120, SENSEX 20.
@@ -59,13 +61,12 @@ Not reviewed: NSP scoring logic, screener, news, FII/DII, options OI, AI engine.
 - Intraday costs and noise make it the lowest priority.
 
 ## Next
-1. Point `main` at `safety-fixes`; decide on repo privacy and history cleanup.
-2. NSP: closed bars only, add `apscheduler`, wire or remove the page.
-3. Backtest NSP itself with full costs, next-bar fills, walk-forward, against NIFTY 50.
-4. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
-5. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
-6. Paper-trade journal with expectancy and drawdown.
-7. TradingView alerts to a narrow, authenticated webhook.
+1. Add 2027 NSE and MCX holidays from the exchange circulars.
+2. Backtest NSP with full costs, next-bar fills and walk-forward, against NIFTY 50.
+3. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
+4. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
+5. Paper-trade journal with expectancy and drawdown.
+6. TradingView alerts to a narrow, authenticated webhook.
 
 ## Future ideas
 Study, do not copy blindly, and check licences: freqtrade (strategy and backtest hygiene),

@@ -23,3 +23,7 @@ pyotp==2.9.0
 pyarrow==23.0.1
 websockets==16.0
 feedparser==6.0.12
+APScheduler==3.11.0
+smartapi-python==1.5.5
+logzero==1.7.0
+websocket-client==1.9.0

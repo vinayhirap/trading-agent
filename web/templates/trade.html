@@ -78,16 +78,10 @@
     <div style="background:var(--bg-3);border-radius:6px;padding:10px 12px;margin-bottom:14px">
       <div class="kpi-lbl" style="margin-bottom:8px">Order Preview</div>
       <div class="order-row"><span class="dim">Order Value</span><span class="mono" id="prev-value">—</span></div>
-      <div class="order-row"><span class="dim">Est. Charges</span><span class="mono dn" id="prev-charges">—</span></div>
-      <div class="order-row"><span class="dim">Risk (SL hit)</span><span class="mono dn" id="prev-risk">—</span></div>
+      <div class="order-row"><span class="dim">Charges (buy + sell)</span><span class="mono dn" id="prev-charges">—</span></div>
+      <div class="order-row"><span class="dim">Loss at SL, with charges</span><span class="mono dn" id="prev-risk">—</span></div>
       <div class="order-row"><span class="dim">Reward (Target)</span><span class="mono up" id="prev-reward">—</span></div>
       <div class="order-row"><span class="dim">R:R Ratio</span><span class="mono" id="prev-rr">—</span></div>
-    </div>
-
-    <!-- Mode selector -->
-    <div style="display:flex;gap:6px;margin-bottom:10px">
-      <button class="btn btn-ghost btn-sm" id="mode-paper" onclick="setMode('paper')" style="flex:1;border-color:var(--blue);color:var(--blue)">📄 Paper</button>
-      <button class="btn btn-ghost btn-sm" id="mode-live"  onclick="setMode('live')"  style="flex:1">⚡ Live</button>
     </div>
 
     <!-- RL Sizer -->
@@ -145,18 +139,7 @@
 
 {% block extra_js %}
 <script>
-let currentSide = "BUY", recentOrders = [], currentPrices = {}, tradeMode = "paper";
-
-function setMode(m) {
-  tradeMode = m;
-  document.getElementById("mode-paper").style.borderColor = m === "paper" ? "var(--blue)"  : "";
-  document.getElementById("mode-paper").style.color       = m === "paper" ? "var(--blue)"  : "";
-  document.getElementById("mode-live").style.borderColor  = m === "live"  ? "var(--red)"   : "";
-  document.getElementById("mode-live").style.color        = m === "live"  ? "var(--red)"   : "";
-  document.getElementById("place-btn").textContent = m === "live" ? "⚡ Place LIVE Order" : "Place Paper Order";
-  document.getElementById("place-btn").style.background  = m === "live" ? "var(--red)"    : "";
-  if (m === "live") toast("⚠️ LIVE mode — orders go to Angel One", "err");
-}
+let currentSide = "BUY", recentOrders = [], currentPrices = {};
 
 async function getRLSize() {
   const sym = document.getElementById("t-sym").value;
@@ -284,16 +267,22 @@ function updatePreview() {
   const target = parseFloat(document.getElementById("t-target").value) || 0;
   if (!price) return;
   const value   = price * qty;
-  const charges = Math.max(20, value * 0.0003);
   const risk    = sl     ? Math.abs(price - sl)     * qty : 0;
   const reward  = target ? Math.abs(target - price) * qty : 0;
   const rr      = risk   ? (reward/risk).toFixed(2) : "—";
   const fmt = v => `₹${v.toLocaleString("en-IN",{maximumFractionDigits:0})}`;
   document.getElementById("prev-value").textContent   = fmt(value);
-  document.getElementById("prev-charges").textContent = fmt(charges);
-  document.getElementById("prev-risk").textContent    = risk   ? fmt(risk)   : "—";
+  showCharges(price, qty, sl);
   document.getElementById("prev-reward").textContent  = reward ? fmt(reward) : "—";
   document.getElementById("prev-rr").textContent      = rr + (rr!=="—"?" : 1":"");
+}
+
+async function showCharges(price, qty, sl) {
+  const d = await (await fetch(`/api/charges?price=${price}&qty=${qty}&sl=${sl}`)).json();
+  if (!d.ok) return;
+  const fmt = v => `₹${v.toLocaleString("en-IN",{maximumFractionDigits:0})}`;
+  document.getElementById("prev-charges").textContent = fmt(d.charges);
+  document.getElementById("prev-risk").textContent    = d.risk ? fmt(d.risk) : "—";
 }
 
 async function placeOrder() {
@@ -310,14 +299,14 @@ async function placeOrder() {
   const data = await api("/api/trade/execute", "POST", {
     symbol: sym, side: currentSide, quantity: qty,
     price, sl, target, signal: "MANUAL", confidence: 0.6,
-    mode: tradeMode,
+    mode: "paper",
   });
 
-  btn.disabled = false; btn.textContent = tradeMode === "live" ? "⚡ Place LIVE Order" : "Place Paper Order";
+  btn.disabled = false; btn.textContent = "Place Paper Order";
   const result = document.getElementById("order-result");
   result.style.display = "block";
   if (data.ok) {
-    const modeTag = data.mode === "live" ? "⚡ LIVE" : "📄 Paper";
+    const modeTag = "📄 Paper";
     result.innerHTML = `<div style="background:var(--green-dim);border:1px solid rgba(0,232,122,.3);border-radius:6px;padding:10px 12px;font-size:11px;color:var(--green)">
       ✅ ${modeTag} order filled @ ₹${data.fill_price?.toLocaleString("en-IN",{maximumFractionDigits:2})} · Charges: ₹${data.charges?.toFixed(2)}${data.order_id ? " · ID: "+data.order_id : ""}
     </div>`;

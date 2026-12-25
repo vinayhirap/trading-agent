@@ -219,6 +219,11 @@ def _is_session_active() -> bool:
 #  PER-SYMBOL STATE
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _bar_length(interval: Interval) -> pd.Timedelta:
+    minutes = {Interval.M5: 5, Interval.M15: 15}
+    return pd.Timedelta(minutes=minutes[interval])
+
+
 class _SymbolState:
     """Stateful Pine `var` equivalents per symbol."""
     def __init__(self):
@@ -226,8 +231,6 @@ class _SymbolState:
         self.last_s_price:   float = float("nan")
         self.bars_since_buy:  int  = 999
         self.bars_since_sell: int  = 999
-        self.lb:              int  = -999
-        self.ls:              int  = -999
         self.last_bar_time          = None
 
 
@@ -240,6 +243,8 @@ class NSPSignalEngine:
     Multi-symbol stateful engine.
     Iterates over nsp_manager.active_symbols() each tick.
     """
+
+    allow_stale = False   # True only for the --once test run
 
     def __init__(self):
         self.adapter    = AngelOneAdapter()
@@ -276,6 +281,8 @@ class NSPSignalEngine:
         if df.index.tzinfo is None:
             df.index = df.index.tz_localize("UTC")
         df.index = df.index.tz_convert(IST)
+        # Candles are stamped with their START time: keep only finished ones
+        df = df[df.index + _bar_length(interval) <= pd.Timestamp.now(tz=IST)]
         return df.iloc[-bars:].copy() if len(df) >= bars else df.copy()
 
     # -- HTF indicators ────────────────────────────────────────────────────
@@ -497,7 +504,6 @@ class NSPSignalEngine:
         buy_sc  = float(ind["buy_sc"].iloc[-1])
         sell_sc = float(ind["sell_sc"].iloc[-1])
         adx     = float(ind["adx"].iloc[-1])
-        bar_idx = len(ind["close"]) - 1
 
         # Per-symbol confidence override
         min_conf_base = symbol_min_conf if symbol_min_conf else float(ind["min_conf"].iloc[-1])
@@ -539,19 +545,17 @@ class NSPSignalEngine:
             bool(ind["in_sess"].iloc[-1])
         )
 
-        fin_b = base_b and (bar_idx - state.lb) >= cool_bars
-        fin_s = base_s and (bar_idx - state.ls) >= cool_bars
+        fin_b = base_b and state.bars_since_buy + 1 >= cool_bars
+        fin_s = base_s and state.bars_since_sell + 1 >= cool_bars
 
         state.bars_since_buy  += 1
         state.bars_since_sell += 1
 
         if fin_b:
-            state.lb              = bar_idx
             state.last_b_price    = close
             state.bars_since_buy  = 0
 
         if fin_s:
-            state.ls              = bar_idx
             state.last_s_price    = close
             state.bars_since_sell = 0
 
@@ -626,6 +630,12 @@ class NSPSignalEngine:
             logger.debug(f"NSP [{symbol}]: bar {last_bar_time} already processed")
             return
         state.last_bar_time = last_bar_time
+
+        # Never alert on old data (holiday, first tick of the day, feed outage)
+        age = pd.Timestamp.now(tz=IST) - (last_bar_time + _bar_length(BASE_INTERVAL))
+        if age > _bar_length(BASE_INTERVAL) and not self.allow_stale:
+            logger.debug(f"NSP [{symbol}]: last finished bar is {age} old, skipped")
+            return
 
         htf_bull, htf_bear, htf_rsi = self._compute_htf_bias(df15)
         ind = self._compute_indicators(df5, htf_bull, htf_bear, htf_rsi)

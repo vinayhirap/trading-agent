@@ -44,6 +44,48 @@ WEB  = Path(__file__).resolve().parent       # web/ folder
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# ── Paper stop-loss / target watcher ─────────────────────────────────────────
+MAX_EXIT_PRICE_AGE = 90  # seconds
+
+
+def run_paper_exits(store=None, market_open: bool | None = None) -> list:
+    """Close paper positions that hit stop or target. rupee-priced NSE symbols only."""
+    from config.settings import settings
+    from src.execution.paper_broker import PaperBroker
+    from src.streaming.price_store import convert_price, price_store
+    store_cls = type(price_store)
+    from src.utils.market_hours import market_hours
+
+    store = store or price_store
+    if market_open is None:
+        market_open = market_hours.is_nse_tradeable()
+    if not market_open or not PaperBroker.LOG_PATH.exists():
+        return []
+
+    broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+    prices = {}
+    for symbol in broker.portfolio.positions:
+        raw = store.get(symbol, fallback=False)
+        age = store.age_seconds(symbol)
+        if not raw or age is None or age > MAX_EXIT_PRICE_AGE:
+            continue
+        if symbol in store_cls.MCX_SYMBOLS_NO_FALLBACK or convert_price(symbol, raw, 90.0) != raw:
+            continue  # MCX units and hours differ; other non-rupee feeds cannot be compared
+        prices[symbol] = raw
+    return broker.check_exits(prices)
+
+
+async def paper_exit_loop():
+    while True:
+        await asyncio.sleep(15)
+        try:
+            # runs on the event loop, so it cannot interleave with a trade request
+            for record in run_paper_exits():
+                print(f"Paper auto-exit: SELL {record.quantity} {record.symbol} @ {record.fill_price}")
+        except Exception as e:
+            print(f"paper_exit_loop: {e}")
+
+
 # ── Background service startup ────────────────────────────────────────────────
 def _start_background_services():
     """Start all trading system background threads."""
@@ -141,6 +183,7 @@ async def lifespan(app: FastAPI):
 
     asyncio.create_task(safe_price_loop())
     asyncio.create_task(safe_signal_loop())
+    asyncio.create_task(paper_exit_loop())
 
     # ── Angel One tick callback ───────────────────────────────
     try:
@@ -492,7 +535,8 @@ PAGES = [
     ("ai",        "/ai",          "🤖", "AI Insights",     "Ask AI about market conditions"),
     ("events",    "/events",      "🌍", "Event Monitor",   "Global macro events"),
     ("timing",    "/timing",      "⏰", "Market Timing",   "Session analysis and intraday patterns"),
-    ("trade",     "/trade",       "📟", "Trade",           "Paper and live trade execution"),
+    ("trade",     "/trade",       "📟", "Trade",           "Paper trade execution"),
+    ("nsp",       "/nsp",         "🎯", "NSP Signals",     "5-minute signal watchlist"),
     ("alerts",    "/alerts",      "🔔", "Alerts",          "Price and RSI alerts → Telegram"),
     ("portfolio", "/portfolio",   "💼", "Portfolio",       "Paper portfolio P&L and positions"),
     ("accuracy",  "/accuracy",    "🎯", "Accuracy",        "Prediction vs actual tracking"),
@@ -550,6 +594,7 @@ app.add_route("/ai",        page_view("ai"),         methods=["GET"])
 app.add_route("/events",    page_view("events"),     methods=["GET"])
 app.add_route("/timing",    page_view("timing"),     methods=["GET"])
 app.add_route("/trade",     page_view("trade"),      methods=["GET"])
+app.add_route("/nsp",       page_view("nsp"),        methods=["GET"])
 app.add_route("/alerts",    page_view("alerts"),     methods=["GET"])
 app.add_route("/portfolio", page_view("portfolio"),  methods=["GET"])
 app.add_route("/accuracy",  page_view("accuracy"),   methods=["GET"])
@@ -1625,6 +1670,65 @@ async def api_event_bus():
             "queue_size":    getattr(event_bus, "_queue", None) and event_bus._queue.qsize() or 0,
             "handler_count": len(getattr(event_bus, "_handlers", {})),
         }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+# ── Charges preview (same cost model the paper broker uses) ──────────────────
+@api.get("/charges")
+async def api_charges(price: float, qty: int, sl: float = 0.0):
+    from src.risk.costs import round_trip
+    if not price > 0 or qty < 1:
+        return {"ok": False, "error": "price and qty must be positive"}
+    out = {"ok": True, "charges": round(round_trip(price, price, qty), 2), "risk": None}
+    if 0 < sl < price:
+        out["risk"] = round((price - sl) * qty + round_trip(price, sl, qty), 2)
+    return out
+
+
+# ── NSP watchlist ────────────────────────────────────────────────────────────
+def _nsp():
+    from src.nsp import nsp_manager as module
+    return module
+
+
+def _nsp_conf(value):
+    if value in (None, ""):
+        return None
+    value = int(value)
+    if not 60 <= value <= 95:
+        raise ValueError("Minimum confidence must be between 60 and 95")
+    return value
+
+
+@api.get("/nsp/watchlist")
+async def api_nsp_watchlist():
+    m = _nsp()
+    entries = [e.model_dump() for e in m.nsp_manager.list_symbols()]
+    return {"ok": True, "global_enabled": m.nsp_manager.global_enabled,
+            "entries": entries, "supported": m.SUPPORTED_SYMBOLS}
+
+
+@api.post("/nsp/{action}")
+async def api_nsp_action(action: str, request: Request):
+    try:
+        body = await request.json()
+        manager = _nsp().nsp_manager
+        if action == "global":
+            manager.set_global(bool(body["enabled"]))
+            return {"ok": True, "global_enabled": manager.global_enabled}
+        symbol = str(body["symbol"]).upper()
+        if action == "add":
+            entry = manager.add(symbol, _nsp_conf(body.get("min_conf")))
+        elif action == "toggle":
+            entry = manager.toggle(symbol)
+        elif action == "set_conf":
+            entry = manager.set_min_conf(symbol, _nsp_conf(body.get("min_conf")))
+        elif action == "remove":
+            return {"ok": manager.remove(symbol), "error": "Not in watchlist"}
+        else:
+            return {"ok": False, "error": "Unknown action"}
+        return {"ok": True, "entry": entry.model_dump()}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

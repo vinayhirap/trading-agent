@@ -177,7 +177,9 @@ class AngelOneAdapter(BaseDataAdapter):
             )
             df["timestamp"] = pd.to_datetime(df["timestamp"])
             df = df.set_index("timestamp")
-            df.index = df.index.tz_localize("Asia/Kolkata").tz_convert("UTC")
+            if df.index.tz is None:      # Angel normally sends "+05:30" already
+                df.index = df.index.tz_localize("Asia/Kolkata")
+            df.index = df.index.tz_convert("UTC")
             df = df.astype(float)
 
             logger.debug(f"Angel One OHLCV: {symbol} {len(df)} bars")

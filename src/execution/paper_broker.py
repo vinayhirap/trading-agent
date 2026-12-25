@@ -99,7 +99,7 @@ class PaperBroker:
         self.is_intraday     = is_intraday
         self.LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         self.portfolio = self._load_or_create(initial_capital)
-        logger.info(
+        logger.debug(
             f"PaperBroker ready | "
             f"cash=₹{self.portfolio.cash:,.0f} | "
             f"positions={len(self.portfolio.positions)}"
@@ -176,6 +176,29 @@ class PaperBroker:
             f"cash=₹{self.portfolio.cash:,.0f}"
         )
         return record
+
+    def check_exits(self, prices: dict[str, float]) -> list[ExecutionRecord]:
+        """Sell any holding whose stop or target the given prices have reached."""
+        done = []
+        for symbol, pos in list(self.portfolio.positions.items()):
+            price = prices.get(symbol)
+            stop, target = pos.get("stop_loss") or 0, pos.get("target_price") or 0
+            if not price or price <= 0:
+                continue
+            if stop and price <= stop:
+                fill_at = price       # a gap through the stop fills at the worse price
+            elif target and price >= target:
+                fill_at = target      # a limit order, so no better than the target
+            else:
+                continue
+            order = TradeOrder(
+                order_id=str(uuid.uuid4())[:8], symbol=symbol,
+                created_at=datetime.now(timezone.utc), side=OrderSide.SELL,
+                quantity=pos["quantity"], entry_price=fill_at, stop_loss=stop,
+                target_price=target, status=OrderStatus.APPROVED, confidence=0.0,
+            )
+            done.append(self.execute(order, current_price=fill_at))
+        return done
 
     # ── Portfolio queries ─────────────────────────────────────────────────────
 
@@ -271,7 +294,7 @@ class PaperBroker:
                 daily_pnl=data.get("daily_pnl") if isinstance(data.get("daily_pnl"), dict) else {},
                 total_charges=data.get("total_charges", 0),
             )
-            logger.info(f"Loaded paper portfolio: ₹{p.cash:,.0f} cash, "
+            logger.debug(f"Loaded paper portfolio: ₹{p.cash:,.0f} cash, "
                         f"{len(p.positions)} positions")
             return p
         return PaperPortfolio(cash=initial_capital, initial_capital=initial_capital)
