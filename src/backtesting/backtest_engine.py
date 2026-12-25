@@ -19,6 +19,9 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
+from src.risk.costs import leg_charges
+from src.risk.guard import max_quantity
+
 ROOT = Path(__file__).resolve().parents[2]  # src/backtesting → src → project root
 
 BROKERAGE_PER_ORDER  = 20.0
@@ -180,6 +183,7 @@ class BacktestEngine:
     def _simulate(self, symbol, df, featured):
         cash          = self.initial_capital
         position      = None
+        pending       = None
         trades        = []
         equity        = {}
         trade_num     = 0
@@ -209,21 +213,28 @@ class BacktestEngine:
                 equity[idx] = cash
                 continue
 
-            # Trailing stop update
-            if position and self.use_trailing and i > position["entry_bar"] + 1:
-                profit_pct = (price - position["entry_price"]) / position["entry_price"]
-                if profit_pct >= TRAILING_TRIGGER_PCT:
-                    steps  = int(profit_pct / TRAILING_STEP_PCT)
-                    new_sl = round(position["entry_price"] * (1 + (steps - 1) * TRAILING_STEP_PCT), 2)
-                    if new_sl > position["sl"]:
-                        position["sl"]           = new_sl
-                        position["sl_adjustments"] = position.get("sl_adjustments", 0) + 1
+            opn = float(bar["open"])
+            if pending:  # signal was on yesterday's close, so fill at today's open
+                signal, conf, atr = pending
+                pending = None
+                fill = opn * (1 + SLIPPAGE_PCT)
+                sl, tgt, qty = self._size(fill, signal, atr, cash)
+                if qty >= 1:
+                    charges = self._charges(fill, qty, "BUY")
+                    cash -= qty * fill + charges
+                    position = {
+                        "symbol": symbol, "side": "BUY", "entry_price": fill,
+                        "entry_date": today, "entry_bar": i, "quantity": qty,
+                        "sl": sl, "target": tgt, "signal": signal, "confidence": conf,
+                        "trade_id": f"{symbol}_{trade_num}",
+                        "entry_charges": charges, "sl_adjustments": 0,
+                    }
 
-            # SL / Target exit
+            # Trailing stop update
             if position:
                 exit_price, reason = None, None
                 if position["side"] == "BUY":
-                    if low  <= position["sl"]:     exit_price, reason = position["sl"],     "SL_HIT"
+                    if low  <= position["sl"]:     exit_price, reason = min(position["sl"], opn), "SL_HIT"   # gaps fill worse
                     elif high >= position["target"]:exit_price, reason = position["target"], "TARGET_HIT"
                 else:
                     if high >= position["sl"]:     exit_price, reason = position["sl"],     "SL_HIT"
@@ -242,37 +253,24 @@ class BacktestEngine:
                 day_halted = True
                 halted_days += 1
 
-            # New signal
-            if not day_halted:
-                signal, conf = self._signal(feat)
+            signal, conf = self._signal(feat)
+            if position is None:
+                if not day_halted and "BUY" in signal and conf >= self.min_confidence:
+                    pending = (signal, conf, float(feat.get("atr_14", price * 0.015)))
+            elif "SELL" in signal and conf >= 0.65 and i > position["entry_bar"] + 2:
+                trade, cash, _ = self._close(position, price, today, "SIGNAL_FLIP", cash, i)
+                trades.append(trade); trade_num += 1; position = None
 
-                if position is None and "HOLD" not in signal and conf >= self.min_confidence:
-                    if cash > 100:
-                        atr          = float(feat.get("atr_14", price * 0.015))
-                        sl, tgt, qty = self._size(price, signal, atr, cash)
-                        if qty >= 1:
-                            charges   = self._charges(price, qty, "BUY")
-                            total_cost = qty * price + charges
-                            if total_cost <= cash:
-                                cash -= total_cost
-                                position = {
-                                    "symbol": symbol, "side": "BUY" if "BUY" in signal else "SELL",
-                                    "entry_price": price, "entry_date": today, "entry_bar": i,
-                                    "quantity": qty, "sl": sl, "target": tgt,
-                                    "signal": signal, "confidence": conf,
-                                    "trade_id": f"{symbol}_{trade_num}",
-                                    "entry_charges": charges, "sl_adjustments": 0,
-                                }
+            if position and self.use_trailing and i > position["entry_bar"] + 1:
+                profit_pct = (price - position["entry_price"]) / position["entry_price"]
+                if profit_pct >= TRAILING_TRIGGER_PCT:
+                    steps  = int(profit_pct / TRAILING_STEP_PCT)
+                    new_sl = round(position["entry_price"] * (1 + (steps - 1) * TRAILING_STEP_PCT), 2)
+                    if new_sl > position["sl"]:
+                        position["sl"]           = new_sl
+                        position["sl_adjustments"] = position.get("sl_adjustments", 0) + 1
 
-                elif position and i > position["entry_bar"] + 2 and conf >= 0.65:
-                    flip = (
-                        ("SELL" in signal and position["side"] == "BUY") or
-                        ("BUY"  in signal and position["side"] == "SELL")
-                    )
-                    if flip:
-                        trade, cash, _ = self._close(position, price, today, "SIGNAL_FLIP", cash, i)
-                        trades.append(trade); trade_num += 1; position = None
-
+            # SL / Target exit
             equity[idx] = cash + (position["quantity"] * price if position else 0)
 
         # Force close at end
@@ -376,26 +374,13 @@ class BacktestEngine:
 
     def _size(self, price, signal, atr, cash):
         sl_dist = max(atr * self.atr_sl_mult, price * 0.005)
-        if "BUY" in signal:
-            sl, tgt = round(price - sl_dist, 2), round(price + sl_dist * self.target_rr, 2)
-        else:
-            sl, tgt = round(price + sl_dist, 2), round(price - sl_dist * self.target_rr, 2)
-        qty = int((cash * self.risk_per_trade) / sl_dist)
-        if qty < 1:
-            qty = max(1, int(cash * 0.05 / price))
-        qty = min(max(1, qty), max(1, int(cash * 0.95 / price)))
+        sl, tgt = round(price - sl_dist, 2), round(price + sl_dist * self.target_rr, 2)
+        # Never force a minimum quantity: if it does not fit the risk budget, skip.
+        qty = max_quantity(price, sl, cash, cash, self.risk_per_trade)
         return sl, tgt, qty
 
     def _charges(self, price, qty, side):
-        v  = price * qty
-        b  = min(BROKERAGE_PER_ORDER, v * BROKERAGE_PCT)
-        return round(
-            b + (v * STT_DELIVERY if side == "BUY" else 0)
-            + v * EXCHANGE_TXN_CHARGE + v * SEBI_CHARGE
-            + (v * STAMP_DUTY if side == "BUY" else 0)
-            + (b + v * EXCHANGE_TXN_CHARGE) * GST_RATE,
-            2
-        )
+        return leg_charges(price, qty, side)["total"]
 
     def _load_data(self, symbol, start, end):
         try:

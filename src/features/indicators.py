@@ -405,7 +405,7 @@ def live_volume_rate(df: pd.DataFrame, lookback: int = 20) -> pd.DataFrame:
 
     # Session RVOL: compare to same hour (only works with DatetimeIndex)
     try:
-        hour_avg = vol.groupby(df.index.hour).transform("mean")
+        hour_avg = vol.groupby(df.index.hour).transform(lambda s: s.expanding().mean())
         result["session_rvol"] = vol / hour_avg.replace(0, np.nan)
     except Exception:
         result["session_rvol"] = rvol
@@ -523,11 +523,18 @@ def market_structure(df: pd.DataFrame, swing_period: int = 5) -> pd.DataFrame:
     sh = np.zeros(n)  # swing highs
     sl = np.zeros(n)  # swing lows
 
-    for i in range(sp, n - sp):
-        if high[i] == max(high[i-sp:i+sp+1]):
+    # A pivot at bar p is only known once `sp` later bars have printed, so it is
+    # flagged on the confirmation bar p+sp. Flagging it on p would leak the future.
+    sh_price = np.full(n, np.nan)
+    sl_price = np.full(n, np.nan)
+    for i in range(2 * sp, n):
+        p = i - sp
+        if high[p] == max(high[p-sp:i+1]):
             sh[i] = 1
-        if low[i] == min(low[i-sp:i+sp+1]):
+            sh_price[i] = high[p]
+        if low[p] == min(low[p-sp:i+1]):
             sl[i] = 1
+            sl_price[i] = low[p]
 
     # Track HH/LL/HL/LH
     hh = np.zeros(n)
@@ -541,18 +548,18 @@ def market_structure(df: pd.DataFrame, swing_period: int = 5) -> pd.DataFrame:
     for i in range(n):
         if sh[i]:
             if not np.isnan(prev_sh):
-                if high[i] > prev_sh:
+                if sh_price[i] > prev_sh:
                     hh[i] = 1
                 else:
                     lh[i] = 1
-            prev_sh = high[i]
+            prev_sh = sh_price[i]
         if sl[i]:
             if not np.isnan(prev_sl):
-                if low[i] < prev_sl:
+                if sl_price[i] < prev_sl:
                     ll[i] = 1
                 else:
                     hl[i] = 1
-            prev_sl = low[i]
+            prev_sl = sl_price[i]
 
     # Break of Structure: price closes above last swing high (bull BOS) or below last swing low (bear BOS)
     bos_bull = np.zeros(n)
@@ -565,9 +572,9 @@ def market_structure(df: pd.DataFrame, swing_period: int = 5) -> pd.DataFrame:
 
     for i in range(1, n):
         if sh[i-1]:
-            last_sh_price = high[i-1]
+            last_sh_price = sh_price[i-1]
         if sl[i-1]:
-            last_sl_price = low[i-1]
+            last_sl_price = sl_price[i-1]
 
         if not np.isnan(last_sh_price) and close[i] > last_sh_price:
             bos_bull[i] = 1

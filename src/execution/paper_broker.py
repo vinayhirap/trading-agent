@@ -12,12 +12,13 @@ This is your default execution engine. Switch to LiveBroker only after
 3+ months of profitable paper trading.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 import json
 from loguru import logger
 
+from src.risk.costs import leg_charges
 from src.risk.models import TradeOrder, OrderStatus, OrderSide, Position
 
 
@@ -30,6 +31,10 @@ EXCHANGE_TXN_CHARGE  = 0.0000335  # NSE: 0.00335%
 SEBI_CHARGE          = 0.000001   # ₹10 per crore
 GST_RATE             = 0.18       # 18% GST on brokerage + charges
 STAMP_DUTY           = 0.00015    # 0.015% on buy side
+
+
+def _today_ist() -> str:
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
 
 
 @dataclass
@@ -63,7 +68,7 @@ class PaperPortfolio:
     initial_capital: float
     positions:      dict = field(default_factory=dict)
     trade_log:      list = field(default_factory=list)
-    daily_pnl:      float = 0.0
+    daily_pnl:      dict = field(default_factory=dict)   # IST date -> realised net P&L
     total_charges:  float = 0.0
 
 
@@ -134,11 +139,14 @@ class PaperBroker:
                     f"have ₹{self.portfolio.cash:,.0f}"
                 )
             self.portfolio.cash -= net_cost
-            self._open_position(order, fill_price)
+            self._open_position(order, fill_price, charges["total"])
         else:
+            held = self.portfolio.positions.get(order.symbol, {}).get("quantity", 0)
+            if order.quantity > held:
+                raise ValueError(f"Cannot sell {order.quantity} {order.symbol}: holding {held}")
             net_cost = trade_value - charges["total"]
             self.portfolio.cash += net_cost
-            self._close_position(order.symbol, fill_price, charges["total"])
+            self._close_position(order.symbol, order.quantity, fill_price, charges["total"])
 
         record = ExecutionRecord(
             execution_id    = str(uuid.uuid4())[:8],
@@ -215,48 +223,41 @@ class PaperBroker:
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
-    def _calculate_charges(
-        self,
-        trade_value: float,
-        side: OrderSide,
-        quantity: int,
-        price: float,
-    ) -> dict:
-        brokerage = min(BROKERAGE_PER_ORDER, trade_value * BROKERAGE_PCT)
+    def _calculate_charges(self, trade_value: float, side: OrderSide, quantity: int, price: float) -> dict:
+        product = "intraday" if self.is_intraday else "delivery"
+        return leg_charges(price, quantity, side.value, product)
 
-        if self.is_intraday:
-            stt = trade_value * STT_INTRADAY if side == OrderSide.SELL else 0
-        else:
-            stt = trade_value * STT_DELIVERY if side == OrderSide.BUY else 0
+    def realized_today(self) -> float:
+        return float(self.portfolio.daily_pnl.get(_today_ist(), 0.0))
 
-        exchange = trade_value * EXCHANGE_TXN_CHARGE
-        sebi     = trade_value * SEBI_CHARGE
-        stamp    = trade_value * STAMP_DUTY if side == OrderSide.BUY else 0
-        gst      = (brokerage + exchange) * GST_RATE
-        other    = round(exchange + sebi + stamp + gst, 2)
-        total    = round(brokerage + stt + other, 2)
-
-        return {"brokerage": round(brokerage, 2), "stt": round(stt, 2),
-                "other": other, "total": total}
-
-    def _open_position(self, order: TradeOrder, fill_price: float) -> None:
+    def _open_position(self, order: TradeOrder, fill_price: float, charges: float) -> None:
+        old = self.portfolio.positions.get(order.symbol)
+        qty, price = order.quantity, fill_price
+        if old:  # adding to a position: average the price, never overwrite the holding
+            qty   = old["quantity"] + order.quantity
+            price = (old["quantity"] * old["entry_price"] + order.quantity * fill_price) / qty
         self.portfolio.positions[order.symbol] = {
-            "quantity":     order.quantity,
-            "entry_price":  fill_price,
-            "stop_loss":    order.stop_loss,
-            "target_price": order.target_price,
-            "side":         order.side.value,
-            "opened_at":    datetime.now(timezone.utc).isoformat(),
+            "quantity":      qty,
+            "entry_price":   round(price, 4),
+            "stop_loss":     order.stop_loss,
+            "target_price":  order.target_price,
+            "side":          "BUY",
+            "entry_charges": charges + (old or {}).get("entry_charges", 0.0),
+            "opened_at":     (old or {}).get("opened_at", datetime.now(timezone.utc).isoformat()),
         }
 
-    def _close_position(self, symbol: str, fill_price: float, charges: float) -> None:
-        if symbol in self.portfolio.positions:
-            pos = self.portfolio.positions.pop(symbol)
-            entry_val = pos["quantity"] * pos["entry_price"]
-            exit_val  = pos["quantity"] * fill_price
-            pnl       = (exit_val - entry_val) - charges
-            self.portfolio.daily_pnl += pnl
-            logger.info(f"Position closed: {symbol} PnL=₹{pnl:+.2f}")
+    def _close_position(self, symbol: str, quantity: int, fill_price: float, charges: float) -> None:
+        pos = self.portfolio.positions[symbol]
+        share = quantity / pos["quantity"]
+        entry_charges = pos.get("entry_charges", 0.0) * share
+        pnl = (fill_price - pos["entry_price"]) * quantity - charges - entry_charges
+        pos["quantity"]     -= quantity
+        pos["entry_charges"] = pos.get("entry_charges", 0.0) - entry_charges
+        if pos["quantity"] <= 0:
+            del self.portfolio.positions[symbol]
+        day = _today_ist()
+        self.portfolio.daily_pnl[day] = self.portfolio.daily_pnl.get(day, 0.0) + pnl
+        logger.info(f"Position reduced: {symbol} net PnL=₹{pnl:+.2f}")
 
     def _load_or_create(self, initial_capital: float) -> PaperPortfolio:
         if self.LOG_PATH.exists():
@@ -267,7 +268,7 @@ class PaperBroker:
                 initial_capital=data["initial_capital"],
                 positions=data.get("positions", {}),
                 trade_log=data.get("trade_log", []),
-                daily_pnl=data.get("daily_pnl", 0),
+                daily_pnl=data.get("daily_pnl") if isinstance(data.get("daily_pnl"), dict) else {},
                 total_charges=data.get("total_charges", 0),
             )
             logger.info(f"Loaded paper portfolio: ₹{p.cash:,.0f} cash, "

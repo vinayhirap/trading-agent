@@ -369,13 +369,26 @@ class OptionChainFetcher:
         return round(spot / intv) * intv
 
     def _nearest_expiry(self, underlying: str) -> date:
-        """Find nearest Thursday (weekly expiry for Nifty/BankNifty)."""
-        today  = date.today()
-        # Find next Thursday
-        days_ahead = (3 - today.weekday()) % 7   # 3 = Thursday
-        if days_ahead == 0:
-            days_ahead = 7
-        return today + timedelta(days=days_ahead)
+        """
+        NIFTY: weekly, Tuesday. SENSEX: weekly, Thursday.
+        BANKNIFTY and other NSE contracts: monthly, last Tuesday.
+        Exchange holidays are NOT handled: confirm the date with your broker.
+        """
+        today = date.today()
+        name  = underlying.upper()
+        if name in ("NIFTY", "NIFTY50", "SENSEX"):
+            weekday = 3 if name == "SENSEX" else 1
+            return today + timedelta(days=(weekday - today.weekday()) % 7)
+
+        def last_tuesday(year: int, month: int) -> date:
+            nxt  = date(year + month // 12, month % 12 + 1, 1)
+            last = nxt - timedelta(days=1)
+            return last - timedelta(days=(last.weekday() - 1) % 7)
+
+        expiry = last_tuesday(today.year, today.month)
+        if expiry < today:
+            expiry = last_tuesday(today.year + today.month // 12, today.month % 12 + 1)
+        return expiry
 
     def _nearest_expiry_str(self, underlying: str) -> str:
         return self._nearest_expiry(underlying).strftime("%d%b%Y").upper()

@@ -14,7 +14,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -24,25 +24,25 @@ from config.settings import settings
 from src.alerts.telegram_sender import make_telegram_sender_from_settings
 # intraday_engine removed — graceful stub
 class _IntradayStub:
-    def enhance_signal(self, symbol, action, confidence, **kwargs):
-        from dataclasses import dataclass
-        @dataclass
-        class _Sig:
-            adjusted_confidence: float = confidence
-            entry_timing:  str = "ENTER NOW" if action != "HOLD" else "WAIT"
-            session_label: str = "Market Hours"
-            timing_advice: str = ""
-            strategy_fit:  str = ""
-            session_notes:    list = None
-            session_warnings: list = None
-            def __post_init__(self):
-                self.session_notes    = self.session_notes    or []
-                self.session_warnings = self.session_warnings or []
-        return _Sig(adjusted_confidence=confidence)
+    """Session timing only. It does not adjust confidence."""
+
+    def enhance_signal(self, symbol, bias, confidence, **kwargs):
+        from types import SimpleNamespace
+        from src.utils.market_hours import market_hours
+        is_open = market_hours.is_tradeable()
+        return SimpleNamespace(
+            adjusted_confidence=confidence,
+            entry_timing=("WAIT" if bias == "HOLD" else "OPEN" if is_open else "MARKET CLOSED"),
+            session_label="Market open" if is_open else "Market closed",
+            timing_advice="", strategy_fit="", session_notes=[], session_warnings=[],
+        )
+
+
 intraday_engine = _IntradayStub()
 from src.data.manager import DataManager
 from src.data.models import Interval
 from src.features.feature_engine import FeatureEngine
+from src.features.model_features import FEATURE_SCHEMA, build_model_features
 from src.fotrading.fo_engine import fo_engine
 from src.fotrading.option_chain import option_chain_fetcher
 from src.streaming.price_store import price_store
@@ -128,7 +128,7 @@ class RealtimeAdvisorService:
 
     def __init__(self):
         self._dm            = DataManager()
-        self._feature_engine = FeatureEngine(interval="1m")
+        self._feature_engine = FeatureEngine(interval="1d")
         self._intraday      = intraday_engine
         self._fo_fetcher    = option_chain_fetcher
         self._fo_engine     = fo_engine
@@ -155,7 +155,14 @@ class RealtimeAdvisorService:
             path = MODELS_DIR / fname
             if path.exists():
                 try:
-                    self._models[asset_class] = joblib.load(path)
+                    bundle = joblib.load(path)
+                    if bundle.get("feature_schema") != FEATURE_SCHEMA:
+                        logger.warning(
+                            f"RealtimeAdvisor: ignoring {path.name} (built with leaked or "
+                            "mismatched features). Run scripts/train_validated.py"
+                        )
+                        continue
+                    self._models[asset_class] = bundle
                     loaded.append(f"{asset_class}({fname})")
                 except Exception as e:
                     logger.warning(f"RealtimeAdvisor: could not load {fname}: {e}")
@@ -181,11 +188,20 @@ class RealtimeAdvisorService:
             lgb = bundle.get("global_lgb")
             feat_cols = bundle.get("feature_cols", [])
 
-            latest = features.dropna(how="all").tail(1)
+            latest = features.tail(1)
             if latest.empty or not feat_cols:
                 return None
 
-            X = latest.reindex(columns=feat_cols, fill_value=0.0)
+            missing = [c for c in feat_cols if c not in latest.columns]
+            if missing:  # never silently feed zeros to the model
+                logger.warning(f"RealtimeAdvisor {symbol}: missing features {missing[:5]}")
+                return None
+
+            X = latest[feat_cols].astype(float)
+
+            if "buy_model" in bundle:  # validated long-only model
+                p_hit = float(bundle["buy_model"].predict_proba(X)[0][1])
+                return ("BUY" if p_hit >= bundle["threshold"] else "HOLD"), p_hit
             X = X.replace([float("inf"), float("-inf")], 0.0).fillna(0.0)
 
             preds, probas = [], []
@@ -208,7 +224,8 @@ class RealtimeAdvisorService:
             pred_label= classes[pred_idx]
             confidence= float(avg_proba[pred_idx])
 
-            label_map = {1: "BUY", 0: "HOLD", -1: "SELL"}
+            # Training encodes 0=SELL, 1=HOLD, 2=BUY (see EnsembleModel._inv_label_map)
+            label_map = {0: "SELL", 1: "HOLD", 2: "BUY"}
             action    = label_map.get(int(pred_label), "HOLD")
             confidence= max(0.30, min(0.98, confidence))
 
@@ -274,7 +291,8 @@ class RealtimeAdvisorService:
                     if advice:
                         with self._lock:
                             self._advice[symbol] = advice
-                        self._maybe_send_telegram(advice)
+                        if advice.source.startswith("ml_"):  # never push unvalidated signals
+                            self._maybe_send_telegram(advice)
                 except Exception as exc:
                     logger.debug(f"RealtimeAdvisor {symbol}: {exc}")
             elapsed = time.time() - started
@@ -312,7 +330,7 @@ class RealtimeAdvisorService:
 
         try:
             from src.data.models import Interval
-            df = self._dm.get_ohlcv(symbol, interval=Interval.D1, days_back=120)
+            df = self._dm.get_ohlcv(symbol, interval=Interval.D1, days_back=500)
             if df.empty or len(df) < 20:
                 return pd.DataFrame(), "no_data"
 
@@ -328,6 +346,20 @@ class RealtimeAdvisorService:
         except Exception as e:
             logger.debug(f"RealtimeAdvisor _get_live_candles({symbol}): {e}")
             return pd.DataFrame(), "error"
+
+    @staticmethod
+    def _completed(df):
+        """The model was tested on finished daily candles only: drop today's."""
+        if df is None:
+            return None
+        today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+        return df[df.index.tz_convert("Asia/Kolkata").date < today]
+
+    def _market_frame(self, symbol: str):
+        """Reference series used for mkt_* features; must match scripts/train_validated.py."""
+        ref = {"crypto": "BTC", "futures": "CRUDEOIL"}.get(self._get_asset_class(symbol), "NIFTY50")
+        df, _ = self._get_live_candles(ref)
+        return None if df.empty else df
 
     def _compute_advice(self, symbol: str) -> RealtimeAdvice | None:
         candles, source = self._get_live_candles(symbol)
@@ -357,7 +389,12 @@ class RealtimeAdvisorService:
         atr_14     = self._safe_float(latest.get("atr_14"), close * 0.015)
 
         # ── Try ML model first ────────────────────────────────────────────────
-        model_result = self._predict_with_model(symbol, valid)
+        model_result = None
+        if self._models.get(self._get_asset_class(symbol)) is not None:
+            model_result = self._predict_with_model(
+                symbol, build_model_features(self._completed(candles),
+                                             market_df=self._completed(self._market_frame(symbol)))
+            )
         ml_used = model_result is not None
 
         if ml_used:
@@ -377,6 +414,9 @@ class RealtimeAdvisorService:
                 (ml_action == "HOLD" and abs(rule_score) < 0.18)
             )
             final_conf_raw = ml_conf + (rule_adj if rule_agree else -rule_adj)
+            if "buy_model" in self._models[self._get_asset_class(symbol)]:
+                final_conf_raw = ml_conf  # keep the tested probability untouched
+                reasons.append("Tested plan: buy at next open, 1.5 ATR stop, 2 ATR target, 7 days")
             bias = (
                 "STRONG BUY" if ml_action == "BUY"  and ml_conf > 0.70 else
                 "BUY"        if ml_action == "BUY"  else
@@ -396,7 +436,7 @@ class RealtimeAdvisorService:
                 atr_pct=atr_pct, vol_ratio=vol_ratio,
             )
             final_conf_raw = self._score_to_confidence(rule_score)
-            warnings.append("Rule-based signal — run run_pipeline_v3.py to enable ML model")
+            warnings.append("Rule-based signal: no validated ML model loaded")
 
         # ── Session / timing adjustment ───────────────────────────────────────
         if symbol in CRYPTO_24X7:
@@ -421,6 +461,8 @@ class RealtimeAdvisorService:
             warnings.extend(intraday_signal.session_warnings[:2])
 
         action = self._final_action_from_bias(bias, final_conf, strategy_fit)
+        if ml_used and "buy_model" in self._models[self._get_asset_class(symbol)]:
+            action = "BUY" if "BUY" in bias else "HOLD"  # threshold was set in validation
 
         # ── F&O upgrade ───────────────────────────────────────────────────────
         instrument_action  = action
@@ -428,7 +470,7 @@ class RealtimeAdvisorService:
         stop_loss          = 0.0
         target             = 0.0
 
-        if symbol in OPTIONABLE and action in {"BUY", "SELL"} and final_conf >= 0.55:
+        if settings.ENABLE_OPTION_SUGGESTIONS and symbol in OPTIONABLE and action in {"BUY", "SELL"} and final_conf >= 0.55:
             fo_signal = self._build_fo_signal(symbol, bias, regime, final_conf)
             if fo_signal:
                 instrument_action = f"BUY {fo_signal.instrument}"
@@ -455,6 +497,8 @@ class RealtimeAdvisorService:
             instrument_action = "HOLD"
 
         reasons  = self._dedupe(reasons)[:5]
+        if not ml_used:
+            warnings.insert(0, "Unvalidated rule-based signal. Not proven to make money.")
         warnings = self._dedupe(warnings)[:3]
 
         reason_summary = self._build_reason_summary(
@@ -540,6 +584,179 @@ class RealtimeAdvisorService:
             logger.debug("Regime alert err (" + symbol + "): " + str(_rc_err))
 
         return _advice
+
+    def _evaluate_signal(
+        self, *, close, ema_fast, ema_mid, ema_slow, rsi_14, macd_hist,
+        macd_hist_prev, adx_val, plus_di, minus_di, atr_pct, vol_ratio,
+    ) -> tuple[str, float, str, list[str], list[str]]:
+        score    = 0.0
+        reasons  = []
+        warnings = []
+
+        if close > ema_fast > ema_mid > ema_slow:
+            score += 0.35
+            reasons.append("Trend aligned above EMA9, EMA21, EMA50")
+        elif close < ema_fast < ema_mid < ema_slow:
+            score -= 0.35
+            reasons.append("Trend aligned below EMA9, EMA21, EMA50")
+        else:
+            warnings.append("EMA stack is mixed — trend conviction weaker")
+
+        if macd_hist > 0 and macd_hist >= macd_hist_prev:
+            score += 0.20
+            reasons.append("MACD histogram positive and improving")
+        elif macd_hist < 0 and macd_hist <= macd_hist_prev:
+            score -= 0.20
+            reasons.append("MACD histogram negative and weakening")
+
+        if 55 <= rsi_14 <= 68:
+            score += 0.18
+            reasons.append(f"RSI {rsi_14:.0f} supports bullish continuation")
+        elif 32 <= rsi_14 <= 45:
+            score -= 0.18
+            reasons.append(f"RSI {rsi_14:.0f} supports bearish continuation")
+        elif rsi_14 >= 72:
+            score -= 0.08
+            warnings.append(f"RSI {rsi_14:.0f} stretched upside")
+        elif rsi_14 <= 28:
+            score += 0.08
+            warnings.append(f"RSI {rsi_14:.0f} washed out — bounce-prone")
+
+        if adx_val >= 25:
+            score += 0.12 if plus_di >= minus_di else -0.12
+            reasons.append(f"ADX {adx_val:.0f} confirms directional strength")
+        elif adx_val < 18:
+            warnings.append(f"ADX {adx_val:.0f} — choppy market")
+
+        if vol_ratio >= 1.15:
+            reasons.append("Volume supportive")
+        elif vol_ratio < 0.85:
+            warnings.append("Weak volume confirmation")
+            score *= 0.92
+
+        regime = self._infer_regime(close, ema_mid, ema_slow, adx_val, atr_pct)
+        if regime == "VOLATILE":
+            warnings.append("ATR elevated — reduce size")
+            score *= 0.9
+
+        if score >= 0.50:   bias = "STRONG BUY"
+        elif score >= 0.18: bias = "BUY"
+        elif score <= -0.50:bias = "STRONG SELL"
+        elif score <= -0.18:bias = "SELL"
+        else:               bias = "HOLD"
+
+        return bias, score, regime, reasons, warnings
+
+    def _infer_regime(self, close, ema_mid, ema_slow, adx_val, atr_pct) -> str:
+        if atr_pct >= 0.03:                               return "VOLATILE"
+        if adx_val >= 24 and close >= ema_mid >= ema_slow: return "TRENDING_UP"
+        if adx_val >= 24 and close <= ema_mid <= ema_slow: return "TRENDING_DOWN"
+        return "RANGING"
+
+    def _score_to_confidence(self, score: float) -> float:
+        return round(min(0.95, max(0.40, 0.48 + abs(score) * 0.55)), 3)
+
+    def _final_action_from_bias(self, bias: str, confidence: float, strategy_fit: str) -> str:
+        if "BUY"  in bias and confidence >= 0.48 and strategy_fit != "POOR": return "BUY"
+        if "SELL" in bias and confidence >= 0.48 and strategy_fit != "POOR": return "SELL"
+        return "HOLD"
+
+    def _build_fo_signal(self, symbol, bias, regime, confidence):
+        try:
+            chain = self._fo_fetcher.get_chain(symbol)
+            if not chain:
+                return None
+            return self._fo_engine.analyse(
+                underlying=symbol, chain=chain, underlying_bias=bias,
+                regime=regime, confidence=confidence,
+                available_capital=self.CAPITAL_FOR_FO,
+            )
+        except Exception as exc:
+            logger.debug(f"RealtimeAdvisor F&O {symbol}: {exc}")
+            return None
+
+    def _build_reason_summary(self, *, action, rsi, macd_hist, adx, reasons, timing) -> str:
+        parts = []
+        if reasons:            parts.append(reasons[0])
+        if len(reasons) > 1:  parts.append(reasons[1])
+        parts.append(f"RSI {rsi:.0f}")
+        parts.append(f"MACD {'bullish' if macd_hist >= 0 else 'bearish'}")
+        parts.append(f"ADX {adx:.0f}")
+        if timing:             parts.append(timing)
+        return " | ".join(parts[:5])
+
+    def _maybe_send_telegram(self, advice: RealtimeAdvice) -> None:
+        if not self._telegram or not self._telegram.is_configured:
+            return
+        now = time.time()
+        signature = (
+            f"{advice.recommended_instrument}|{round(advice.confidence, 2)}|"
+            f"{advice.session_label}|{advice.entry_timing}"
+        )
+        if advice.action == "HOLD": return
+        if self._last_sent.get(advice.symbol) == signature: return
+        if now - self._last_sent_at.get(advice.symbol, 0) < self.TELEGRAM_DEBOUNCE_SECONDS: return
+
+        try:
+            from src.alerts.signal_formatter import format_signal_telegram
+            usdinr = 92.46
+            try:
+                _u = price_store.get("USDINR", fallback=True)
+                if _u and 70 < float(_u) < 120:
+                    usdinr = float(_u)
+            except Exception:
+                pass
+
+            CRYPTO_SYMS = {"BTC","ETH","SOL","BNB","XRP","ADA","DOGE","AVAX","DOT","MATIC"}
+            signal_price = advice.price * usdinr if advice.symbol.upper() in CRYPTO_SYMS else advice.price
+            reasons = list(advice.reasons or [])
+            if advice.warnings:
+                reasons.extend([f"⚠️ {w}" for w in advice.warnings[:2]])
+            s_lower   = (advice.session_label or "").lower()
+            hold_type = "SWING" if any(x in s_lower for x in ["crypto","24x7"]) else "INTRADAY" if any(x in s_lower for x in ["open","close","intraday"]) else "SWING"
+            rec  = advice.recommended_instrument.upper()
+            bias = "SELL" if ("PUT" in rec or "SELL" in rec) else "BUY"
+
+            message = format_signal_telegram(advice.symbol, {
+                "bias": bias, "price": signal_price, "confidence": advice.confidence,
+                "regime": advice.regime, "hold_type": hold_type, "action": "ENTER",
+                "session_label": advice.session_label or "", "entry_timing": advice.entry_timing or "ENTER",
+                "reasons": reasons, "atr_pct": advice.atr_pct / 100 if advice.atr_pct else None,
+            }, usdinr=usdinr)
+        except Exception as exc:
+            logger.debug(f"RealtimeAdvisor signal_formatter failed: {exc}")
+            signal_price = advice.price
+            message = (
+                f"{advice.symbol} {advice.recommended_instrument} "
+                f"Conf: {advice.confidence:.0%} Price: {signal_price:,.2f} "
+                f"Session: {advice.session_label or '-'} Regime: {advice.regime}"
+            )
+
+        try:
+            self._telegram.send_message(message)
+            self._last_sent[advice.symbol]    = signature
+            self._last_sent_at[advice.symbol] = now
+        except Exception as exc:
+            logger.debug(f"RealtimeAdvisor Telegram {advice.symbol}: {exc}")
+
+    @staticmethod
+    def _safe_float(value, default: float) -> float:
+        try:
+            if pd.isna(value): return default
+            return float(value)
+        except Exception:
+            return default
+
+    @staticmethod
+    def _dedupe(items: list[str]) -> list[str]:
+        seen, out = set(), []
+        for item in items:
+            key = item.strip()
+            if key and key not in seen:
+                seen.add(key)
+                out.append(key)
+        return out
+
 
 # Module-level singleton
 realtime_advisor = RealtimeAdvisorService()

@@ -33,3 +33,7 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+# Generated reports
+data/edge_report.json
+data/screener_results.csv
+data/paper_trades.backup-*.json

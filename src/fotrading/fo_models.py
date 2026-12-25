@@ -32,13 +32,13 @@ class PositionType(str, Enum):
 # ── Lot sizes (NSE-defined, update when NSE revises) ─────────────────────────
 LOT_SIZES = {
     # Indices
-    "NIFTY":     50,
-    "NIFTY50":   50,
-    "BANKNIFTY": 15,
-    "FINNIFTY":  40,
-    "MIDCPNIFTY":75,
-    "SENSEX":    10,
-    # Large cap stocks (F&O eligible)
+    "NIFTY":     65,
+    "NIFTY50":   65,
+    "BANKNIFTY": 30,
+    "FINNIFTY":  60,
+    "MIDCPNIFTY":120,
+    "SENSEX":    20,   # exchange revisions happen: check before every contract month
+    # Stock lots below are NOT verified and are likely stale: check the NSE list
     "RELIANCE":  250,
     "TCS":       150,
     "HDFCBANK":  550,

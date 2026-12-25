@@ -1,0 +1,78 @@
+"""
+Long-term research shortlist (growth + quality + trend). NOT a buy list and NOT a
+multibagger predictor: it narrows the universe so you can read annual reports.
+
+    python scripts/screener.py                      # built-in large caps
+    python scripts/screener.py --file stocks.txt    # one NSE symbol per line
+"""
+import argparse
+import csv
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+# field -> (test, points). Missing data scores nothing and is reported.
+RULES = {
+    "revenueGrowth":   (lambda v: v >= 0.12, 2),
+    "earningsGrowth":  (lambda v: v >= 0.15, 2),
+    "returnOnEquity":  (lambda v: v >= 0.15, 2),
+    "operatingMargins": (lambda v: v >= 0.12, 1),
+    "debtToEquity":    (lambda v: v <= 60, 1),     # Yahoo reports this as a percentage
+    "trailingPE":      (lambda v: 0 < v <= 45, 1),
+    "above_200dma":    (bool, 1),
+    "return_12m":      (lambda v: v >= 0.10, 1),
+}
+
+
+def score(info: dict) -> tuple[int, int]:
+    """Returns (points, number of fields that had data)."""
+    points = known = 0
+    for field, (test, weight) in RULES.items():
+        value = info.get(field)
+        if value is None or value != value:
+            continue
+        known += 1
+        points += weight if test(value) else 0
+    return points, known
+
+
+def fetch(symbol: str) -> dict:
+    import yfinance as yf
+    t = yf.Ticker(f"{symbol}.NS")
+    info = dict(t.info or {})
+    close = t.history(period="2y", auto_adjust=True)["Close"].dropna()
+    if len(close) > 252:
+        info["above_200dma"] = bool(close.iloc[-1] > close.tail(200).mean())
+        info["return_12m"] = float(close.iloc[-1] / close.iloc[-253] - 1)
+    return info
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--file")
+    args = ap.parse_args()
+    if args.file:
+        symbols = [s.strip().upper() for s in Path(args.file).read_text().splitlines() if s.strip()]
+    else:
+        from run_pipeline_v3 import ASSET_CONFIG
+        symbols = ASSET_CONFIG["equity"]["symbols"]
+
+    rows = []
+    for s in symbols:
+        try:
+            pts, known = score(fetch(s))
+            rows.append((s, pts, known))
+            print(f"  {s:<14} score {pts:>2}/11   data {known}/{len(RULES)}")
+        except Exception as e:
+            print(f"  {s:<14} failed: {e}")
+    rows.sort(key=lambda r: (-r[1], -r[2]))
+    out = ROOT / "data" / "screener_results.csv"
+    with out.open("w", newline="") as f:
+        csv.writer(f).writerows([("symbol", "score", "fields_with_data"), *rows])
+    print(f"\nSaved {out}. Banks and NBFCs score badly on debt and margin rules: judge them separately.")
+
+
+if __name__ == "__main__":
+    main()

@@ -13,7 +13,7 @@ Run:
   python web/main.py
 
 Or production:
-  uvicorn web.main:app --host 0.0.0.0 --port 8010 --reload
+  uvicorn web.main:app --host 127.0.0.1 --port 8010 --reload
 
 Access:
   Dashboard:  http://localhost:8010
@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Optional
 
 import uvicorn
+from loguru import logger
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -219,6 +220,25 @@ async def api_key_middleware(request: Request, call_next):
                 status_code=401,
                 content={"ok": False, "error": "Unauthorized — X-API-Key header required"},
             )
+    return await call_next(request)
+
+
+# ── Local-only guard ──────────────────────────────────────────────────────────
+# Stops other devices, other websites in your browser (CSRF) and DNS rebinding
+# from calling the API.
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "testserver"}
+
+
+@app.middleware("http")
+async def local_only_middleware(request: Request, call_next):
+    host = request.headers.get("host", "")
+    name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    if name not in _LOCAL_HOSTS:
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Local access only"})
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if origin and origin.split("://", 1)[-1] != host:
+            return JSONResponse(status_code=403, content={"ok": False, "error": "Cross-site request blocked"})
     return await call_next(request)
 
 
@@ -817,76 +837,63 @@ async def api_backtest(request: Request):
 
 @api.post("/trade/execute")
 async def api_trade_execute(request: Request):
-    body = await request.json()
-    mode = body.get("mode", "paper").lower()
+    mode = "paper"
     try:
+        body = await request.json()
+        mode = str(body.get("mode", "paper")).lower()
+        if mode != "paper":
+            return {"ok": False, "mode": mode, "error": (
+                "Live orders are disabled in this build: there is no exchange-side "
+                "stop-loss yet. Place real orders in the Angel One app.")}
+
         import uuid
-        from src.risk.models import TradeOrder, OrderSide, OrderStatus
+        from datetime import datetime, timezone
         from config.settings import settings
+        from src.execution.paper_broker import PaperBroker
+        from src.risk.guard import check_order
+        from src.risk.models import TradeOrder, OrderSide, OrderStatus
 
-        order_kwargs = dict(
-            order_id     = str(uuid.uuid4())[:8],
-            symbol       = body["symbol"],
-            side         = OrderSide.BUY if body["side"] == "BUY" else OrderSide.SELL,
-            quantity     = int(body["quantity"]),
-            order_type   = "MARKET",
-            status       = OrderStatus.APPROVED,
-            stop_loss    = float(body.get("sl", 0)),
-            target_price = float(body.get("target", 0)),
-            signal       = body.get("signal", "MANUAL"),
-            confidence   = float(body.get("confidence", 0.5)),
+        symbol = str(body["symbol"]).upper()
+        side   = str(body["side"]).upper()
+        qty    = int(body["quantity"])
+        price  = float(body["price"])
+        sl     = float(body.get("sl") or 0)
+        target = float(body.get("target") or 0)
+
+        broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+        ok, reason = check_order(
+            side=side, qty=qty, price=price, stop_loss=sl, symbol=symbol,
+            cash=broker.portfolio.cash, capital=settings.INITIAL_CAPITAL,
+            positions=broker.portfolio.positions, realized_today=broker.realized_today(),
+            max_risk_pct=settings.MAX_RISK_PER_TRADE,
+            max_daily_loss_pct=settings.MAX_DAILY_LOSS_PCT,
+            max_positions=settings.MAX_OPEN_POSITIONS,
         )
+        if not ok:
+            return {"ok": False, "mode": mode, "error": reason}
 
-        def _send_trade_telegram(sym, side, qty, fill_price, sl, target, charges, is_live, order_id):
-            try:
-                from src.alerts.daily_summary import NotificationPrefs
-                if not NotificationPrefs.load().is_enabled("trade_executed"):
-                    return
+        order = TradeOrder(
+            order_id=str(uuid.uuid4())[:8], symbol=symbol,
+            created_at=datetime.now(timezone.utc), side=OrderSide(side), quantity=qty,
+            entry_price=price, stop_loss=sl, target_price=target,
+            status=OrderStatus.APPROVED,
+            confidence=float(body.get("confidence", 0.0)),
+        )
+        record = broker.execute(order, current_price=price)
+
+        try:
+            from src.alerts.daily_summary import NotificationPrefs
+            if NotificationPrefs.load().is_enabled("trade_executed"):
                 from src.alerts.telegram_sender import TelegramSender
                 TelegramSender().send_trade(
-                    sym, side, qty, fill_price, sl, target,
-                    charges, is_live=is_live, order_id=order_id,
+                    symbol, side, qty, record.fill_price, sl, target,
+                    record.total_charges, is_live=False, order_id=order.order_id,
                 )
-            except Exception as _te:
-                logger.debug(f"Trade Telegram failed: {_te}")
+        except Exception as _te:
+            logger.debug(f"Trade Telegram failed: {_te}")
 
-        if mode == "live":
-            try:
-                from src.brokers.angel_one_live import angel_one_live
-                order      = TradeOrder(**order_kwargs)
-                # angel_one_live.place_order expects positional args, not TradeOrder
-                angel_id = angel_one_live.place_order(
-                    symbol     = order_kwargs["symbol"],
-                    side       = body["side"],
-                    quantity   = order_kwargs["quantity"],
-                    price      = float(body.get("price", 0)),
-                    stop_loss  = order_kwargs["stop_loss"],
-                    target     = order_kwargs["target_price"],
-                )
-                fill_price = float(body.get("price", 0))
-                charges    = 0  # Angel One returns only order_id; charges unknown at placement
-                record     = type("R", (), {"fill_price": fill_price, "total_charges": charges, "order_id": angel_id or order.order_id})()
-                _send_trade_telegram(
-                    order_kwargs["symbol"], body["side"], order_kwargs["quantity"],
-                    fill_price, order_kwargs["stop_loss"], order_kwargs["target_price"],
-                    charges, is_live=True, order_id=order.order_id,
-                )
-                return {"ok": True, "mode": "live", "fill_price": fill_price,
-                        "charges": charges, "order_id": order.order_id}
-            except Exception as e:
-                return {"ok": False, "mode": "live", "error": f"Live order failed: {e}"}
-        else:
-            from src.execution.paper_broker import PaperBroker
-            broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
-            order  = TradeOrder(**order_kwargs)
-            record = broker.execute(order, current_price=float(body["price"]))
-            _send_trade_telegram(
-                order_kwargs["symbol"], body["side"], order_kwargs["quantity"],
-                record.fill_price, order_kwargs["stop_loss"], order_kwargs["target_price"],
-                record.total_charges, is_live=False, order_id=order.order_id,
-            )
-            return {"ok": True, "mode": "paper", "fill_price": record.fill_price,
-                    "charges": record.total_charges, "order_id": order.order_id}
+        return {"ok": True, "mode": "paper", "fill_price": record.fill_price,
+                "charges": record.total_charges, "order_id": order.order_id}
     except Exception as e:
         return {"ok": False, "mode": mode, "error": str(e)}
 
@@ -1638,7 +1645,7 @@ if __name__ == "__main__":
     """)
     uvicorn.run(
         "web.main:app",
-        host             = "0.0.0.0",
+        host             = "127.0.0.1",
         port             = 8010,
         reload           = False,
         log_level        = "info",

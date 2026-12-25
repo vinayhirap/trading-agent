@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # =========================
     # 💰 CAPITAL & RISK
     # =========================
+    ENABLE_OPTION_SUGGESTIONS: bool = False  # untested; leave off
     INITIAL_CAPITAL: float = 10000.0      # Rs 10,000 starting capital
     MAX_RISK_PER_TRADE: float = 0.02       # 2% = Rs 200 max risk per trade
     MAX_DAILY_LOSS_PCT: float = 0.02

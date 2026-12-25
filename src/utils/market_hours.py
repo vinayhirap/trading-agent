@@ -288,6 +288,14 @@ class MarketHours:
             "holiday_name":   full.holiday_name,
         }
 
+    def seconds_to_close(self, dt: datetime = None) -> int:
+        """Seconds until the 15:30 cash close; 0 when the NSE session is not open."""
+        dt = dt or self.now_ist()
+        if not self.is_nse_tradeable(dt):
+            return 0
+        close = dt.replace(hour=15, minute=30, second=0, microsecond=0)
+        return max(0, int((close - dt).total_seconds()))
+
     def is_tradeable(self, dt: datetime = None) -> bool:
         return self.is_nse_tradeable(dt)
 
