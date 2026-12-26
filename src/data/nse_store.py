@@ -12,6 +12,7 @@ import re
 import time
 import zipfile
 from datetime import date, timedelta
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -209,37 +210,54 @@ def assign_ids(prices: pd.DataFrame, max_gap_days: int = 30) -> pd.Series:
 def adjust(prices: pd.DataFrame, actions: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Add adj_factor to prices and a status to each split or bonus:
-    applied, unconfirmed (gap disagrees), unreadable, or no_prices.
+    applied, not_needed (already covered that day), unconfirmed (gap disagrees),
+    unreadable, or no_prices.
     """
     prices = prices.sort_values(["sid", "date"]).reset_index(drop=True)
     prices["adj_factor"] = 1.0
     log = []
     by_symbol = {s: g[["date", "sid"]].sort_values("date") for s, g in prices.groupby("symbol")}
     by_sid = {s: g for s, g in prices.groupby("sid")}
-    done = set()
+    # actions of one company on one day move the price together
+    events: dict = {}
     for a in actions.sort_values("ex_date").itertuples():
         factor = price_factor(a.purpose)
         if factor == 1.0:
             continue
-        key = (a.symbol, a.ex_date, factor)
-        if key in done:              # each daily file repeats upcoming actions
-            continue
-        done.add(key)
-        status, gap = "unreadable", np.nan
-        if factor is not None:
-            status = "no_prices"
-            named = by_symbol.get(a.symbol)
-            if named is not None:
-                near = named[(named["date"] - a.ex_date).abs() <= pd.Timedelta(days=15)]
-                if len(near):
-                    g = by_sid[near["sid"].iloc[-1]]
-                    before, after = g[g["date"] < a.ex_date], g[g["date"] >= a.ex_date]
-                    if len(before) and len(after):
-                        gap = after["open"].iloc[0] / before["close"].iloc[-1]
-                        status = "applied" if 0.75 <= gap / factor <= 1.33 else "unconfirmed"
-                        if status == "applied":
-                            prices.loc[before.index, "adj_factor"] *= factor
-        log.append((a.symbol, a.ex_date, a.purpose, factor, gap, status))
+        text = a.purpose.upper()
+        key = (bool(re.search(r"SPL|CONSOLIDAT", text)), bool(re.search(r"\bBON", text)),
+               None if factor is None else round(factor, 6))
+        # each daily file repeats upcoming actions, so keep one of each
+        events.setdefault((a.symbol, a.ex_date), {}).setdefault(key, (a.purpose, factor))
+
+    for (symbol, ex_date), found in events.items():
+        rows = list(found.values())
+        known = [i for i, (_, f) in enumerate(rows) if f is not None]
+        gap, used, status = np.nan, (), "no_prices"
+        named = by_symbol.get(symbol)
+        if named is not None and known:
+            near = named[(named["date"] - ex_date).abs() <= pd.Timedelta(days=15)]
+            if len(near):
+                g = by_sid[near["sid"].iloc[-1]]
+                before, after = g[g["date"] < ex_date], g[g["date"] >= ex_date]
+                if len(before) and len(after):
+                    gap = after["open"].iloc[0] / before["close"].iloc[-1]
+                    # the set of actions whose combined factor is closest to the price gap
+                    choices = [c for n in range(1, len(known) + 1) for c in combinations(known, n)]
+                    best = min(choices, key=lambda c: abs(np.log(gap / np.prod([rows[i][1] for i in c]))))
+                    total = float(np.prod([rows[i][1] for i in best]))
+                    status = "unconfirmed"
+                    if 0.75 <= gap / total <= 1.33:
+                        used = best
+                        prices.loc[before.index, "adj_factor"] *= total
+        for i, (purpose, factor) in enumerate(rows):
+            if factor is None:
+                state = "unreadable"
+            elif used:
+                state = "applied" if i in used else "not_needed"
+            else:
+                state = status
+            log.append((symbol, ex_date, purpose, factor, gap, state))
     return prices, pd.DataFrame(log, columns=["symbol", "ex_date", "purpose", "factor", "gap", "status"])
 
 
@@ -252,7 +270,7 @@ def check(prices: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
     bad = prices[(prices["low"] <= 0) | (prices["high"] < prices[["open", "close", "low"]].max(axis=1))
                  | (prices["low"] > prices[["open", "close"]].min(axis=1))]
     out += [("bad_ohlc", r.symbol, r.date, "open/high/low/close disagree") for r in bad.itertuples()]
-    for r in actions[actions["status"] != "applied"].itertuples():
+    for r in actions[~actions["status"].isin(["applied", "not_needed"])].itertuples():
         out.append((f"action_{r.status}", r.symbol, r.ex_date, r.purpose))
     days = pd.DatetimeIndex(sorted(prices["date"].unique()))
     for a, b in zip(days[:-1], days[1:]):

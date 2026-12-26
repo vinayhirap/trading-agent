@@ -113,3 +113,25 @@ def test_reads_real_nse_action_rows_with_iso_dates(tmp_path):
          "EQ,XYZ,Xyz Ltd,11/12/2026,,,11/12/2026,,,BONUS 1:1\n")
     got = ns.parse_actions(tmp_path / "pr.zip")
     assert list(got["ex_date"]) == [pd.Timestamp("2026-12-10"), pd.Timestamp("2026-12-11")]
+
+
+def _series(before, after):
+    return pd.DataFrame({"symbol": "BOSCH", "sid": 0, "open": [before, after], "close": [before, after],
+                         "date": pd.to_datetime(["2026-12-22", "2026-12-23"])})
+
+
+def _acts(*purposes):
+    return pd.DataFrame({"symbol": "BOSCH", "ex_date": pd.Timestamp("2026-12-23"), "purpose": list(purposes)})
+
+
+def test_split_and_bonus_on_one_day_are_applied_together():
+    prices, log = ns.adjust(_series(1000.0, 51.4), _acts("FVSPLT FRM RS 10 TO RS 2", "BONUS 3:1"))
+    assert prices["adj_factor"].iat[0] == pytest.approx(0.05)
+    assert list(log["status"]) == ["applied", "applied"]
+
+
+def test_combined_row_is_not_counted_twice():
+    prices, log = ns.adjust(_series(1000.0, 500.0),
+                            _acts("BONUS 1:1", "BONUS  1:1", "BONUS 1:1 / AGM"))
+    assert prices["adj_factor"].iat[0] == pytest.approx(0.5)
+    assert len(log) == 1
