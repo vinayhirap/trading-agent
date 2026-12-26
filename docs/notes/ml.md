@@ -11,7 +11,7 @@ Branch `chat/ml`. 26 Dec 2026.
 ## Results (history to 26 Oct 2026, tests 2012-2026, Rs 8,000 a trade, 0.95% a round trip)
 | Horizon | Rank IC (t) | Top 3 / top 20 a year | NIFTY with dividends | Worst daily fall top 3 | Verdict |
 |---|---|---|---|---|---|
-| 2 weeks | 0.095 (10.0) | 2.4% / 3.3% | 11.8% | 53.5% or more (see page) | FAILED |
+| 2 weeks | 0.095 (10.0) | 2.4% / 3.3% | 11.8% | 61.5% | FAILED |
 | 3 months | 0.13 (5.9) | 25.7% / 25.3% | 12.5% | 50% | FAILED |
 | 1 year | 0.156 (5.0) | 13.2% / 21.0% | 13.2% | 73% | FAILED |
 
