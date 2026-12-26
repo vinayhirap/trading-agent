@@ -8,7 +8,7 @@ class Phone:
     def __init__(self):
         self.sent = []
 
-    def send_message(self, message):
+    def send_once(self, key, ttl, message):
         self.sent.append(message)
 
 
@@ -19,7 +19,7 @@ def alert(monkeypatch, value):
         monkeypatch.setenv("NSP_ALERTS", value)
     engine = NSPSignalEngine.__new__(NSPSignalEngine)
     engine.telegram = Phone()
-    engine._alert("BUY NIFTY50")
+    engine._alert("BUY NIFTY50", "nsp:NIFTY50:BUY:bar")
     return engine.telegram.sent
 
 

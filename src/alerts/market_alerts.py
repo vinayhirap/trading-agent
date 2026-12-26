@@ -4,7 +4,11 @@ Regime-change and FII/DII extreme event Telegram alerts.
 Called from realtime_advisor and fii_dii_tracker.
 """
 from __future__ import annotations
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from loguru import logger
+
+IST = ZoneInfo("Asia/Kolkata")
 
 
 REGIME_ICONS: dict[str, str] = {
@@ -34,7 +38,9 @@ def send_regime_change_alert(symbol: str, old_regime: str, new_regime: str,
             old_icon + " " + old_label + " → " + new_icon + " " + new_label,
             "<code>Confidence: " + conf_str + "  |  RSI: " + rsi_str + "</code>",
         ]
-        ok = TelegramSender().send_message("\n".join(lines))
+        # a regime that flips back and forth is reported once a day per direction
+        today = datetime.now(IST).date()
+        ok = TelegramSender().send_once(f"regime:{symbol}:{new_regime}:{today}", 86400, "\n".join(lines))
         if ok:
             logger.info("Regime change alert sent: " + symbol + " " + old_regime + "->" + new_regime)
         return ok
@@ -50,6 +56,14 @@ def send_fii_dii_extreme_alert(fii_net: float, dii_net: float, date_str: str) ->
         if not NotificationPrefs.load().is_enabled("fii_dii_extreme"):
             return False
         from src.alerts.telegram_sender import TelegramSender
+
+        # the fetcher runs often and may hand back an old day's figures
+        try:
+            day = datetime.strptime(date_str, "%Y-%m-%d").date()
+        except ValueError:
+            return False
+        if not 0 <= (datetime.now(IST).date() - day).days <= 4:
+            return False
 
         combined = fii_net + dii_net
 
@@ -80,7 +94,7 @@ def send_fii_dii_extreme_alert(fii_net: float, dii_net: float, date_str: str) ->
             "",
             signal,
         ]
-        ok = TelegramSender().send_message("\n".join(lines))
+        ok = TelegramSender().send_once(f"fiidii:{date_str}", 30 * 86400, "\n".join(lines))
         if ok:
             logger.info("FII/DII extreme alert sent: FII=" + str(round(fii_net)) + " DII=" + str(round(dii_net)))
         return ok

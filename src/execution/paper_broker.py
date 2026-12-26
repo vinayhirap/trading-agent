@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import json
 import os
+import threading
 from loguru import logger
 
 from src.risk.costs import leg_charges
@@ -37,6 +38,18 @@ STAMP_DUTY           = 0.00015    # 0.015% on buy side
 
 def _today_ist() -> str:
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+
+
+def notify_exit(record, reason: str, pnl: float) -> None:
+    """Telegram note for a paper position closed by its stop or target."""
+    try:
+        from src.alerts.daily_summary import NotificationPrefs
+        if not NotificationPrefs.load().is_enabled("trade_executed"):
+            return
+        from src.alerts.telegram_sender import TelegramSender
+        TelegramSender().send_auto_exit(record.symbol, f"Paper {reason} hit", record.fill_price, pnl)
+    except Exception as e:
+        logger.debug(f"Exit notification failed: {type(e).__name__}")
 
 
 @dataclass
@@ -208,7 +221,12 @@ class PaperBroker:
                 quantity=pos["quantity"], entry_price=fill_at, stop_loss=stop,
                 target_price=target, status=OrderStatus.APPROVED, confidence=0.0,
             )
-            done.append(self.execute(order, current_price=fill_at))
+            record = self.execute(order, current_price=fill_at)
+            done.append(record)
+            why = "stop-loss" if fill_at <= stop else "target"
+            # in a thread: the caller runs on the web server's event loop
+            threading.Thread(target=notify_exit, daemon=True, args=(
+                record, why, self.portfolio.closed_trades[-1]["pnl"])).start()
         return done
 
     def missed_exits(self, bars: dict, apply: bool = False) -> list[dict]:

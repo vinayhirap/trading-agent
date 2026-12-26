@@ -27,6 +27,7 @@ Add to app.py cached resources:
 
 Then call get_summary_scheduler() once near the top of app.py (outside any page block).
 """
+import os
 import sys
 import time
 import argparse
@@ -42,7 +43,7 @@ if str(ROOT) not in sys.path:
 
 IST            = ZoneInfo("Asia/Kolkata")
 SUMMARY_HOUR   = 15   # 3 PM IST
-SUMMARY_MINUTE = 30   # :30
+SUMMARY_MINUTE = 35   # after the 15:30 close
 
 WATCHLIST = [
     "NIFTY50", "BANKNIFTY", "RELIANCE", "TCS",
@@ -61,14 +62,24 @@ def _is_holiday() -> bool:
         return datetime.now(IST).weekday() >= 5
 
 
+def _is_current(symbol: str, candle_day: date) -> bool:
+    """NSE figures must be today's. Other markets close at other hours: yesterday is acceptable."""
+    today = datetime.now(IST).date()
+    if symbol in ("NIFTY50", "BANKNIFTY", "SENSEX"):
+        return candle_day == today
+    return (today - candle_day).days <= 1
+
+
 def _fetch_price_change(symbol: str) -> tuple[float, float]:
-    """(price, change_pct) — both 0 on failure."""
+    """(price, change_pct) — both 0 on failure or when the latest candle is not current."""
     try:
         from src.data.manager import DataManager
         from src.data.models import Interval
         dm = DataManager()
         df = dm.get_ohlcv(symbol, Interval.D1, days_back=5)
         if df.empty or len(df) < 2:
+            return 0.0, 0.0
+        if not _is_current(symbol, df.index[-1].date()):
             return 0.0, 0.0
         price = float(df["close"].iloc[-1])
         prev  = float(df["close"].iloc[-2])
@@ -168,7 +179,7 @@ def _fetch_fii_dii() -> dict:
         from src.analysis.fii_dii_tracker import FIIDIITracker
         tracker = FIIDIITracker()
         data    = tracker.get_latest()
-        if data:
+        if data and str(data.date) == datetime.now(IST).date().isoformat():
             return {"fii": data.fii_net_cr, "dii": data.dii_net_cr, "source": data.source}
     except Exception:
         pass
@@ -214,7 +225,9 @@ def build_summary() -> str:
         if price > 0:
             market_data[sym] = {"label": label, "price": price, "chg": chg, "fmt": fmt}
 
-    signals = _scan_signals()
+    # untested rule signals: off the phone unless asked for
+    with_signals = os.getenv("SUMMARY_SIGNALS") == "1"
+    signals = _scan_signals() if with_signals else []
     ps      = _portfolio_summary()
     acc     = _accuracy_stats()
     fii_dii = _fetch_fii_dii()
@@ -250,6 +263,10 @@ def build_summary() -> str:
             f"<code>{d['label']:<8}</code> <b>{d['price']:>10,.1f}</b>  "
             f"<code>{chg_str}</code>"
         )
+
+    missing = [s for s in indices if s not in market_data]
+    if missing:
+        lines.append(f"<i>No figure for today: {', '.join(missing)}</i>")
 
     lines.append("")
     commodities = ["GOLD", "SILVER", "CRUDEOIL"]
@@ -310,29 +327,30 @@ def build_summary() -> str:
             flow_sig,
         ]
     else:
-        lines.append("<i>⚠️ FII/DII data unavailable (market closed)</i>")
+        lines.append("<i>Today's FII/DII figures are not published yet</i>")
 
-    # ── Signals ───────────────────────────────────────────────────────────
-    lines.append("")
-    lines.append("─── <b>SIGNALS</b> ───────────────────")
-    actionable = [s for s in signals if s["bias"] != "NEUTRAL"]
-    actionable.sort(key=lambda x: (x["conf"], abs(x["score"])), reverse=True)
+    if with_signals:
+        # ── Signals ───────────────────────────────────────────────────────────
+        lines.append("")
+        lines.append("─── <b>SIGNALS</b> ───────────────────")
+        actionable = [s for s in signals if s["bias"] != "NEUTRAL"]
+        actionable.sort(key=lambda x: (x["conf"], abs(x["score"])), reverse=True)
 
-    if actionable:
-        for s in actionable[:8]:
-            bias = s["bias"]
-            if   "STRONG BUY"  in bias: icon, clr = "🚀", "▲▲"
-            elif "BUY"         in bias: icon, clr = "🟢", "▲ "
-            elif "STRONG SELL" in bias: icon, clr = "🔴", "▼▼"
-            elif "SELL"        in bias: icon, clr = "🟠", "▼ "
-            else:                       icon, clr = "⚪", "  "
-            rsi_bar = _bar(s["rsi"] - 50, 30, width=5)
-            lines.append(
-                f"{icon} <b>{s['symbol']:<12}</b> <code>{clr} {s['conf']:.0%}</code>"
-                f"  RSI <code>{s['rsi']:.0f}</code>"
-            )
-    else:
-        lines.append("⚪ <i>No strong signals today — all markets ranging</i>")
+        if actionable:
+            for s in actionable[:8]:
+                bias = s["bias"]
+                if   "STRONG BUY"  in bias: icon, clr = "🚀", "▲▲"
+                elif "BUY"         in bias: icon, clr = "🟢", "▲ "
+                elif "STRONG SELL" in bias: icon, clr = "🔴", "▼▼"
+                elif "SELL"        in bias: icon, clr = "🟠", "▼ "
+                else:                       icon, clr = "⚪", "  "
+                rsi_bar = _bar(s["rsi"] - 50, 30, width=5)
+                lines.append(
+                    f"{icon} <b>{s['symbol']:<12}</b> <code>{clr} {s['conf']:.0%}</code>"
+                    f"  RSI <code>{s['rsi']:.0f}</code>"
+                )
+        else:
+            lines.append("⚪ <i>No strong signals today — all markets ranging</i>")
 
     # ── Portfolio ─────────────────────────────────────────────────────────
     lines.append("")
@@ -343,7 +361,7 @@ def build_summary() -> str:
         cash    = ps.get("cash", 0)
         n_pos   = ps.get("n_positions", 0)
         charges = ps.get("total_charges", 0)
-        equity  = ps.get("total_equity", cash)
+        equity  = ps.get("total_value", cash)
         pnl_bar = _bar(pnl_pct, 5.0, width=8)
         pnl_icon = "📈" if pnl >= 0 else "📉"
         sign     = "+" if pnl >= 0 else ""
@@ -372,25 +390,26 @@ def build_summary() -> str:
     else:
         lines.append("<i>Insufficient predictions — keep running signals</i>")
 
-    # ── Watchlist for Tomorrow ────────────────────────────────────────────
-    lines.append("")
-    lines.append("─── <b>WATCH TOMORROW</b> ────────────")
-    buys  = sorted([s for s in signals if "BUY"  in s["bias"]], key=lambda x: x["conf"], reverse=True)
-    sells = sorted([s for s in signals if "SELL" in s["bias"]], key=lambda x: x["conf"], reverse=True)
-    if buys:
-        buy_str = "  ".join(f"<b>{s['symbol']}</b> <code>{s['conf']:.0%}</code>" for s in buys[:4])
-        lines.append(f"🟢 Long:  {buy_str}")
-    if sells:
-        sell_str = "  ".join(f"<b>{s['symbol']}</b> <code>{s['conf']:.0%}</code>" for s in sells[:4])
-        lines.append(f"🔴 Short: {sell_str}")
-    if not buys and not sells:
-        lines.append("⚪ <i>No setups — wait for breakout confirmation</i>")
+    if with_signals:
+        # ── Watchlist for Tomorrow ────────────────────────────────────────────
+        lines.append("")
+        lines.append("─── <b>WATCH TOMORROW</b> ────────────")
+        buys  = sorted([s for s in signals if "BUY"  in s["bias"]], key=lambda x: x["conf"], reverse=True)
+        sells = sorted([s for s in signals if "SELL" in s["bias"]], key=lambda x: x["conf"], reverse=True)
+        if buys:
+            buy_str = "  ".join(f"<b>{s['symbol']}</b> <code>{s['conf']:.0%}</code>" for s in buys[:4])
+            lines.append(f"🟢 Long:  {buy_str}")
+        if sells:
+            sell_str = "  ".join(f"<b>{s['symbol']}</b> <code>{s['conf']:.0%}</code>" for s in sells[:4])
+            lines.append(f"🔴 Short: {sell_str}")
+        if not buys and not sells:
+            lines.append("⚪ <i>No setups — wait for breakout confirmation</i>")
 
     # ── Footer ────────────────────────────────────────────────────────────
     lines += [
         "",
         "──────────────────────────────",
-        "🤖 <i>AI Trading Agent  |  15:30 IST daily</i>",
+        "🤖 <i>AI Trading Agent  |  15:35 IST daily</i>",
     ]
 
     return "\n".join(lines)
@@ -404,7 +423,7 @@ _PREFS_FILE = Path(__file__).resolve().parents[2] / "data" / "notification_prefs
 
 # Default categories — all enabled by default
 _DEFAULT_PREFS = {
-    "daily_summary":   {"enabled": True,  "label": "Daily Summary",    "desc": "3:30 PM market wrap"},
+    "daily_summary":   {"enabled": True,  "label": "Daily Summary",    "desc": "3:35 PM market wrap"},
     "signal_alert":    {"enabled": True,  "label": "Signal Alerts",    "desc": "BUY/SELL signals"},
     "price_alert":     {"enabled": True,  "label": "Price Alerts",     "desc": "Threshold crossings"},
     "trade_executed":  {"enabled": True,  "label": "Trade Executed",   "desc": "Paper & live fills"},
@@ -464,7 +483,7 @@ class NotificationPrefs:
 # ── Send ───────────────────────────────────────────────────────────────────────
 
 def send_daily_summary(force: bool = False) -> bool:
-    """Build and send. Returns True on success."""
+    """Build and send, once per day unless forced. Returns True on success."""
     if not force and _is_holiday():
         logger.info("Daily summary: skipping holiday/weekend")
         return False
@@ -472,17 +491,22 @@ def send_daily_summary(force: bool = False) -> bool:
         logger.info("Daily summary: disabled via notification prefs")
         return False
     try:
-        text = build_summary()
         from src.alerts.telegram_sender import TelegramSender
         sender = TelegramSender()
-        ok = sender.send_message(text)
+        if not sender.is_configured:
+            return False
+        key = f"summary:{datetime.now(IST).date()}"
+        if not force:
+            from src.alerts import dedupe
+            if dedupe.claimed(key):
+                return True                     # already sent today, e.g. before a restart
+        text = build_summary()
+        ok = sender.send_message(text) if force else sender.send_once(key, 3 * 86400, text)
         if ok:
             logger.info("✅ Daily Telegram summary sent")
-        else:
-            logger.error("❌ Daily summary: send failed")
         return ok
     except Exception as e:
-        logger.error(f"Daily summary error: {e}")
+        logger.error(f"Daily summary error: {type(e).__name__}: {e}")
         return False
 
 
@@ -509,6 +533,11 @@ def send_signal_alert(symbol: str, signal: dict, usdinr: float = 92.46) -> bool:
 
 
 # ── Scheduler ──────────────────────────────────────────────────────────────────
+
+def summary_due(now: datetime) -> bool:
+    """From a few minutes after the close (15:35) until 20:00."""
+    return (SUMMARY_HOUR, SUMMARY_MINUTE) <= (now.hour, now.minute) < (20, 0)
+
 
 class DailySummaryScheduler:
     """
@@ -555,12 +584,7 @@ class DailySummaryScheduler:
             try:
                 now   = datetime.now(IST)
                 today = now.date()
-                if (
-                    now.hour   == SUMMARY_HOUR and
-                    now.minute == SUMMARY_MINUTE and
-                    self._last_sent != today
-                ):
-                    logger.info("DailySummaryScheduler: firing...")
+                if summary_due(now) and self._last_sent != today:
                     if send_daily_summary():
                         self._last_sent = today
             except Exception as e:

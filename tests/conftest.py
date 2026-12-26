@@ -9,3 +9,19 @@ def logged_in_by_default(request, tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "AUTH_PATH", tmp_path / "dashboard_auth.json")
     if "test_login" not in request.node.nodeid:
         monkeypatch.setattr(auth, "logged_in", lambda token: True)
+
+
+@pytest.fixture(autouse=True)
+def no_real_telegram(tmp_path, monkeypatch):
+    """The owner's .env holds a real bot token: no test may ever send a message."""
+    import requests
+    from src.alerts import dedupe
+    real = requests.post
+
+    def post(url, *args, **kwargs):
+        if "api.telegram.org" in url:
+            raise requests.ConnectTimeout("telegram is blocked in tests")
+        return real(url, *args, **kwargs)
+
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(dedupe, "DB_PATH", tmp_path / "sent.db")
