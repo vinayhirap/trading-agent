@@ -44,6 +44,7 @@ if str(ROOT) not in sys.path:
 
 from src.data.models import ALL_SYMBOLS, AssetClass  # noqa: E402
 from web.safety import SafeJSONResponse, clean     # noqa: E402
+from web import auth                               # noqa: E402
 
 # ── Paper stop-loss / target watcher ─────────────────────────────────────────
 MAX_EXIT_PRICE_AGE = 90  # seconds
@@ -254,6 +255,10 @@ async def api_key_middleware(request: Request, call_next):
                 content={"ok": False, "error": "Unauthorized — X-API-Key header required"},
             )
     return await call_next(request)
+
+
+app.middleware("http")(auth.require_login)
+app.include_router(auth.router)
 
 
 # ── Local-only guard ──────────────────────────────────────────────────────────
@@ -472,7 +477,21 @@ def _template_context(request: Request) -> dict:
 # FIX: register BOTH /ws/prices and /ws/prices/ so trailing-slash clients work.
 # FastAPI cannot redirect WebSocket connections — must handle both explicitly.
 
+def ws_allowed(websocket: WebSocket) -> bool:
+    """Same local and same-site rules as pages, plus a logged-in cookie."""
+    host = websocket.headers.get("host", "")
+    origin = websocket.headers.get("origin")
+    if (host if host.endswith("]") else host.rsplit(":", 1)[0]) not in _LOCAL_HOSTS:
+        return False
+    if origin and origin.split("://", 1)[-1] != host:
+        return False
+    return auth.logged_in(websocket.cookies.get(auth.COOKIE))
+
+
 async def _ws_prices_handler(websocket: WebSocket):
+    if not ws_allowed(websocket):
+        await websocket.close(code=1008)
+        return
     await manager.connect_prices(websocket)
     try:
         while True:
@@ -497,6 +516,9 @@ async def ws_prices_slash(websocket: WebSocket):
 
 
 async def _ws_signals_handler(websocket: WebSocket):
+    if not ws_allowed(websocket):
+        await websocket.close(code=1008)
+        return
     await manager.connect_signals(websocket)
     try:
         data = await asyncio.get_event_loop().run_in_executor(None, _get_signals)

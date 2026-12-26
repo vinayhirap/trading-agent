@@ -54,3 +54,6 @@ data/nse/
 data/portfolio_analysis.json
 
 data/angel/
+
+# Dashboard password hash and cookie key
+data/dashboard_auth.json

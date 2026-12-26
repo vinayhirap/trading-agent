@@ -358,6 +358,10 @@ tr:hover td{background:var(--bg-3)}
 
     <!-- Clock -->
     <span class="clock" id="live-clock">—</span>
+
+    <form method="post" action="/logout" style="margin:0">
+      <button class="btn btn-ghost btn-sm" type="submit">Log out</button>
+    </form>
   </div>
 </header>
 
@@ -582,6 +586,7 @@ window.api = async (url, method="GET", body=null) => {
   if (body) opts.body = JSON.stringify(body);
   try {
     const r = await fetch(url, opts);
+    if (r.status === 401) location.href = "/login";
     return await r.json();
   } catch(e) {
     return {ok:false,error:e.message};
