@@ -11,6 +11,10 @@ Branch `chat/signals`. 26 Dec 2026.
 First real run (owner, data to 24 Dec 2026): swing rule FAILED. 122 trades, expectancy
 Rs -15.74, behind NIFTY in both halves. That run used TCS data for LT (bug below); rerun.
 
+## Groww sync (26 Dec)
+`src/portfolio/groww_api.py` reads holdings from the official Trade API (two calls, no orders).
+Not tested against a real account. The dashboard shows the last synced file only.
+
 ## Open
 | Severity | Flaw |
 |---|---|

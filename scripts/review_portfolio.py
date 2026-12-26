@@ -1,9 +1,11 @@
 """
 Review the shares you hold.
 
-    python scripts/review_portfolio.py --import-csv holdings.csv    # replaces saved holdings
-    python scripts/review_portfolio.py
+    python scripts/review_portfolio.py                              # reads your Groww holdings
+    python scripts/review_portfolio.py --saved                      # no Groww call
+    python scripts/review_portfolio.py --import-csv holdings.csv    # without the Groww API
 
+Groww keys go in .env: GROWW_TOTP_TOKEN and GROWW_TOTP_SECRET.
 CSV columns: Symbol (NSE), Quantity, Average Buy Price.
 """
 import argparse
@@ -16,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts._data import daily, quiet
 from scripts.screener import RULES, fetch, score
+from src.portfolio.groww_api import GrowwError, credentials, fetch_holdings
 from src.portfolio.groww_connector import GrowwConnector
 from src.portfolio.review import review
 
@@ -37,17 +40,36 @@ def import_csv(connector: GrowwConnector, path: Path) -> None:
     print(f"Imported {count} of {rows} rows." + ("  Check the skipped rows." if count < rows else ""))
 
 
+def sync_groww(connector: GrowwConnector) -> None:
+    """Replace the saved holdings with Groww's. A failed or empty reply changes nothing."""
+    try:
+        holdings = fetch_holdings()
+    except GrowwError as e:
+        sys.exit(f"{e}\nSaved holdings are unchanged. Use --saved to review them anyway.")
+    if not holdings:
+        sys.exit("Groww returned no holdings. Saved holdings are unchanged.")
+    connector._holdings = holdings
+    connector._save()
+    print(f"Read {len(holdings)} holdings from Groww.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--import-csv")
+    ap.add_argument("--saved", action="store_true", help="do not call Groww")
     args = ap.parse_args()
     quiet()
     connector = GrowwConnector()
     if args.import_csv:
         import_csv(connector, Path(args.import_csv))
+    elif not args.saved:
+        if credentials():
+            sync_groww(connector)
+        else:
+            print("Groww keys not found in .env: using saved holdings.")
     holdings = connector._holdings
     if not holdings:
-        sys.exit("No holdings saved. Run with --import-csv first.")
+        sys.exit("No holdings saved. Add the Groww keys to .env, or use --import-csv.")
 
     market = daily("NIFTY50", 800)
     if market.empty:
