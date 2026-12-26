@@ -54,7 +54,9 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "t
       Object.entries(rep.periods).map(([k, p]) => [k === "old" ? "Before " + esc(rep.split) : "From " + esc(rep.split), p.rules.hit + "%", p.rules.p_value,
         p.rules.long_flat.cagr + "%", p.buy_hold.cagr + "%", p.rules.long_flat.max_dd + "%"])) +
       `<p>Single-factor search: ${rep.mined.picked} of ${rep.mined.tried} rules looked strong on old data (about ${rep.mined.expected_by_chance} expected by luck); ${rep.mined.held} kept their sign on new data.
-      Data: ${esc(rep.source)}, ${esc(rep.from)} to ${esc(rep.to)}.</p>`;
+      Data: ${esc(rep.source)}, ${esc(rep.from)} to ${esc(rep.to)}.</p>` +
+      (rep.ml ? "<h3>Machine learning on planet positions</h3>" + table(["Planets", "Model", "Random split (flawed test)", "Trained on the past only", "Always saying UP"],
+        rep.ml.map(m => [esc(m.sky), esc(m.model), m.random_split + "%", m.walk_forward + "%", m.always_up + "%"])) : "");
   } else {
     $("a-verdict").innerHTML = "<strong>Not tested on this machine.</strong> Run <code>python scripts/astro_backtest.py</code>.";
   }

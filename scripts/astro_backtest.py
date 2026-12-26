@@ -9,7 +9,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from src.astro import backtest  # noqa: E402
+from src.astro import backtest, ml  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--minute-dir")
@@ -37,6 +37,7 @@ bars = bars[bars.index.day_of_week < 5]  # weekend special sessions left out
 
 report = backtest.run(bars)
 report["source"] = source
+report["ml"] = ml.run(bars)
 if minutes is not None:
     report["windows"] = backtest.intraday_windows(minutes)
 (ROOT / "data" / "astro_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

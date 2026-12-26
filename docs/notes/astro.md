@@ -19,3 +19,13 @@
 ## 26 Dec 2026, later
 - Owner ran Yahoo ^NSEI from 18 Sep 2007: also FAILED (hit 48.9% before and after 2023; 4 of 146 single factors, 6.7 expected by luck).
 - Open: `/astro` showed "Could not load" on the owner's PC. Not reproduced here. The page now shows the status.
+
+## 26 Dec 2026, accuracy work (base origin/main 4018569)
+- Added `src/astro/ml.py`: planet angles and pair angles into logistic regression and random forest.
+- NIFTY Apr 2017 to Dec 2026, walk-forward, 1,475 days: real planets 50.2% and 50.9%, made-up planets 52.1% and 51.9%,
+  always UP 52.2%. **No improvement.** Random 70/30 split: real 50.4% and 52.6%, made-up 48.5% and 52.8%.
+- financial-astrology-machine-learning uses `createDataPartition` (random split) in its training scripts.
+- financial-astrology-stats `phase4` monthly report (Oct 2020 to Dec 2022, 23,735 day-predictions) averages 54.1%
+  accuracy against 53.6% in its prevalence column. How those predictions were generated was not audited.
+- Stop here unless there is a new hypothesis written down first. More variants tried on the same data will produce a
+  lucky one.

@@ -40,3 +40,19 @@ def test_costs_reduce_returns():
     every_other = np.arange(252) % 2 == 0
     assert backtest.long_flat(flat, every_other)["cagr"] < -20
     assert backtest.long_flat(flat, np.ones(252, bool))["cagr"] < 0
+
+
+def test_walk_forward_trains_only_on_earlier_years():
+    from src.astro import ml
+
+    class Spy:
+        def fit(self, x, y):
+            self.last = x.max()
+
+        def predict(self, x):
+            assert x.min() > self.last
+            return np.ones(len(x), bool)
+
+    years = np.repeat(np.arange(2000, 2008), 5)
+    hit, base, days = ml.walk_forward(Spy(), years.reshape(-1, 1), np.ones(40, bool), years)
+    assert (hit, base, days) == (100.0, 100.0, 20)
