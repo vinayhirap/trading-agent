@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}My holdings — AI Trading Agent{% endblock %}
+{% block extra_css %}
+.h-row{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
+.h-row summary{display:grid;grid-template-columns:minmax(110px,1fr) 150px repeat(3,minmax(70px,110px));gap:10px;align-items:center;padding:12px 14px;cursor:pointer;font-size:13px}
+.verdict{font-size:11px;font-weight:700;padding:3px 8px;border-radius:5px;border:1px solid currentColor;text-align:center}
+.v-bad{color:var(--red)}.v-warn{color:var(--gold)}.v-good{color:var(--green)}.v-flat{color:var(--txt-2)}
+.h-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;padding:4px 14px 16px;font-size:12px}
+.h-body h4{font-size:12px;margin:8px 0 6px;color:var(--txt-2)}
+.h-body li,.warnbox li{margin:0 0 5px 16px}.h-body a{color:var(--blue)}
+.warnbox{border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:13px}
+@media(max-width:700px){.h-row summary{grid-template-columns:1fr 1fr}}
+{% endblock %}
+{% block content %}
+<div class="page-hd">
+  <div><div class="page-title">My holdings</div><div class="page-sub" id="h-sub">Loading…</div></div>
+  <div class="page-actions"><button class="btn btn-primary btn-sm" id="h-btn" onclick="refreshHoldings()">Refresh from Groww</button></div>
+</div>
+<div id="h-warn" role="alert"></div>
+<div id="h-list" aria-live="polite"></div>
+<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict.</p>
+{% endblock %}
+{% block extra_js %}
+<script>
+const $ = id => document.getElementById(id);
+const rs = v => (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
+const TONE = {"SELL REVIEW": "bad", "REDUCE": "warn", "CAN ADD": "good", "HOLD": "flat", "NOT ENOUGH DATA": "flat"};
+const STATE = {good: ["v-good", "▲ Good"], bad: ["v-bad", "▼ Weak"], neutral: ["v-flat", "• Mixed"], unknown: ["v-flat", "? Unknown"]};
+
+function spark(values) {
+  const lo = Math.min(...values), span = Math.max(...values) - lo || 1;
+  const points = values.map((v, i) => `${(i / (values.length - 1) * 300).toFixed(1)},${(76 - (v - lo) / span * 70).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 300 80" width="100%" role="img" aria-label="Price over the last year, low ${rs(lo)}, high ${rs(lo + span)}"><polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="1.5"/></svg>`;
+}
+const list = items => `<ul>${items.map(i => `<li>${i}</li>`).join("")}</ul>`;
+
+function card(r) {
+  const t = r.tech;
+  return `<details class="h-row"><summary>
+    <span><strong>${r.symbol}</strong><br><span class="dim">${r.weight}% of holdings</span></span>
+    <span class="verdict v-${TONE[r.verdict] || "warn"}">${r.verdict}</span>
+    <span class="mono">${rs(r.value)}</span>
+    <span class="mono ${r.pnl < 0 ? "dn" : "up"}">${r.pnl_pct > 0 ? "+" : ""}${r.pnl_pct}%</span>
+    <span class="dim">Check<br>${r.check_on}</span></summary>
+  <div class="h-body">
+    <div><h4>Why</h4>${list(r.why)}<h4>What would change it</h4>${list(r.watch.length ? r.watch : ["Nothing specific yet"])}
+      <p class="dim">${r.quantity} shares, average ₹${r.avg}, last ₹${r.price}, P&L ${rs(r.pnl)}</p></div>
+    <div><h4>Evidence</h4>${r.pillars.map(p => `<p style="margin-bottom:7px"><span class="${STATE[p.state][0]}">${STATE[p.state][1]}</span> <strong>${p.name}</strong><br><span class="dim">${p.text}</span></p>`).join("") || "<p>No price history.</p>"}</div>
+    <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${t.m1 ?? "—"}% · 3m ${t.m3 ?? "—"}% · 12m ${t.m12 ?? "—"}% · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
+      <h4>News</h4>${r.news.length ? list(r.news.map(n => `<a href="${n.url}" target="_blank" rel="noopener noreferrer">${n.title}</a> <span class="dim">${n.date}</span>`)) : "<p>No headlines found.</p>"}</div>
+  </div></details>`;
+}
+
+function render(report) {
+  if (!report) { $("h-sub").textContent = "No analysis yet. Press Refresh from Groww."; return; }
+  $("h-sub").textContent = `${report.rows.length} shares · ${rs(report.total)} · P&L ${rs(report.pnl)} · prices to ${report.prices_to} · analysed ${report.generated_at.replace("T", " ")}`;
+  const notes = [...report.warnings, ...(report.note ? [report.note] : [])];
+  $("h-warn").innerHTML = notes.length ? `<div class="warnbox">${list(notes)}</div>` : "";
+  $("h-list").innerHTML = report.rows.map(card).join("");
+}
+
+async function refreshHoldings() {
+  const btn = $("h-btn");
+  btn.disabled = true; btn.textContent = "Analysing, about a minute…";
+  const data = await api("/api/holdings/refresh", "POST");
+  btn.disabled = false; btn.textContent = "Refresh from Groww";
+  if (data.ok) render(data.report); else toast(data.error || "Refresh failed", "err");
+}
+
+window.addEventListener("load", async () => {
+  const data = await api("/api/holdings");
+  render(data.report);
+  // refresh by itself when there is nothing yet or it is over 18 hours old
+  if (!data.report || Date.now() - new Date(data.report.generated_at) > 18 * 3600e3) refreshHoldings();
+});
+</script>
+{% endblock %}

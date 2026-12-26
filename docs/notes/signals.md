@@ -15,6 +15,10 @@ Rs -15.74, behind NIFTY in both halves. That run used TCS data for LT (bug below
 `src/portfolio/groww_api.py` reads holdings from the official Trade API (two calls, no orders).
 Not tested against a real account. The dashboard shows the last synced file only.
 
+## My holdings page (26 Dec)
+`/holdings`: syncs Groww, shows verdict, evidence, chart, results, headlines and a check-again date.
+Shared files touched at the owner's request: `web/main.py` (page and router), `base.html` (menu link).
+
 ## Open
 | Severity | Flaw |
 |---|---|
