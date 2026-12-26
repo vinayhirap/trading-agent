@@ -203,7 +203,7 @@ def test_telegram_errors_never_contain_the_token(monkeypatch):
 def test_tick_price_scaling(monkeypatch, token, raw, symbol, price):
     from src.streaming import angel_one_ticker as t
     got = {}
-    monkeypatch.setattr(t.price_store, "update", lambda s, p: got.update({s: p}))
+    monkeypatch.setattr(t.price_store, "update", lambda s, p, source: got.update({s: p}))
     ticker = t.AngelOneTicker.__new__(t.AngelOneTicker)
     ticker._token_to_symbol, ticker._tick_count = {token: symbol}, 0
     ticker._on_tick(None, {"token": token, "last_traded_price": raw,

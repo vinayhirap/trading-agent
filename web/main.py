@@ -642,9 +642,10 @@ MAX_PRICE_GAP = 0.02
 
 
 def live_price(symbol: str) -> float | None:
-    """A fresh rupee price while the cash market is open, else None."""
+    """A fresh Angel One price while the cash market is open, else None."""
+    from src.streaming.price_store import price_store
     from src.utils.market_hours import market_hours
-    if not market_hours.is_nse_tradeable():
+    if not market_hours.is_nse_tradeable() or price_store.source(symbol) != "angel":
         return None
     return rupee_prices([symbol], max_age=STALE_AFTER).get(symbol)
 
@@ -655,7 +656,7 @@ def paper_order_error(symbol: str, side: str, price: float) -> str | None:
     if side == "BUY":
         last = live_price(symbol)
         if not last:
-            return "No live price (market closed or feed down), so a paper buy would not be realistic."
+            return "No live Angel One price (market closed or feed down), so a paper buy would not be realistic."
     else:
         last = rupee_prices([symbol]).get(symbol)   # exits are never blocked for want of a price
     if last and abs(price / last - 1) > MAX_PRICE_GAP:

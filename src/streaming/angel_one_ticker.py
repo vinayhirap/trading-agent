@@ -279,7 +279,7 @@ class AngelOneTicker:
             ltp = ltp_raw / (10_000_000.0 if cds else 100.0)
 
             if ltp > 0:
-                price_store.update(symbol, ltp)
+                price_store.update(symbol, ltp, source="angel")
                 self._tick_count  += 1
                 self._last_tick_at = time.time()
 
@@ -336,7 +336,7 @@ class AngelOneTicker:
                     if resp and resp.get("status") and resp.get("data"):
                         ltp = float(resp["data"].get("ltp", 0))
                         if ltp > 0:
-                            price_store.update(sym, ltp)
+                            price_store.update(sym, ltp, source="angel")
                             self._tick_count  += 1
                             self._last_tick_at = time.time()
                 except Exception as e:

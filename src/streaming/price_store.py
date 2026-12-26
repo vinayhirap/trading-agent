@@ -198,14 +198,25 @@ class PriceStore:
         self._lock        = threading.Lock()
         self._tick_count  = 0
         self._bg_started  = False
+        self._sources: dict[str, str] = {}
 
     # ── Write ─────────────────────────────────────────────────────────────────
 
-    def update(self, symbol: str, price: float):
+    ANGEL_HOLD_SECONDS = 60   # a delayed feed may not replace a broker price younger than this
+
+    def source(self, symbol: str) -> str | None:
+        """"angel" for a broker price, "other" for anything else."""
+        return self._sources.get(symbol.upper())
+
+    def update(self, symbol: str, price: float, source: str = "other"):
         """Store RAW price — no conversion."""
         sym = symbol.upper()
         now = datetime.now(timezone.utc)
         with self._lock:
+            if (source != "angel" and self._sources.get(sym) == "angel"
+                    and (now - self._timestamps[sym]).total_seconds() < self.ANGEL_HOLD_SECONDS):
+                return
+            self._sources[sym]    = source
             self._prices[sym]     = price
             self._timestamps[sym] = now
             if sym not in self._history:
@@ -230,6 +241,7 @@ class PriceStore:
             for sym, price in prices.items():
                 if price and price > 0:
                     key = sym.upper()
+                    self._sources[key]    = "other"
                     self._prices[key]     = price
                     self._timestamps[key] = now
                     if key not in self._history:
