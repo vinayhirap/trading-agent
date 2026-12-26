@@ -31,7 +31,8 @@ def main():
 
     d = rdata.load(args.source)
     bench, bench_name = rdata.benchmark(d["market"])
-    print(f"{len(d['prices'])} shares, {d['market'].index[0].date()} to {d['market'].index[-1].date()}")
+    print(f"{len(d['prices'])} shares, {d['market'].index[0].date()} to {d['market'].index[-1].date()}, "
+          f"starting capital Rs {args.capital:,.0f}")
     print(f"Benchmark: {bench_name}\n")
 
     results = []
