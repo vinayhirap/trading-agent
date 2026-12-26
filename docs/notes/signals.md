@@ -43,3 +43,7 @@ sessions without a price. Not yet run on the real store.
 ## Monthly momentum (pre-registered 27 Dec)
 Settings and pass conditions are in `src/strategy/momentum.py` and `swing.judge`, fixed before any
 real run. Only the 2% risk version decides. Run `win/momentum_nse.ps1`. Do not tune it afterwards.
+
+## 27 Dec: results on screen, faster refresh
+Both tests failed on real data; a notice on the scanner and holdings pages says so (`_tested.html`).
+Holdings refresh now downloads 4 shares at a time. `scanner.html` is UI area: one include line added.
