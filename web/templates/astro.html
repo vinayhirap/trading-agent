@@ -17,6 +17,7 @@
   <div class="page-sub">NIFTY 50 readings from the sidereal sky. Research only; no orders use this.</div></div></div>
 <div class="a-verdict" id="a-verdict" role="status">Loading…</div>
 <h3>Signals by time frame</h3><div class="a-scroll" id="a-sig">Run <code>python scripts/astro_backtest.py</code> to make them.</div>
+<h3>Using overnight US markets</h3><div class="a-scroll" id="a-us">Appears after the next update.</div>
 <h3>Past signals and what happened</h3><div class="a-scroll" id="a-prior"></div>
 <div class="a-grid"><svg class="a-wheel" id="a-wheel" viewBox="-110 -110 220 220" role="img" aria-label="Sidereal planet positions"></svg>
   <div><h3>Next session</h3><div id="a-next"></div></div></div>
@@ -64,6 +65,13 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "t
     $("a-verdict").innerHTML = "<strong>Not tested on this machine.</strong> Run <code>python scripts/astro_backtest.py</code>.";
   }
   wheel(d.sky);
+  const u = rep && rep.drivers;
+  if (u) {
+    $("a-us").innerHTML = table(["What is predicted", "Hit rate", "Always UP", "Days tested", "Return a year after costs"],
+      u.rows.map(r => [esc(r.what), r.hit + "%", r.always_up + "%", r.days, r.net_a_year === null ? "cannot be traded as called" : r.net_a_year + "%"])) +
+      "<p>Opening calls recorded before 09:15:</p>" + (u.log.length ? table(["Date", "Said", "Model confidence", "Actual gap"],
+        u.log.slice(-20).reverse().map(x => [esc(x.date), dir(x.said), x.sure + "%", x.gap === null ? "waiting" : x.gap + "%"])) : "<p>None yet. The 08:00 update adds one.</p>");
+  }
   const o = rep && rep.outlook;
   if (o) {
     const right = (said, move) => said === "NO VIEW" ? "—" : (said === "UP") === (move > 0) ? "right" : "wrong";

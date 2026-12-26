@@ -84,3 +84,23 @@ def test_nothing_is_recorded_live_after_its_session_opened():
     bars = pd.DataFrame({"close": np.linspace(100, 160, 300) + np.sin(np.arange(300)) * 5}, index=idx)
     assert outlook.run(bars, now=datetime(2026, 12, 28, 9, 0))["log"]
     assert outlook.run(bars, now=datetime(2026, 12, 28, 9, 30))["log"] == []
+
+
+def test_us_inputs_come_only_from_earlier_dates():
+    from src.astro import drivers
+
+    idx = pd.bdate_range("2015-01-01", periods=2000)
+    rng = np.random.default_rng(1)
+    us = pd.DataFrame(100 * np.cumprod(1 + rng.normal(0, 0.01, (2000, 3)), axis=0), index=idx, columns=drivers.US)
+    later = us.copy()
+    later.loc[idx[1000]:] *= rng.uniform(0.5, 1.5, (1000, 3))
+    a, b = drivers.features(idx, us, idx), drivers.features(idx, later, idx)
+    assert (a[:1001] == b[:1001]).all()
+
+    # NIFTY made to open in the direction of the previous US day: the study must find it
+    lead = np.r_[0, us["^GSPC"].pct_change().fillna(0).to_numpy()[:-1]]
+    close = 100 * np.cumprod(1 + rng.normal(0, 0.01, 2000))
+    bars = pd.DataFrame({"open": np.r_[100, close[:-1]] * (1 + lead / 2), "close": close}, index=idx)
+    now = datetime.combine(pd.bdate_range(idx[-1], periods=2)[1].date(), datetime.min.time()).replace(hour=8)
+    got = drivers.run(bars, us, now=now)
+    assert got["rows"][0]["hit"] > 90 and len(got["log"]) == 1

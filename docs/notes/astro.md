@@ -45,3 +45,9 @@
 - `win/astro_auto.ps1` schedules `scripts/astro_backtest.py` on weekdays at 16:00 and 08:00. Log: `logs/astro.log`.
 - A run made after the covered session opened no longer records that signal as live.
 - The PowerShell script has not been run on Windows.
+
+## 27 Dec 2026, overnight US markets (base 3565149)
+- `src/astro/drivers.py`: S&P 500, Nasdaq and VIX daily changes, logistic regression, walk-forward by year.
+- Fixed before any real-data run: inputs, model, three targets (opening gap, open to close, close to close).
+- **Not yet run on real data** (no Yahoo access in the build machine). Only checked on made-up series.
+- An accurate opening-gap call would not be a tradable edge for cash equity: the move happens at the open.
