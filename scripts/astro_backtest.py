@@ -12,7 +12,7 @@ if sys.stdout is None:  # started by the scheduled task (pythonw has no console)
     (ROOT / "logs").mkdir(exist_ok=True)
     sys.stdout = sys.stderr = open(ROOT / "logs" / "astro.log", "w", encoding="utf-8", buffering=1)
 sys.path.insert(0, str(ROOT))
-from src.astro import backtest, ml, outlook  # noqa: E402
+from src.astro import backtest, drivers, ml, outlook  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--minute-dir")
@@ -45,15 +45,27 @@ if (now.hour, now.minute) < (15, 45):
 report = backtest.run(bars)
 path = ROOT / "data" / "astro_report.json"
 try:  # the live record carries over from earlier runs; a damaged file stops the run so it is not lost
-    log = json.loads(path.read_text(encoding="utf-8")).get("outlook", {}).get("log", [])
+    saved = json.loads(path.read_text(encoding="utf-8"))
 except FileNotFoundError:
-    log = []
+    saved = {}
+log = saved.get("outlook", {}).get("log", [])
 report["outlook"] = outlook.run(bars, log, now.tz_localize(None))
 report["updated"] = now.strftime("%d %b %Y %H:%M")
 report["source"] = source
 report["ml"] = ml.run(bars)
 if minutes is not None:
     report["windows"] = backtest.intraday_windows(minutes)
+import yfinance  # noqa: E402
+
+us = yfinance.download(drivers.US, start="2007-01-01", auto_adjust=False, progress=False)
+if not us.empty:
+    us = us["Close"]
+    us = us[us.index + pd.Timedelta(hours=27) <= now.tz_localize(None)]  # finished US sessions only
+    report["drivers"] = drivers.run(bars, us, saved.get("drivers", {}).get("log", []), now.tz_localize(None))
+    for r in report["drivers"]["rows"]:
+        print(f"{r['what']:45} hit {r['hit']}% (always UP {r['always_up']}%)  net a year {r['net_a_year']}")
+elif "drivers" in saved:
+    report["drivers"] = saved["drivers"]  # keep the record if the download fails
 tmp = path.with_suffix(".tmp")
 tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
 tmp.replace(path)  # an interrupted run cannot leave half a record
