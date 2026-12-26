@@ -97,7 +97,7 @@
         ("Walk-Forward CV","7-fold chronological splits"),
       ] %}
       <div class="status-row">
-        <div class="status-dot unknown"></div>
+        <div class="status-dot unknown ml-dot"></div>
         <div style="flex:1">
           <div style="font-size:11px;font-weight:600;color:var(--txt)">{{ model }}</div>
           <div style="font-size:9px;color:var(--txt-3)">{{ desc }}</div>
@@ -167,27 +167,23 @@ window.addEventListener("prices", e => {
 async function loadStatus() {
   document.getElementById("status-time").textContent = "Updated " + new Date().toLocaleTimeString();
 
-  // Prices health check
-  const data = await api("/api/prices");
-  const ok   = data.type === "prices";
-  const n    = ok ? Object.keys(data.prices||{}).length : 0;
+  // Only what can be checked is reported
+  const data  = await api("/api/prices");
+  const list  = Object.values(data.prices || {});
+  const fresh = list.filter(p => !p.stale).length;
   const health = document.getElementById("k-health");
-  health.textContent = ok ? (n>20?"✅ Healthy":"⚠️ Partial") : "❌ Error";
-  health.className   = "kpi-val " + (ok ? (n>20?"up":"") : "dn");
-
-  // Services — all running if prices API works
-  [ok, ok, true, true, ok].forEach((s,i) => {
-    const dot = document.getElementById(`dot-${i+1}`);
-    const lbl = document.getElementById(`svc-status-${i+1}`);
-    if (dot) dot.className = `status-dot ${s?"ok":"warn"}`;
-    if (lbl) lbl.textContent = s?"Running":"Starting…";
-  });
+  health.textContent = !list.length ? "❌ No prices" : fresh === list.length ? "✅ Prices live" : `⚠️ ${fresh}/${list.length} fresh`;
+  health.className   = "kpi-val " + (!list.length ? "dn" : fresh === list.length ? "up" : "");
+  for (let i = 1; i <= 5; i++) {
+    const lbl = document.getElementById(`svc-status-${i}`);
+    if (lbl) lbl.textContent = "Not checked";
+  }
 
   // API config status — reads actual .env keys from backend
   const cfg = await api("/api/config-status");
   const c   = cfg.configured || {};
   [
-    true,          // yfinance — always available
+    null,          // yfinance: not checked
     c.anthropic,   // Anthropic Claude
     c.news_api,    // NewsAPI
     c.gnews,       // GNews
@@ -198,16 +194,13 @@ async function loadStatus() {
     const dot = document.getElementById(`api-dot-${i+1}`);
     const lbl = document.getElementById(`api-status-${i+1}`);
     if (dot) dot.className = `status-dot ${s?"ok":"unknown"}`;
-    if (lbl) lbl.textContent = s?"Active":"Config required";
+    if (lbl) lbl.textContent = s === null ? "Not checked" : s ? "Key set" : "No key";
   });
 
-  // ML models — check if pkl files exist via signals API
-  const sigs = await api("/api/signals?symbols=NIFTY50,BTC,GOLD");
-  const mlOk = sigs.ok && Object.keys(sigs.signals||{}).length > 0;
-  document.querySelectorAll(".status-row .status-dot.unknown").forEach(dot => {
-    // Only update dots inside the ML models card (last card in right column)
-    dot.className = `status-dot ${mlOk?"ok":"warn"}`;
-  });
+  // ML models: whether trained model files exist
+  const sh = await api("/api/system-health");
+  const trained = sh.ok && sh.health.models_trained > 0;
+  document.querySelectorAll(".ml-dot").forEach(dot => { dot.className = `status-dot ml-dot ${trained ? "ok" : "warn"}`; });
 }
 
 setTimeout(() => {

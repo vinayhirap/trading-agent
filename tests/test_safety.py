@@ -74,7 +74,7 @@ def test_paper_trade_through_web_and_web_guards(tmp_path, monkeypatch):
     monkeypatch.setattr("config.settings.settings.DASHBOARD_API_KEY", None)
     monkeypatch.setattr("config.settings.settings.INITIAL_CAPITAL", 25000.0)
     c = TestClient(app)
-    order = {"symbol": "X", "side": "BUY", "quantity": 5, "price": 250, "sl": 240}
+    order = {"symbol": "SUNPHARMA", "side": "BUY", "quantity": 5, "price": 250, "sl": 240}
     assert c.post("/api/trade/execute", json=order).json()["ok"]
     assert c.post("/api/trade/execute", json={**order, "side": "SELL", "sl": 0}).json()["ok"]
     assert not c.post("/api/trade/execute", json={**order, "mode": "live"}).json()["ok"]

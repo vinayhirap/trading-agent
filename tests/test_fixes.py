@@ -70,8 +70,9 @@ class Store:
         return self.age
 
 
-def test_auto_exit_ignores_stale_and_non_rupee_prices(broker):
+def test_auto_exit_ignores_stale_and_non_rupee_prices(broker, monkeypatch):
     from web.main import run_paper_exits
+    monkeypatch.setattr("web.main.PAPER_SYMBOLS", {"TCS", "GOLD"})  # an older non-equity position
     buy(broker)
     assert not run_paper_exits(Store(90, 600), market_open=True)
     assert not run_paper_exits(Store(90, 5), market_open=False)
@@ -80,8 +81,9 @@ def test_auto_exit_ignores_stale_and_non_rupee_prices(broker):
     assert not run_paper_exits(Store(90, 5), market_open=True)
 
 
-def test_auto_exit_skips_us_dollar_symbols(broker):
+def test_auto_exit_skips_us_dollar_symbols(broker, monkeypatch):
     from web.main import run_paper_exits
+    monkeypatch.setattr("web.main.PAPER_SYMBOLS", {"BTC"})
     buy(broker, symbol="BTC")
     assert not run_paper_exits(Store(90, 5), market_open=True)
 

@@ -31,15 +31,6 @@
     <div class="fg">
       <label class="lbl">Symbol</label>
       <select class="sel" id="t-sym" style="width:100%" onchange="onSymChange()">
-        <optgroup label="Indices">
-          {% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX"] %}<option>{{ s }}</option>{% endfor %}
-        </optgroup>
-        <optgroup label="MCX Commodities">
-          {% for s in ["GOLD","SILVER","CRUDEOIL","COPPER","NATURALGAS"] %}<option>{{ s }}</option>{% endfor %}
-        </optgroup>
-        <optgroup label="Crypto">
-          {% for s in ["BTC","ETH","SOL","BNB","XRP"] %}<option>{{ s }}</option>{% endfor %}
-        </optgroup>
         <optgroup label="Equities">
           {% for s in ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","AXISBANK","KOTAKBANK","LT","BAJFINANCE","MARUTI","SUNPHARMA","BHARTIARTL","TATASTEEL"] %}<option>{{ s }}</option>{% endfor %}
         </optgroup>
@@ -84,9 +75,9 @@
       <div class="order-row"><span class="dim">R:R Ratio</span><span class="mono" id="prev-rr">—</span></div>
     </div>
 
-    <!-- RL Sizer -->
+    <!-- Position size from the risk limit -->
     <div style="display:flex;gap:6px;margin-bottom:10px">
-      <button class="btn btn-ghost btn-sm" style="flex:1" onclick="getRLSize()">🤖 RL Size Rec</button>
+      <button class="btn btn-ghost btn-sm" style="flex:1" onclick="sizeByRisk()">Size by risk limit</button>
       <span class="mono" id="rl-size-val" style="font-size:11px;color:var(--gold);align-self:center">—</span>
     </div>
 
@@ -141,54 +132,14 @@
 <script>
 let currentSide = "BUY", recentOrders = [], currentPrices = {};
 
-async function getRLSize() {
-  const sym = document.getElementById("t-sym").value;
-
-  // Pull live signal data for context
-  let regime = "RANGING", confidence = 0.6, rsi = 50, atr_pct = 1.5;
-  try {
-    const sigData = await api(`/api/signals?symbols=${sym}`);
-    if (sigData.ok && sigData.signals?.[sym]) {
-      const s    = sigData.signals[sym];
-      regime     = (s.regime || "RANGING").replace(/ /g, "_");
-      confidence = s.confidence || 0.6;
-      rsi        = s.rsi        || 50;
-      atr_pct    = s.atr_pct    || 1.5;
-    }
-  } catch(e) {}
-
-  // Get portfolio drawdown from portfolio state
-  let drawdown = 0;
-  try {
-    const pfData = await api("/api/portfolio");
-    if (pfData.ok && pfData.portfolio) {
-      const pnl_pct = pfData.portfolio.total_pnl_pct || 0;
-      drawdown = pnl_pct < 0 ? Math.abs(pnl_pct) / 100 : 0;
-    }
-  } catch(e) {}
-
-  const data = await api("/api/rl-sizer", "POST", {
-    regime, confidence, rsi,
-    atr_pct:  atr_pct / 100,
-    win_rate: 0.55,
-    drawdown,
-  });
-  const el = document.getElementById("rl-size-val");
-  if (data.ok) {
-    const note = data.fallback ? " (heuristic)" : "";
-    el.textContent = `${data.size_pct}% · ₹${data.size_inr?.toLocaleString("en-IN")}${note}`;
-    el.style.color = data.size_pct >= 2 ? "var(--green)" : "var(--txt-2)";
-    // Auto-fill quantity if price is set
-    const price = parseFloat(document.getElementById("t-price").value);
-    if (price > 0 && data.size_inr > 0) {
-      const qty = Math.max(1, Math.floor(data.size_inr / price));
-      document.getElementById("t-qty").value = qty;
-    }
-    toast(`RL Sizer [${sym}]: ${data.size_pct}% — ${regime.replace(/_/g," ")} regime`, "inf");
-  } else {
-    el.textContent = "unavailable";
-    el.style.color = "var(--txt-3)";
-  }
+async function sizeByRisk() {
+  const price = parseFloat(document.getElementById("t-price").value) || 0;
+  const sl    = parseFloat(document.getElementById("t-sl").value) || 0;
+  const data  = await api(`/api/size?price=${price}&sl=${sl}`);
+  const el    = document.getElementById("rl-size-val");
+  if (!data.ok) { el.textContent = "—"; toast(data.error || "Enter price and stop-loss", "err"); return; }
+  el.textContent = data.quantity ? `${data.quantity} shares (${data.risk_pct}% risk)` : "Too risky: skip";
+  if (data.quantity) { document.getElementById("t-qty").value = data.quantity; updatePreview(); }
 }
 
 window.addEventListener("prices", e => {
