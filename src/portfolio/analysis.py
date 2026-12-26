@@ -4,9 +4,12 @@ review.py plus two safety downgrades. It is not backtested and is not a price fo
 so it gives a date to look again, never a date until which to hold.
 """
 import json
-from datetime import date, datetime, timedelta
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+import requests
 from loguru import logger
 
 from scripts._data import daily
@@ -15,6 +18,8 @@ from src.portfolio.review import MAX_WEIGHT, review
 
 CACHE = Path(__file__).resolve().parents[2] / "data" / "portfolio_analysis.json"
 CHECK_DAYS = 30
+NEWS_URL = "https://news.google.com/rss/search"
+LENDERS = ("Bank", "Credit Services", "Mortgage Finance")   # debt and margin rules do not fit them
 VERDICT = {"EXIT REVIEW": "SELL REVIEW", "TRIM REVIEW": "REDUCE", "HOLD, DO NOT ADD": "HOLD, DON'T ADD",
            "ADD CANDIDATE": "CAN ADD", "HOLD": "HOLD", "NO DATA": "NOT ENOUGH DATA"}
 GROUPS = {"Adani": ("ADANIENT", "ADANIPOWER", "ADANIPORTS", "ADANIGREEN", "ADANIENSOL", "ATGL",
@@ -28,11 +33,18 @@ def yahoo_facts(symbol: str) -> dict:
     import yfinance as yf
     facts = {"info": {}, "quarter": None, "next_results": None, "news": []}
     ticker = yf.Ticker(f"{symbol}.NS")
-    for name, read in (("info", _info), ("quarter", _quarter), ("next_results", _next_results), ("news", _news)):
+    def attempt(name, read, *args):
         try:
-            facts[name] = read(ticker)
+            return read(*args)
         except Exception as e:
-            logger.debug(f"{symbol} {name}: {type(e).__name__}")
+            logger.warning(f"{symbol} {name}: {type(e).__name__}")
+            return None
+
+    facts["info"] = attempt("fundamentals", _info, ticker) or {}
+    facts["quarter"] = attempt("results", _quarter, ticker) or _quarter_from_info(facts["info"])
+    facts["next_results"] = attempt("results date", _next_results, ticker)
+    company = facts["info"].get("longName") or symbol
+    facts["news"] = attempt("news", _google_news, company) or attempt("news", _news, ticker) or []
     return facts
 
 
@@ -52,6 +64,38 @@ def _quarter(ticker) -> dict | None:
         if old > 0 and new == new:
             out[key] = round((new / old - 1) * 100, 1)
     return out if len(out) > 1 else None
+
+
+def _quarter_from_info(info: dict) -> dict | None:
+    """Yahoo's summary gives latest-quarter growth even when the statement table does not."""
+    profit, sales, ended = (info.get(k) for k in ("earningsQuarterlyGrowth", "revenueGrowth", "mostRecentQuarter"))
+    if profit is None or not ended:
+        return None
+    out = {"ended": str(datetime.fromtimestamp(ended, timezone.utc).date()),
+           "profit_yoy": round(profit * 100, 1)}
+    if sales is not None:
+        out["sales_yoy"] = round(sales * 100, 1)
+    return out
+
+
+def parse_news(xml: bytes) -> list:
+    items = []
+    for item in ET.fromstring(xml).iter("item"):
+        title, link, when = (item.findtext(k) or "" for k in ("title", "link", "pubDate"))
+        if title:
+            stamp = parsedate_to_datetime(when) if when else None
+            items.append({"title": title, "url": link, "date": str(stamp.date()) if stamp else ""})
+    return sorted(items, key=lambda n: n["date"], reverse=True)[:6]
+
+
+def _google_news(company: str) -> list:
+    name = company
+    for suffix in (" Limited", " Ltd.", " Ltd"):
+        name = name.removesuffix(suffix)
+    reply = requests.get(NEWS_URL, timeout=10, params={
+        "q": f'"{name}" when:30d', "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+    reply.raise_for_status()
+    return parse_news(reply.content)
 
 
 def _next_results(ticker) -> str | None:
@@ -93,7 +137,7 @@ def technicals(close, volume, market) -> dict:
     return out
 
 
-def pillars(tech: dict, facts: dict, points: int | None) -> list:
+def pillars(tech: dict, facts: dict, points: int | None, lender: bool = False) -> list:
     out = []
     add = lambda name, state, text: out.append({"name": name, "state": state, "text": text})
     price, s50, s200 = tech["price"], tech["sma50"], tech["sma200"]
@@ -120,7 +164,9 @@ def pillars(tech: dict, facts: dict, points: int | None) -> list:
             f"Quarter to {quarter['ended']}: profit {profit:+}%{sales} on a year earlier")
     else:
         add("Latest results", "unknown", "Not available; check the company filing")
-    if points is None:
+    if lender:
+        add("Fundamentals", "unknown", "Not scored for banks and lenders; check bad loans, capital and return on assets")
+    elif points is None:
         add("Fundamentals", "unknown", "Too little data")
     else:
         add("Fundamentals", "good" if points >= 7 else "bad" if points <= 4 else "neutral",
@@ -139,6 +185,9 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
                 "return_12m": None if tech["m12"] is None else tech["m12"] / 100}
         known = score(info)[1]
     points = score(info)[0] if known >= len(RULES) - 2 else None
+    lender = any(word in str(info.get("industry") or "") for word in LENDERS)
+    if lender:
+        points = None
     close = df["close"] if len(df) else market.iloc[:0]
     base = review(holding["symbol"], close, market, holding["avg_buy_price"], weight, points)
     verdict, why = VERDICT[base["action"]], [base["why"]]
@@ -167,7 +216,7 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
             "pnl": round((price - holding["avg_buy_price"]) * holding["quantity"], 2),
             "pnl_pct": round((price / holding["avg_buy_price"] - 1) * 100, 1),
             "weight": round(weight * 100, 1), "tech": tech,
-            "pillars": pillars(tech, facts, points) if tech else [],
+            "pillars": pillars(tech, facts, points, lender) if tech else [],
             "watch": watch, "check_on": str(check), "next_results": upcoming, "news": facts["news"]}
 
 
@@ -184,7 +233,7 @@ def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
     for h, df, facts in data:
         group = max((groups[g] for g, m in GROUPS.items() if h["symbol"] in m), default=0)
         rows.append(analyse(h, df, market["close"], facts, values[h["symbol"]] / total, group))
-    order = ["SELL REVIEW", "REDUCE", "HOLD, DON'T ADD", "HOLD", "CAN ADD", "NOT ENOUGH DATA"]
+    order = ["REDUCE", "SELL REVIEW", "HOLD, DON'T ADD", "HOLD", "CAN ADD", "NOT ENOUGH DATA"]
     rows.sort(key=lambda r: (order.index(r["verdict"]), -r["weight"]))
     warnings = [f"{r['symbol']} is {r['weight']}% of your holdings" for r in rows if r["weight"] > MAX_WEIGHT * 100]
     warnings += [f"{g} group companies are {w:.0%} of your holdings" for g, w in groups.items() if w > MAX_WEIGHT]
