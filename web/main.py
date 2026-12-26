@@ -573,6 +573,7 @@ PAGES = [
     ("holdings",      "/holdings",      "💼", "My Holdings",     "Long-term review of Groww holdings"),
     ("research",      "/research",      "🔬", "Research",        "Screens and strategy tests"),
     ("astro",         "/astro",         "🔭", "Astrology",       "Sky readings and their backtest"),
+    ("bridge",        "/bridge",        "📡", "TradingView test", "Alert forward test and account"),
     ("system_health", "/system-health", "💊", "System Health",   "Phase roadmap and module status"),
 ]
 
@@ -635,6 +636,7 @@ except ImportError:
     logger.warning("Astrology needs: pip install -r requirements-astro.txt")
 app.add_route("/astro",     page_view("astro"),      methods=["GET"])
 app.add_route("/status",    page_view("status"),     methods=["GET"])
+app.add_route("/bridge",    page_view("bridge"),     methods=["GET"])
 app.add_route("/nerve-center",  page_view("nerve_center"),  methods=["GET"])
 app.add_route("/fii-dii",       page_view("fii_dii"),       methods=["GET"])
 app.add_route("/options-oi",    page_view("options_oi"),    methods=["GET"])
@@ -1768,6 +1770,9 @@ app.include_router(holdings_router)
 
 from src.research_ui import router as research_router  # noqa: E402
 app.include_router(research_router)
+
+from src.integrations.web import router as bridge_router  # noqa: E402
+app.include_router(bridge_router)
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────

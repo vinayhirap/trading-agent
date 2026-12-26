@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}TradingView test — AI Trading Agent{% endblock %}
+{% block extra_css %}
+.tv-scroll{overflow-x:auto}.tv-block{margin-bottom:14px}.tv-block h3{font-size:13px;margin-bottom:6px}
+{% endblock %}
+{% block content %}
+<div class="page-hd">
+  <div><div class="page-title">TradingView test</div><div class="page-sub" id="tv-sub">Loading…</div></div>
+  <div class="page-actions">
+    <button class="btn btn-ghost btn-sm" onclick="run(this,'lists')">Refresh NSE lists</button>
+    <button class="btn btn-ghost btn-sm" onclick="run(this,'candles')">Get intraday candles</button>
+    <button class="btn btn-ghost btn-sm" onclick="run(this,'account')">Sync Angel One</button>
+  </div>
+</div>
+<div id="tv-lists" class="tv-block dim"></div>
+<div id="tv-strategies" aria-live="polite"></div>
+<div class="card tv-block"><div class="card-hd">Latest alerts</div><div class="tv-scroll" id="tv-alerts"></div></div>
+<div class="card tv-block"><div class="card-hd">Angel One account (read only)</div><div class="tv-scroll" id="tv-account"></div></div>
+<p class="dim">Paper results only. Past results do not promise future returns, and no order is ever placed from here.</p>
+{% endblock %}
+{% block extra_js %}
+<script>
+const $ = id => document.getElementById(id);
+const rs = v => v == null ? "—" : (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 2});
+const table = (head, rows, empty) => rows.length
+  ? `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+  : `<p class="dim">${empty}</p>`;
+
+function render(d) {
+  $("tv-sub").textContent = d.prices_to ? `Daily prices to ${d.prices_to}` : "No NSE daily store yet";
+  $("tv-lists").textContent = "NSE lists: " + d.lists.map(l => `${l.name} ${l.day ? l.count + " (" + l.day + ")" : "not loaded"}`).join(" · ");
+  $("tv-strategies").innerHTML = d.strategies.map(s => `<div class="card tv-block"><h3>${s.name}</h3>
+    <p>${s.verdict}</p><p class="dim">closed ${s.closed} · open ${s.open} · skipped ${s.skipped} · win rate ${Math.round(s.win_rate * 100)}% · expectancy ${rs(s.expectancy)} · net ${rs(s.net)} · max drawdown ${(s.max_drawdown * 100).toFixed(1)}%</p>
+    <div class="tv-scroll">${table(["Share", "Date", "Qty", "Entry", "Result", "Net"], s.trades.map(t => [t.symbol, t.date, t.qty, rs(t.entry), t.why, rs(t.net)]), "No trades yet.")}</div>
+    ${s.skips.length ? `<p class="dim">Skipped for: ${s.skips.join("; ")}</p>` : ""}</div>`).join("")
+    || `<div class="card tv-block"><p class="dim">No strategy alerts yet.</p></div>`;
+  $("tv-alerts").innerHTML = table(["Day", "Strategy", "Share", "Action", "Price", "Stop", "Notes"],
+    d.alerts.map(a => [a.when, a.strategy, a.symbol, a.action, rs(a.price), rs(a.stop), a.notes.join(" ")]), "None received.");
+  const a = d.account;
+  $("tv-account").innerHTML = a ? `<p class="dim">Cash ${rs(a.cash)} · ${a.open_positions} open positions · synced ${a.fetched.replace("T", " ")}</p>` +
+    table(["Share", "Qty", "Average", "Last", "Value", "P&L"], a.holdings.map(h => [h.symbol, h.quantity, rs(h.average), rs(h.last), rs(h.value), rs(h.pnl)]), "No holdings.")
+    : `<p class="dim">Not synced yet.</p>`;
+}
+
+async function load() {
+  const d = await api("/api/bridge");
+  if (d.ok) render(d); else $("tv-sub").textContent = d.error || "Could not load";
+}
+
+async function run(btn, what) {
+  btn.disabled = true;
+  const d = await api("/api/bridge/" + what, "POST");
+  btn.disabled = false;
+  if (!d.ok) toast(d.error || "Failed", "err");
+  else toast(what === "lists" ? Object.entries(d.result).map(([k, v]) => `${k}: ${v}`).join(", ")
+    : what === "candles" ? `${d.result.saved} saved, ${d.result.failed.length} failed` : "Account synced", "ok");
+  load();
+}
+
+window.addEventListener("load", load);
+</script>
+{% endblock %}
