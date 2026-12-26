@@ -63,6 +63,8 @@ def ranges(close: pd.Series) -> list[dict]:
         inside = (actual <= width)[done]
         recent = inside[inside.index >= backtest.SPLIT]
         now, last = float(width.iloc[-1]), float(close.iloc[-1])
+        if np.isnan(now):  # too little history for this time frame
+            continue
         out.append({"horizon": horizon, "to": str(next_sessions(close.index[-1].date(), n)[-1]),
                     "low": round(last * (1 - now)), "high": round(last * (1 + now)), "pct": round(now * 100, 2),
                     "held_all": round(float(inside.mean() * 100), 1),
