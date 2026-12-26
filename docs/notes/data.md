@@ -41,3 +41,10 @@ Add the two High data and model flaws above and link this file.
 - Backtest download fallback no longer tries `SYMBOL-USD` for a share.
 - Owner: run `python scripts/clear_bad_cache.py` once (renames spoiled cache files to `.bad`).
 - Any backtest or model made earlier with an affected symbol should be rerun.
+
+## Angel One (26 Dec 2026)
+- Critical, fixed: `smartapi-python` logged the API key, and on a failed login the password and one-time
+  code, to the console and `logs/`. Requests details are now removed (`src/utils/safe_smartapi.py`).
+  Owner: check old files under `logs/` and change the password if it appears there.
+- Added `.\win\compare_data.ps1`: Angel One against Yahoo daily returns, plus a check of hard-coded tokens.
+  The app still uses Yahoo for history. Switch only after reading the comparison.
