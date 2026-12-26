@@ -42,6 +42,9 @@ WEB  = Path(__file__).resolve().parent       # web/ folder
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.data.models import ALL_SYMBOLS, AssetClass  # noqa: E402
+from web.safety import SafeJSONResponse, clean     # noqa: E402
+
 # ── Paper stop-loss / target watcher ─────────────────────────────────────────
 MAX_EXIT_PRICE_AGE = 90  # seconds
 
@@ -291,7 +294,7 @@ class ConnectionManager:
         self.signal_clients = [c for c in self.signal_clients if c != ws]
 
     async def broadcast_prices(self, data: dict):
-        msg  = json.dumps(data)
+        msg  = json.dumps(clean(data))
         dead = []
         for client in self.price_clients:
             try:
@@ -302,7 +305,7 @@ class ConnectionManager:
             self.price_clients = [c for c in self.price_clients if c != d]
 
     async def broadcast_signals(self, data: dict):
-        msg  = json.dumps(data)
+        msg  = json.dumps(clean(data))
         dead = []
         for client in self.signal_clients:
             try:
@@ -497,7 +500,7 @@ async def _ws_signals_handler(websocket: WebSocket):
     await manager.connect_signals(websocket)
     try:
         data = await asyncio.get_event_loop().run_in_executor(None, _get_signals)
-        await websocket.send_text(json.dumps(data))
+        await websocket.send_text(json.dumps(clean(data)))
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
@@ -607,7 +610,34 @@ app.add_route("/system-health", page_view("system_health"), methods=["GET"])
 
 # ── REST API ──────────────────────────────────────────────────────────────────
 from fastapi import APIRouter
-api = APIRouter(prefix="/api", tags=["API"])
+api = APIRouter(prefix="/api", tags=["API"], default_response_class=SafeJSONResponse)
+
+# Paper trading is cash equity only: other symbols are not priced in rupees or cannot be bought
+PAPER_SYMBOLS = {s for s, i in ALL_SYMBOLS.items() if i.asset_class == AssetClass.EQUITY}
+MAX_PRICE_GAP = 0.02
+
+
+def paper_order_error(symbol: str, side: str, price: float) -> str | None:
+    if side == "BUY" and symbol not in PAPER_SYMBOLS:
+        return "Paper trading covers NSE cash equities only."
+    last = rupee_prices([symbol]).get(symbol)
+    if last and abs(price / last - 1) > MAX_PRICE_GAP:
+        return f"Price is more than 2% from the last price Rs {last:,.2f}."
+    return None
+
+
+@api.get("/size")
+async def api_size(price: float, sl: float):
+    """Largest quantity allowed by the per-trade risk limit and free cash."""
+    from config.settings import settings
+    from src.execution.paper_broker import PaperBroker
+    from src.risk.guard import max_quantity
+
+    cash = PaperBroker(initial_capital=settings.INITIAL_CAPITAL).portfolio.cash
+    if not (price > 0 and 0 < sl < price):
+        return {"ok": False, "error": "Enter a price and a stop-loss below it."}
+    qty = max_quantity(price, sl, settings.INITIAL_CAPITAL, cash, settings.MAX_RISK_PER_TRADE)
+    return {"ok": True, "quantity": qty, "risk_pct": settings.MAX_RISK_PER_TRADE * 100}
 
 
 @api.get("/prices")
@@ -762,10 +792,13 @@ async def api_alert_add(request: Request):
     body = await request.json()
     try:
         from src.alerts.price_alert_manager import alert_manager
+        symbol, threshold = str(body["symbol"]).upper(), float(body["threshold"])
+        if symbol not in ALL_SYMBOLS or not (math.isfinite(threshold) and threshold > 0):
+            return {"ok": False, "error": "Choose a known symbol and a threshold above zero."}
         aid = alert_manager.add_alert(
-            symbol     = body["symbol"],
+            symbol     = symbol,
             alert_type = body["type"],
-            threshold  = float(body["threshold"]),
+            threshold  = threshold,
             note       = body.get("note", ""),
             fire_once  = body.get("fire_once", True),
         )
@@ -932,6 +965,10 @@ async def api_trade_execute(request: Request):
         sl     = float(body.get("sl") or 0)
         target = float(body.get("target") or 0)
 
+        blocked = paper_order_error(symbol, side, price)
+        if blocked:
+            return {"ok": False, "mode": mode, "error": blocked}
+
         broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
         ok, reason = check_order(
             side=side, qty=qty, price=price, stop_loss=sl, symbol=symbol,
@@ -1022,7 +1059,13 @@ async def api_fii_dii():
 async def api_fii_dii_add(request: Request):
     body = await request.json()
     try:
+        from datetime import date
         from src.analysis.fii_dii_tracker import FIIDIITracker
+        amounts = [float(body.get(k, 0)) for k in ("fii_buy", "fii_sell", "dii_buy", "dii_sell")]
+        if not all(math.isfinite(a) and a >= 0 for a in amounts):
+            return {"ok": False, "error": "Amounts must be zero or more."}
+        if body.get("date") and date.fromisoformat(body["date"]) > date.today():
+            return {"ok": False, "error": "The date cannot be in the future."}
         tracker = FIIDIITracker()
         result  = tracker.add_manual_entry(
             fii_buy  = float(body.get("fii_buy",  0)),
@@ -1193,6 +1236,7 @@ async def api_system_health():
             if item["exists"]:
                 done += 1
         phase["done"]  = done
+        phase["status"] = "complete" if done == len(phase["items"]) else "partial"
         phase["total"] = len(phase["items"])
 
     # Quick module check
@@ -1450,7 +1494,7 @@ async def api_optuna_status():
 async def api_optuna_run(request: Request):
     body = await request.json()
     ac   = body.get("asset_class", "all")
-    n    = int(body.get("n_trials", 30))
+    n    = max(1, min(int(body.get("n_trials", 30)), 200))
     try:
         import threading, time as _t
         from src.prediction.optuna_tuner import OptunaTuner

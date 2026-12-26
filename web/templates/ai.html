@@ -252,7 +252,9 @@ function appendMsg(role, text) {
   const wrap = document.getElementById("chat-messages");
   const div  = document.createElement("div");
   div.className = `msg ${role}`;
-  div.innerHTML = `<div class="msg-label">${role==="ai"?"⚡ AI TRADING AGENT":"👤 YOU"}</div><div class="msg-text">${text}</div>`;
+  div.innerHTML = `<div class="msg-label">${role==="ai"?"⚡ AI TRADING AGENT":"👤 YOU"}</div><div class="msg-text"></div>`;
+  div.querySelector(".msg-text").textContent = text;
+  div.querySelector(".msg-text").style.whiteSpace = "pre-line";
   wrap.appendChild(div);
   wrap.scrollTop = wrap.scrollHeight;
   return div;
@@ -269,49 +271,9 @@ async function sendChat() {
   appendMsg("user", msg);
   chatHistory.push({ role:"user", content: msg });
 
-  const thinkEl = appendMsg("ai", "⋯ Thinking…");
-
-  try {
-    // Build system prompt with live context
-    const systemPrompt = `You are an expert AI trading assistant for Indian financial markets (NSE, BSE, MCX) and crypto.
-You have access to live market data and AI-generated signals from an XGBoost/LightGBM model.
-
-${liveContext}
-
-Market context:
-- NSE open: {{ market.nse_open }}
-- MCX open: {{ market.mcx_open }}
-- USDINR: ~{{ "%.2f"|format(usdinr) }}
-
-Key system rules:
-- 55% minimum confidence threshold before acting on signals
-- 2% daily loss limit enforced
-- ATR-based stops: 1.5x ATR for equity, 2.0x for crypto
-- Triple Barrier labeling with walk-forward validation
-
-Be concise, data-driven, and practical. Format responses clearly.
-Never give financial advice — always frame as analysis and education.`;
-
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 1000,
-        system: systemPrompt,
-        messages: chatHistory,
-      })
-    });
-    const data = await response.json();
-    const reply = data.content?.[0]?.text || "Sorry, I couldn't get a response. Please try again.";
-    chatHistory.push({ role:"assistant", content: reply });
-    thinkEl.querySelector(".msg-text").textContent = reply;
-  } catch(e) {
-    // Fallback: rule-based response
-    const reply = await getRuleBasedResponse(msg);
-    chatHistory.push({ role:"assistant", content: reply });
-    thinkEl.querySelector(".msg-text").textContent = reply;
-  }
+  // Answers come from the app's own signals. Nothing is sent to an outside service.
+  const reply = await getRuleBasedResponse(msg);
+  appendMsg("ai", reply);
 
   inp.disabled = false;
   document.getElementById("send-btn").disabled = false;
@@ -336,7 +298,7 @@ async function getRuleBasedResponse(msg) {
       return `GOLD Signal: ${(s.recommended_instrument||s.action||"HOLD").toUpperCase()} (${Math.round((s.confidence||0.5)*100)}% conf)\nRegime: ${(s.regime||"—").replace(/_/g," ")}`;
     }
   }
-  return "I'm having trouble connecting to the AI service. Please check your API configuration.\n\nYou can use the /api/signals endpoint directly for signal data.";
+  return "I can only report this app's current signals. Ask about NIFTY or gold.";
 }
 
 function sendQuick(q) {
