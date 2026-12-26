@@ -15,3 +15,7 @@
 
 ## Next
 - Run the script on Yahoo daily data from 2007 for a longer check. Do not tune the rules on the result.
+
+## 26 Dec 2026, later
+- Owner ran Yahoo ^NSEI from 18 Sep 2007: also FAILED (hit 48.9% before and after 2023; 4 of 146 single factors, 6.7 expected by luck).
+- Open: `/astro` showed "Could not load" on the owner's PC. Not reproduced here. The page now shows the status.

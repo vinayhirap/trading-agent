@@ -33,7 +33,7 @@ else:
     bars.columns = bars.columns.str.lower()
     bars = bars[["open", "close"]].dropna()
     source = "Yahoo ^NSEI"
-bars = bars[bars.index.dayofweek < 5]  # weekend special sessions left out
+bars = bars[bars.index.day_of_week < 5]  # weekend special sessions left out
 
 report = backtest.run(bars)
 report["source"] = source
