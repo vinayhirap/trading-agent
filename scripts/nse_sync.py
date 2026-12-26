@@ -46,6 +46,8 @@ def main():
         sys.exit(str(e))
     for key, value in result.items():
         print(f"{key:<12} {value}")
+    if result["issues"].get("missing_days"):
+        print("INCOMPLETE: there are gaps in the history (see missing_days in quality.csv). Run the download again.")
     print(f"Check {nse_store.DATA_DIR / 'quality.csv'} before using the data.")
 
 
