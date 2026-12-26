@@ -59,6 +59,11 @@ EXCHANGE_TYPE_MAP = {"NSE": 1, "BSE": 3, "MCX": 5, "CDS": 13}
 MCX_TOKENS: dict[str, tuple[str, str]] = {}   # { "GOLD": ("MCX", "495213") }
 TOKEN_TO_SYMBOL: dict[str, str] = {}           # { "495213": "GOLD" }
 
+def token_map(tokens: dict) -> dict:
+    """(exchange type, token) -> symbol. A token number is only unique within one exchange."""
+    return {(EXCHANGE_TYPE_MAP[exch], tok): sym for sym, (exch, tok) in tokens.items()}
+
+
 class AngelOneTicker:
     """Real-time WebSocket tick streamer with auto-expiry token resolution."""
 
@@ -146,7 +151,7 @@ class AngelOneTicker:
             ACTIVE_EXPIRY[sym] = info["expiry"].strftime("%b %Y")
 
         all_tokens = {**NSE_TOKENS, **mcx_tokens, **cds_tokens}
-        self._token_to_symbol = {tok: sym for sym, (_, tok) in all_tokens.items()}
+        self._token_to_symbol = token_map(all_tokens)
 
         self._all_exchange_tokens = {
             "NSE": [tok for _, (exch, tok) in NSE_TOKENS.items() if exch == "NSE"],
@@ -159,13 +164,13 @@ class AngelOneTicker:
         global MCX_TOKENS, TOKEN_TO_SYMBOL
         MCX_TOKENS.update({sym: v for sym, v in mcx_tokens.items()})
         MCX_TOKENS.update({sym: v for sym, v in cds_tokens.items()})
-        TOKEN_TO_SYMBOL.update(self._token_to_symbol)
+        TOKEN_TO_SYMBOL.update({tok: sym for (_, tok), sym in self._token_to_symbol.items()})
 
         logger.info(f"AngelOneTicker: {len(mcx_tokens)} MCX + {len(cds_tokens)} CDS tokens loaded")
 
         # Build reverse map token → symbol
         all_tokens = {**NSE_TOKENS, **mcx_tokens, **cds_tokens}
-        self._token_to_symbol = {tok: sym for sym, (_, tok) in all_tokens.items()}
+        self._token_to_symbol = token_map(all_tokens)
 
         # Group tokens by exchange for subscription
         self._all_exchange_tokens = {
@@ -268,7 +273,7 @@ class AngelOneTicker:
     def _on_tick(self, ws, tick: dict):
         try:
             token  = str(tick.get("token", ""))
-            symbol = self._token_to_symbol.get(token)
+            symbol = self._token_to_symbol.get((tick.get("exchange_type"), token))
             if not symbol:
                 return
 

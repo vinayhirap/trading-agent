@@ -11,3 +11,8 @@ Branch `chat/prices`. 26 Dec 2026. Linux, Python 3.12. Not run with a live Angel
 - Predictions already recorded on closed markets remain in `data/learning_v2.json`.
 - The pages do not show each price's source.
 - A stock with no tick for 60 s can show a Yahoo price until the next tick, and a paper buy then refuses it.
+
+## 26 Dec, header showed USDINR 1.99
+- High: ticks were matched by token number alone, although numbers repeat across exchanges. Now
+  matched by (exchange, token). Likely cause of the bad value, not confirmed on a live feed.
+- The range check on rates comes from the other fix (3decaba).

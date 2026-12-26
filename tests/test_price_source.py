@@ -30,3 +30,23 @@ def test_closed_markets_record_nothing(monkeypatch):
     monkeypatch.setattr(market_hours, "is_mcx_tradeable", lambda dt=None: False)
     assert not market_open_for("RELIANCE") and not market_open_for("GOLD")
     assert market_open_for("BTC")
+
+
+def test_same_token_number_on_two_exchanges_stays_separate(monkeypatch):
+    from src.streaming.angel_one_ticker import AngelOneTicker, token_map
+    for name in ("_prices", "_timestamps", "_sources", "_history"):
+        monkeypatch.setattr(price_store, name, {})
+    ticker = AngelOneTicker()
+    ticker._token_to_symbol = token_map({"USDINR": ("CDS", "1518"), "PENNY": ("NSE", "1518")})
+    ticker._on_tick(None, {"token": "1518", "exchange_type": 1, "last_traded_price": 199})
+    ticker._on_tick(None, {"token": "1518", "exchange_type": 13, "last_traded_price": 953300000})
+    assert price_store.get("PENNY", fallback=False) == 1.99
+    assert price_store.get("USDINR", fallback=False) == 95.33
+
+
+def test_impossible_exchange_rate_is_ignored(monkeypatch):
+    for name in ("_prices", "_timestamps", "_sources", "_history"):
+        monkeypatch.setattr(price_store, name, {})
+    price_store.update("USDINR", 95.33)
+    price_store.update("USDINR", 1.99, source="angel")
+    assert price_store.get("USDINR", fallback=False) == 95.33
