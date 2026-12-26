@@ -1,8 +1,10 @@
 # Session notes: data
 
-Branch `chat/data`, based on `origin/main` at be849dc. Updated 26 Dec 2026.
+Branch `chat/data`, based on `origin/main` at c826bcf. Updated 26 Dec 2026.
 
 ## Done
+- NSE daily store: `src/data/nse_store.py`, `scripts/nse_sync.py`, `win/nse_sync.ps1`, data in `data/nse/` (ignored).
+  Keeps delisted stocks, adjusts splits and bonuses, writes `actions.csv` and `quality.csv`.
 - The cache fix, its test and the research doc are already on `main`.
 - Fixed: `DataManager.get_ohlcv` returned a short cache for a long request (`tests/test_data_cache.py`).
   A symbol listed after the requested start is now downloaded on every call (Low).
@@ -17,10 +19,18 @@ Branch `chat/data`, based on `origin/main` at be849dc. Updated 26 Dec 2026.
 | Medium | Live model threshold differs from the tested selection rule. Owned by the model area |
 
 ## Next
-NSE daily store: bhavcopy including delisted stocks, corporate actions, quality checks.
+1. Run the download on the owner's PC and review `quality.csv`; compare a few stocks with Angel One.
+2. Point-in-time universe by liquidity.
+3. NIFTY 50 Total Return series.
 
 ## Not tested
-Windows, live Angel One data, network tests.
+Real NSE files (NSE was not reachable from the build machine; URLs and columns follow the layouts used by
+`ancap97/NSEDATA4ME`, read 26 Dec 2026), Windows, live Angel One data.
+
+## Limits
+- Dividends, rights and demergers are not adjusted.
+- Nothing in the app reads this store yet, so signals are unchanged.
+- A download that fails is retried only if the day is within the last week or `--from` covers it.
 
 ## For the shared overview (not edited from this branch)
 Add the two High data and model flaws above and link this file.
