@@ -44,6 +44,11 @@ Added a header risk strip and `/api/risk`. Closed trades are journalled from thi
 
 Paper auto-exit works only while the dashboard runs, in NSE hours, for rupee-priced streamed symbols.
 
+Astrology page and NIFTY direction tests, 26-27 Dec (detail in `docs/notes/astro.md`): `/astro` is live and
+`win/astro_auto.ps1` updates it on weekdays. Astrology, trend, momentum and planet-position ML showed no
+tradable edge. Overnight US markets predict the opening gap (71.8% against 64.6% for always UP), which cash
+equity cannot trade; open to close lost 25.4% a year after costs. Do not trade on this page.
+
 ### NSP backtest, run by owner 26 Dec 2026
 NIFTY50 5-minute, Angel One, 26 Dec 2025 to 24 Dec 2026, Rs 25,000, ETF-scale, 0.05% slippage.
 572 trades, win rate 11.7% after costs, expectancy -Rs 36.62, net -Rs 20,949 (charges Rs 17,712),
@@ -87,6 +92,7 @@ timings in force from 7 Dec 2026 (derivatives now run to 15:45; secondary source
 2. NSE daily store and point-in-time universe (data area), then retest rules on it.
 3. Long-term screen; paper-trade journal with expectancy and drawdown.
 4. MCX prices from Angel One MCX contracts.
+5. Astrology: after 50 finished live signals of one type, compare with always UP after costs. No more tuning.
 
 ## Future ideas
 Study, do not copy blindly, and check licences: freqtrade (strategy and backtest hygiene),
