@@ -70,6 +70,7 @@ def test_paper_trade_through_web_and_web_guards(tmp_path, monkeypatch):
     from src.alerts.daily_summary import NotificationPrefs
     from web.main import app
     monkeypatch.setattr(PaperBroker, "LOG_PATH", tmp_path / "trades.json")
+    monkeypatch.setattr("web.main.live_price", lambda symbol: 250.0)
     monkeypatch.setattr(NotificationPrefs, "load", classmethod(lambda cls: type("P", (), {"is_enabled": lambda s, k: False})()))
     monkeypatch.setattr("config.settings.settings.DASHBOARD_API_KEY", None)
     monkeypatch.setattr("config.settings.settings.INITIAL_CAPITAL", 25000.0)

@@ -14,6 +14,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr("config.settings.settings.DASHBOARD_API_KEY", None)
     monkeypatch.setattr("config.settings.settings.INITIAL_CAPITAL", 25000.0)
     monkeypatch.setattr(main, "rupee_prices", lambda symbols, *a, **k: {s: 1000.0 for s in symbols if s == "TCS"})
+    monkeypatch.setattr(main, "live_price", lambda s: 1000.0 if s == "TCS" else None)
     return TestClient(main.app)
 
 
@@ -60,3 +61,18 @@ def test_bad_form_input_is_rejected(client, url, body):
 @pytest.mark.parametrize("path", [route for _, route, *_ in main.PAGES])
 def test_every_page_renders(client, path):
     assert client.get(path).status_code == 200
+
+
+def test_buy_needs_a_live_price(client):
+    assert "No live price" in order(client, symbol="INFY")["error"]
+
+
+def test_guard_counts_open_loss_and_total_risk():
+    from src.risk.guard import check_order
+    held = {"A": dict(quantity=10, entry_price=100.0, stop_loss=80.0, entry_charges=0.0)}
+    kw = dict(side="BUY", symbol="B", qty=1, price=100.0, stop_loss=90.0, cash=9000.0, capital=10000.0,
+              positions=held, realized_today=0.0, max_risk_pct=0.02, max_daily_loss_pct=0.02, max_positions=3)
+    assert check_order(**kw, prices={"A": 100.0})[0]
+    assert "open losses" in check_order(**kw, prices={"A": 79.0})[1]
+    assert "No live price for A" in check_order(**kw, prices={})[1]
+    assert "portfolio limit" in check_order(**kw, prices={"A": 100.0}, max_portfolio_risk=0.02)[1]

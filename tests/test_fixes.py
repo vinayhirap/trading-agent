@@ -35,6 +35,7 @@ def test_topup_risk_covers_the_whole_position():
 def broker(tmp_path, monkeypatch):
     from src.execution.paper_broker import PaperBroker
     monkeypatch.setattr(PaperBroker, "LOG_PATH", tmp_path / "paper.json")
+    monkeypatch.setattr("web.main.live_price", lambda symbol: 100.0)
     return PaperBroker
 
 

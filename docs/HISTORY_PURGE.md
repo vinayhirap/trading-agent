@@ -14,7 +14,7 @@ py -m pip install git-filter-repo
 cd $HOME
 git clone --mirror https://github.com/vinayhirap/trading-agent trading-agent-purge.git
 cd trading-agent-purge.git
-py -m git_filter_repo --invert-paths --path data/groww_holdings.json --path data/paper_trades.json --path pipeline_out.txt
+py -m git_filter_repo --invert-paths --path data/groww_holdings.json --path data/paper_trades.json --path pipeline_out.txt --path data/learning_v2.json
 git remote add clean https://github.com/vinayhirap/trading-agent
 git push --force clean --all
 git push --force clean --tags

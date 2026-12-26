@@ -5,10 +5,31 @@ Exits are never blocked. Entries are refused unless the worst case is bounded.
 from src.risk.costs import leg_charges, round_trip
 
 
+def open_risk(positions: dict, exclude: str = "") -> float:
+    """Rupees lost if every other holding hits its stop, including costs."""
+    total = 0.0
+    for symbol, pos in positions.items():
+        if symbol == exclude:
+            continue
+        qty, stop = pos["quantity"], pos.get("stop_loss") or 0.0
+        exit_cost = leg_charges(stop, qty, "SELL")["total"] if stop else 0.0
+        total += max(0.0, (pos["entry_price"] - stop) * qty) + pos.get("entry_charges", 0.0) + exit_cost
+    return total
+
+
+def day_loss(positions: dict, prices: dict, realized_today: float) -> float:
+    """Today's realised result plus any open loss. Every holding must have a price."""
+    open_pnl = sum((prices[s] - p["entry_price"]) * p["quantity"] - p.get("entry_charges", 0.0)
+                   for s, p in positions.items())
+    return realized_today + min(0.0, open_pnl)
+
+
 def check_order(*, side: str, qty: int, price: float, stop_loss: float,
                 cash: float, capital: float, positions: dict, symbol: str,
                 realized_today: float, max_risk_pct: float,
-                max_daily_loss_pct: float, max_positions: int) -> tuple[bool, str]:
+                max_daily_loss_pct: float, max_positions: int,
+                max_portfolio_risk: float | None = None,
+                prices: dict | None = None) -> tuple[bool, str]:
     side = side.upper()
     if side not in ("BUY", "SELL"):
         return False, "Side must be BUY or SELL."
@@ -25,6 +46,12 @@ def check_order(*, side: str, qty: int, price: float, stop_loss: float,
         return False, "A stop-loss below the entry price is required."
     if realized_today <= -capital * max_daily_loss_pct:
         return False, "Daily loss limit reached. No new entries today."
+    if prices is not None:
+        unpriced = sorted(s for s in positions if s not in prices)
+        if unpriced:
+            return False, f"No live price for {', '.join(unpriced)}, so the daily loss cannot be checked."
+        if day_loss(positions, prices, realized_today) <= -capital * max_daily_loss_pct:
+            return False, "Daily loss limit reached, counting open losses. No new entries today."
     if symbol not in positions and len(positions) >= max_positions:
         return False, f"Already holding the maximum of {max_positions} positions."
 
@@ -46,6 +73,11 @@ def check_order(*, side: str, qty: int, price: float, stop_loss: float,
     if risk > budget:
         return False, (f"Loss at stop would be Rs {risk:,.0f} including charges; "
                        f"your limit is Rs {budget:,.0f}. Reduce quantity or skip the trade.")
+    if max_portfolio_risk is not None:
+        combined = risk + open_risk(positions, exclude=symbol)
+        if combined > capital * max_portfolio_risk:
+            return False, (f"Total loss at all stops would be Rs {combined:,.0f}; "
+                           f"your portfolio limit is Rs {capital * max_portfolio_risk:,.0f}.")
     if price * qty + round_trip(price, price, qty) > cash:
         return False, "Not enough cash."
     return True, "ok"

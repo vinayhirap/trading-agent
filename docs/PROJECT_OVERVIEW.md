@@ -50,21 +50,25 @@ NIFTY50 5-minute, Angel One, 26 Dec 2025 to 24 Dec 2026, Rs 25,000, ETF-scale, 0
 return and max drawdown 83.8%, buy-and-hold -3.76%, every month negative. FAILED.
 Do not tune settings on this same year and call it a pass.
 
-### Open flaws
-| Severity | Flaw |
-|---|---|
-| High | NSP failed its backtest (below): do not trade its signals |
-| High | Git history holds holdings until the owner runs `docs/HISTORY_PURGE.md` |
-| Medium | MCX signals and backtests use US dollar futures, not MCX rupee prices |
-| Medium | System Health page reports 100% and lists files that do not exist; Status page shows hard-coded "Running" |
-| Medium | Crude page contract details and Events page RBI dates / calendar text are hard-coded and unverified |
-| Medium | 3 positions at 2% each is 6% open risk; `MAX_PORTFOLIO_RISK` (5%) is not enforced by the order guard |
-| Medium | Daily loss limit counts realised losses only |
-| Medium | Market hours assume 15:30 close; check current closing-auction and F&O timings |
-| Low | MCX 2027 sessions and lot sizes come from secondary sources; Muhurat sessions not modelled |
+### Open flaws (consolidated 26 Dec 2026; detail in docs/notes/)
+| Severity | Flaw | Who |
+|---|---|---|
+| Critical | Old `logs/` files may hold the Angel password and keys (logging now fixed) | Owner: delete, change password and API key |
+| High | Repo is public and history holds holdings (`docs/HISTORY_PURGE.md`) | Owner |
+| High | NSP and the swing rule failed on real data: do not trade them | - |
+| High | Model and swing universe is today's large caps (survivorship bias) | data |
+| High | Model history is Yahoo only; model gate not compared with NIFTY 50 | data, model |
+| Medium | MCX signals use US dollar futures, not MCX rupee prices | needs Angel data |
+| Medium | Live model threshold differs from the tested selection rule | model |
+| Medium | Benchmarks use the price index, not total return; dividends not adjusted | data |
+| Medium | Holdings review rules not backtested; Yahoo fundamentals unverified | signals |
+| Medium | Charts, Options OI, Regime, NSP pages not reviewed with live data | owner to report |
+| Low | `DASHBOARD_API_KEY`, if set, breaks page requests (leave it empty) | web |
+| Low | MCX sessions and lot sizes from secondary sources; Muhurat not modelled | - |
 
-Not tested: live Angel One login or data, Telegram delivery, `.ps1` scripts, Windows, network tests.
-Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
+Closed 26 Dec: portfolio risk limit enforced; daily loss limit counts open losses; paper buys need a live
+price in market hours; Events and Crude text corrected. Cash-equity close of 15:30 confirmed for the
+timings in force from 7 Dec 2026 (derivatives now run to 15:45; secondary sources).
 
 ## Market facts (checked 26 Dec 2026, secondary sources; confirm with NSE and Angel One)
 - Lots: NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120, SENSEX 25 from January 2027 series (20 before).
@@ -79,13 +83,10 @@ Not reviewed: NSP scoring logic, news, FII/DII, options OI, AI engine.
 - Intraday costs and noise make it the lowest priority.
 
 ## Next
-1. Keep NSP alerts off. Make the repo private, settle `data/learning_v2.json`, run the history purge.
-   UI: rebuild System Health and Status from real checks; review Charts, Options OI, Regime, NSP pages with live data.
-2. Swing scanner: liquidity, trend and relative strength, ATR stop, size in rupees.
-3. Long-term screen (extend `scripts/screener.py`): growth, ROCE, debt, cash flow, pledge, valuation.
-4. Paper-trade journal with expectancy and drawdown.
-5. MCX prices from Angel One MCX contracts.
-6. TradingView alerts to a narrow, authenticated webhook.
+1. Owner actions above, then `python scripts/clear_bad_cache.py` and rerun `scripts/swing.py`.
+2. NSE daily store and point-in-time universe (data area), then retest rules on it.
+3. Long-term screen; paper-trade journal with expectancy and drawdown.
+4. MCX prices from Angel One MCX contracts.
 
 ## Future ideas
 Study, do not copy blindly, and check licences: freqtrade (strategy and backtest hygiene),

@@ -619,10 +619,23 @@ PAPER_SYMBOLS = {s for s, i in ALL_SYMBOLS.items() if i.asset_class == AssetClas
 MAX_PRICE_GAP = 0.02
 
 
+def live_price(symbol: str) -> float | None:
+    """A fresh rupee price while the cash market is open, else None."""
+    from src.utils.market_hours import market_hours
+    if not market_hours.is_nse_tradeable():
+        return None
+    return rupee_prices([symbol], max_age=STALE_AFTER).get(symbol)
+
+
 def paper_order_error(symbol: str, side: str, price: float) -> str | None:
     if side == "BUY" and symbol not in PAPER_SYMBOLS:
         return "Paper trading covers NSE cash equities only."
-    last = rupee_prices([symbol]).get(symbol)
+    if side == "BUY":
+        last = live_price(symbol)
+        if not last:
+            return "No live price (market closed or feed down), so a paper buy would not be realistic."
+    else:
+        last = rupee_prices([symbol]).get(symbol)   # exits are never blocked for want of a price
     if last and abs(price / last - 1) > MAX_PRICE_GAP:
         return f"Price is more than 2% from the last price Rs {last:,.2f}."
     return None
@@ -633,13 +646,16 @@ async def api_size(price: float, sl: float):
     """Largest quantity allowed by the per-trade risk limit and free cash."""
     from config.settings import settings
     from src.execution.paper_broker import PaperBroker
-    from src.risk.guard import max_quantity
+    from src.risk.guard import max_quantity, open_risk
 
-    cash = PaperBroker(initial_capital=settings.INITIAL_CAPITAL).portfolio.cash
+    portfolio = PaperBroker(initial_capital=settings.INITIAL_CAPITAL).portfolio
+    cash, capital = portfolio.cash, settings.INITIAL_CAPITAL
+    room = settings.MAX_PORTFOLIO_RISK - open_risk(portfolio.positions) / capital
+    risk_pct = max(0.0, min(settings.MAX_RISK_PER_TRADE, room))
     if not (price > 0 and 0 < sl < price):
         return {"ok": False, "error": "Enter a price and a stop-loss below it."}
-    qty = max_quantity(price, sl, settings.INITIAL_CAPITAL, cash, settings.MAX_RISK_PER_TRADE)
-    return {"ok": True, "quantity": qty, "risk_pct": settings.MAX_RISK_PER_TRADE * 100}
+    qty = max_quantity(price, sl, capital, cash, risk_pct)
+    return {"ok": True, "quantity": qty, "risk_pct": round(risk_pct * 100, 2)}
 
 
 @api.get("/prices")
@@ -719,18 +735,15 @@ async def api_risk():
     """What the header shows: how much room is left before the risk limits."""
     try:
         from config.settings import settings
-        from src.risk.costs import leg_charges
         from src.execution.paper_broker import PaperBroker
+        from src.risk.guard import day_loss, open_risk
 
         snap = paper_snapshot()
         capital = settings.INITIAL_CAPITAL
         broker = PaperBroker(initial_capital=capital)
-        open_risk = 0.0
-        for pos in broker.portfolio.positions.values():
-            stop, qty = pos.get("stop_loss", 0), pos["quantity"]
-            open_risk += (max(0.0, (pos["entry_price"] - stop) * qty)
-                          + pos.get("entry_charges", 0.0)
-                          + leg_charges(stop or pos["entry_price"], qty, "SELL")["total"])
+        held = broker.portfolio.positions
+        loss = day_loss(held, rupee_prices(held, max_age=STALE_AFTER), snap["realized_today"]) \
+            if all(p["priced"] and not p["stale"] for p in snap["positions"]) else None
         limit = capital * settings.MAX_DAILY_LOSS_PCT
         return {
             "ok": True,
@@ -739,8 +752,8 @@ async def api_risk():
             "max_positions": settings.MAX_OPEN_POSITIONS,
             "realized_today": round(snap["realized_today"], 2),
             "daily_loss_limit": round(limit, 2),
-            "entries_blocked": snap["realized_today"] <= -limit,
-            "open_risk": round(open_risk, 2),
+            "entries_blocked": loss is None or loss <= -limit,
+            "open_risk": round(open_risk(held), 2),
             "unpriced": [p["symbol"] for p in snap["positions"] if not p["priced"]],
         }
     except Exception as e:
@@ -979,6 +992,8 @@ async def api_trade_execute(request: Request):
             max_risk_pct=settings.MAX_RISK_PER_TRADE,
             max_daily_loss_pct=settings.MAX_DAILY_LOSS_PCT,
             max_positions=settings.MAX_OPEN_POSITIONS,
+            max_portfolio_risk=settings.MAX_PORTFOLIO_RISK,
+            prices={s: p for s in broker.portfolio.positions if (p := live_price(s))},
         )
         if not ok:
             return {"ok": False, "mode": mode, "error": reason}
@@ -1527,59 +1542,13 @@ async def api_optuna_run(request: Request):
         return {"ok": False, "error": str(e)}
 
 
-# ── API: RL POSITION SIZER ────────────────────────────────────────────────────
-@api.post("/rl-sizer")
-async def api_rl_sizer(request: Request):
-    body = await request.json()
-    try:
-        from src.prediction.rl_position_sizer import RLPositionSizer
-        from config.settings import settings
-        sizer  = RLPositionSizer()
-        state  = {
-            "regime":     body.get("regime", "trending"),
-            "confidence": float(body.get("confidence", 0.6)),
-            "atr_pct":    float(body.get("atr_pct", 0.015)),
-            "rsi":        float(body.get("rsi", 50)),
-            "win_rate":   float(body.get("win_rate", 0.55)),
-            "drawdown":   float(body.get("drawdown", 0.0)),
-        }
-        size_pct = sizer.get_position_size(state)
-        capital  = getattr(settings, "INITIAL_CAPITAL", 1_000_000)
-        size_inr = round(capital * size_pct / 100, 2)
-        return {
-            "ok": True,
-            "size_pct": round(size_pct, 2),
-            "size_inr": size_inr,
-            "capital":  capital,
-            "state":    state,
-        }
-    except Exception as e:
-        # Fallback: Kelly-like heuristic when RL model not trained
-        try:
-            conf    = float(body.get("confidence", 0.6))
-            dd      = float(body.get("drawdown",   0.0))
-            size    = max(1.0, min(5.0, (conf - 0.5) * 20 * (1 - dd)))
-            from config.settings import settings
-            capital = getattr(settings, "INITIAL_CAPITAL", 1_000_000)
-            return {
-                "ok": True,
-                "size_pct": round(size, 2),
-                "size_inr": round(capital * size / 100, 2),
-                "capital":  capital,
-                "fallback": True,
-                "note": "Heuristic sizing — RL model not yet trained",
-            }
-        except Exception as e2:
-            return {"ok": False, "error": str(e2)}
-
-
 # ── API: ECONOMIC CALENDAR ───────────────────────────────────────────────────
 @api.get("/events")
 async def api_events():
     """
     Returns upcoming economic events:
     1. NSE F&O expiry dates (calculated, always accurate)
-    2. RBI MPC meeting schedule (from known 2026 calendar)
+    2. RBI MPC decision dates (hard-coded from rbi.org.in)
     3. US economic events from Investing.com RSS
     """
     from datetime import datetime
@@ -1605,23 +1574,13 @@ async def api_events():
                     "source":  "calculated",
                 })
 
-    # ── RBI MPC 2026 meeting schedule ────────────────────────────────────────
-    RBI_MPC_2026 = [
-        ("2026-06-04", "RBI MPC Decision", "Rate decision — CPI and growth trajectory"),
-        ("2026-08-06", "RBI MPC Decision", "Post-monsoon inflation outlook — key for NBFCs"),
-        ("2026-10-07", "RBI MPC Decision", "Pre-festive policy stance"),
-        ("2026-12-03", "RBI MPC Decision", "Year-end monetary policy review"),
-    ]
-    for date_str, title, note in RBI_MPC_2026:
+    # ── RBI MPC decisions (rbi.org.in press release, checked 26 Dec 2026) ────
+    # Add the 2027-28 dates when RBI publishes them.
+    RBI_MPC = [("2027-02-05", "RBI MPC Decision", "Meeting of 3 to 5 February 2027")]
+    for date_str, title, note in RBI_MPC:
         if date_str >= now.strftime("%Y-%m-%d"):
-            events.append({
-                "title":   title,
-                "date":    date_str,
-                "impact":  "HIGH",
-                "country": "IN",
-                "note":    note,
-                "source":  "rbi_calendar",
-            })
+            events.append({"title": title, "date": date_str, "impact": "HIGH",
+                           "country": "IN", "note": note, "source": "rbi_calendar"})
 
     # ── US Events from RSS ───────────────────────────────────────────────────
     try:
