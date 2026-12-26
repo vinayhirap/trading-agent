@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.ml import data as mldata
+from src.ml import strategy
 from src.ml.features import FEATURES, MARKET, STOCK, forward_returns, stock_features
 from src.risk.costs import round_trip
 
@@ -312,6 +313,7 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         oos = _cached(cache and cache / f"oos_{key}.pkl", lambda: walk_forward(panel, calendar, h))
         res = evaluate(oos, h, cost, bench, calendar, closes)
         res.update(label=LABELS[key], days=h, buckets=calibration(oos, h))
+        res["rules"] = strategy.compare(oos, panel, h, STEP, trade_value * 3, cost_fraction, closes, calendar, bench)
         report["horizons"][key] = res
         now = predict_latest(panel, calendar, h)
         for r in now.itertuples():

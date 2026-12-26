@@ -384,7 +384,7 @@ tr:hover td{background:var(--bg-3)}
   <a href="/alerts" class="nav-link {{ 'active' if active_page == 'alerts' }}">Alerts</a>
 
   <span class="nav-label">Find setups</span>
-  <a href="/static/ml/index.html" class="nav-link">ML accuracy</a>
+  <a href="/static/ml/index.html" class="nav-link {{ 'active' if active_page == 'ml' }}">ML accuracy</a>
   <a href="/scanner" class="nav-link {{ 'active' if active_page == 'scanner' }}">Signal scanner</a>
   <a href="/charts" class="nav-link {{ 'active' if active_page == 'charts' }}">Charts</a>
   <a href="/nsp" class="nav-link {{ 'active' if active_page == 'nsp' }}">NSP signals</a>
@@ -622,9 +622,9 @@ document.querySelectorAll('.nav-link').forEach(a => {
 });
 </script>
 
-{% block extra_js %}{% endblock %}
 <link rel="stylesheet" href="/static/ml/ml.css">
 <script src="/static/ml/common.js"></script>
 <script src="/static/ml/badge.js"></script>
+{% block extra_js %}{% endblock %}
 </body>
 </html>

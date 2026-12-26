@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}ML accuracy — AI Trading Agent{% endblock %}
+{% block extra_css %}
+.ml-tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.ml-tabs button[aria-selected="true"]{border-color:var(--blue);color:var(--txt)}
+.ml-bars{display:flex;align-items:stretch;gap:4px;height:130px;overflow-x:auto}
+.ml-yr{flex:1;min-width:30px;display:grid;grid-template-rows:1fr 1fr 14px;font-size:9px;text-align:center;color:var(--txt-3)}
+.ml-half{display:flex;justify-content:center;gap:2px}
+.ml-half.top{align-items:flex-end;border-bottom:1px solid var(--border-2)}
+.ml-half.bot{align-items:flex-start}
+.ml-half i{width:8px;display:block}
+.ml-m{background:var(--blue)}.ml-n{background:var(--txt-3)}
+.ml-gap{margin-bottom:14px}
+@media(max-width:900px){.g2{grid-template-columns:1fr}}
+{% endblock %}
+{% block content %}
+<div class="page-hd">
+  <div><div class="page-title">ML accuracy</div><div class="page-sub" id="ml-sub">Loading…</div></div>
+</div>
+<div id="ml-warn" role="alert"></div>
+<div class="card ml-gap">
+  <div class="card-hd">Look up a share</div>
+  <input class="inp" id="ml-q" placeholder="NSE symbol, for example RELIANCE" aria-label="NSE symbol">
+  <div id="ml-one" aria-live="polite"></div>
+</div>
+<div class="ml-tabs" id="ml-tabs" role="tablist" aria-label="Horizon"></div>
+<div id="ml-body" aria-live="polite"></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  /* this page is a saved copy of the layout, so take the live market status from the server */
+  fetch("/status").then(r => r.text()).then(t => {
+    const live = new DOMParser().parseFromString(t, "text/html").querySelector(".mkt-badge");
+    const here = document.querySelector(".mkt-badge");
+    if (live && here) here.replaceWith(live);
+  }).catch(() => {});
+
+  let rep;
+  try { rep = await ML.load(); }
+  catch (e) { $("ml-sub").textContent = "No predictions yet. The next automatic update creates them."; return; }
+
+  const pct = v => v == null ? "—" : v + "%";
+  const table = (head, rows) => `<div class="tbl-wrap"><table class="ml-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const kpi = (label, value, sub, cls) => `<div class="kpi"><div class="kpi-lbl">${label}</div><div class="kpi-val">${value}</div><div class="kpi-sub ${cls || ""}">${sub}</div></div>`;
+  const card = (title, body) => `<div class="card ml-gap"><div class="card-hd">${title}</div>${body}</div>`;
+
+  function bars(years) {
+    const max = Math.max(1, ...years.flatMap(y => [Math.abs(y.model_pct), Math.abs(y.nifty_pct)]));
+    const bar = (v, cls, up) => `<i class="${cls}" style="height:${(v >= 0) === up ? Math.abs(v) / max * 100 : 0}%"></i>`;
+    return `<div class="ml-bars">${years.map(y => `<div class="ml-yr" title="${y.year}: model ${y.model_pct}%, NIFTY ${y.nifty_pct}%">
+      <div class="ml-half top">${bar(y.model_pct, "ml-m", true)}${bar(y.nifty_pct, "ml-n", true)}</div>
+      <div class="ml-half bot">${bar(y.model_pct, "ml-m", false)}${bar(y.nifty_pct, "ml-n", false)}</div>
+      <span>${y.year}</span></div>`).join("")}</div>`;
+  }
+
+  function rules(h) {
+    const r = h.rules;
+    if (!r) return "<p class='dim'>Appears after the next update.</p>";
+    const rows = Object.entries(r.variants).map(([k, v]) => [
+      ML.esc(v.label) + (k === r.chosen ? ' <span class="ml-chip">picked on early years</span>' : "") + (v.positions > 3 ? ' <span class="ml-chip">over your 3-position limit</span>' : ""),
+      pct(v.early.cagr_pct), pct(v.early.max_dd_pct), pct(v.later.cagr_pct), pct(v.later.max_dd_pct)]);
+    rows.push(["NIFTY 50 with dividends", pct(r.nifty.early.cagr_pct), pct(r.nifty.early.max_dd_pct), pct(r.nifty.later.cagr_pct), pct(r.nifty.later.max_dd_pct)]);
+    return table(["Rule", "To 2019, a year", "Worst fall", "From 2020, a year", "Worst fall"], rows) +
+      "<p class='dim'>Seven rules were tried, so the best one looks better than it is. The live record does not track these rules; only paper trading can confirm one.</p>";
+  }
+
+  function show(key) {
+    const h = rep.horizons[key], t3 = h.top["3"], live = rep.live[key];
+    const top = Object.entries(rep.stocks).filter(([, s]) => s[key]).sort((a, b) => a[1][key][1] - b[1][key][1]).slice(0, 20);
+    document.querySelectorAll("#ml-tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === key));
+    $("ml-body").innerHTML = `
+      <div class="kpi-row">
+        ${kpi("Verdict", ML.verdict(h).replace(": research only", ""), `${Object.values(h.checks).filter(Boolean).length} of ${Object.keys(h.checks).length} checks`)}
+        ${kpi("Top 3, a year", pct(t3.model_cagr_pct), "after costs, backtest")}
+        ${kpi("NIFTY 50, a year", pct(t3.nifty_cagr_pct), "with dividends")}
+        ${kpi("Worst fall, top 3", pct(t3.daily_max_dd_pct), "limit 35%", t3.daily_max_dd_pct > 35 ? "dn" : "up")}
+        ${kpi("Ranking skill", h.ic, `0 is none · momentum ${h.momentum_ic}`)}
+        ${kpi("Live record", live.closed ? pct(live.avg_pct) : "—", `${live.closed} closed · ${live.open} open`)}
+      </div>
+      <div class="g2">
+        <div>${card("Tests", table(["Check", "Result"], Object.entries(h.checks).map(([n, ok]) => [n, ok ? '<span class="ml-pass">Yes</span>' : '<span class="ml-fail">No</span>'])))}
+             ${card("What happened by score (10 is best)", table(["Score", "Beat typical share", "Rose", "Median move"], h.buckets.slice().reverse().map(b => [b.bucket, pct(b.beat_pct), pct(b.up_pct), pct(b.median_pct)])))}</div>
+        <div>${card("Top 20 on " + rep.asof + (h.passed ? "" : " · research only"), table(["Rank", "Share", "Last close"], top.map(([n, s]) => [s[key][1], ML.esc(n), "₹" + s.close])))}</div>
+      </div>
+      ${card('Year by year, top 3 (<span style="color:var(--blue)">model</span> and NIFTY 50)', bars(t3.yearly))}
+      ${card("Holding rules compared", rules(h))}
+      <p class="dim">${h.label}: ${h.periods} separate periods, ${h.from} to ${h.to}. Cost ${h.cost_pct}% a round trip. Backtests are past results and do not promise returns.</p>`;
+  }
+
+  $("ml-sub").textContent = `NSE prices to ${rep.asof} · ${rep.universe} most traded shares`;
+  $("ml-warn").innerHTML = ML.warnings(rep);
+  $("ml-tabs").innerHTML = ML.KEYS.map(k => `<button class="btn btn-ghost btn-sm" role="tab" data-k="${k}">${rep.horizons[k].label} · ${ML.verdict(rep.horizons[k]).replace(": research only", "")}</button>`).join("");
+  $("ml-tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.k); });
+  $("ml-q").addEventListener("input", e => { $("ml-one").innerHTML = e.target.value.trim() ? ML.symbolTable(rep, e.target.value) : ""; });
+  show("medium");
+})();
+</script>
+{% endblock %}

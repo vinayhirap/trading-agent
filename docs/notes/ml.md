@@ -42,3 +42,14 @@ dashboard. Failures show on the ML panels. Live calls are recorded at most once 
 
 ## Not tested
 Windows, the `.ps1` file, real files from NSE after the snapshot, Angel One data, holdings chips with real holdings.
+
+## Holding rules (history to 26 Oct 2026, Rs 25,000, 3 positions, chosen on 2012-2019 only)
+| Horizon | Chosen rule | To 2019: a year / worst fall | From 2020: a year / worst fall |
+|---|---|---|---|
+| 2 weeks | keep while in best tenth | 24.7% / 41.3% | 15.5% / 47.5% (plain top 3: 3.5% / 53.9%) |
+| 3 months | skip most volatile third | 22.5% / 43.6% | 15.7% / 61.4% (worse than plain) |
+| 1 year | skip most volatile third | 13.6% / 64.6% | 10.2% / 45.0% |
+
+Seven rules were tried. A cash-in-weak-market rule did not help. NIFTY itself fell 38% from 2020, so no verdict changed.
+Ideas taken from Qlib (hold and replace few) and public NSE momentum repos (market filter); no code copied.
+The page is `web/templates/ml.html`, saved by `scripts/build_ml_page.py`; run it after changing the layout.

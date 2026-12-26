@@ -94,3 +94,20 @@ def test_auto_update_carries_on_and_records_a_failed_step(tmp_path):
     result = auto_ml.run(steps, tmp_path / "status.json", tmp_path / "auto.log")
     assert result["failed"] == ["bad"]
     assert "ran" in (tmp_path / "auto.log").read_text()
+
+
+def test_holding_rules():
+    from src.ml import strategy
+    day = pd.DataFrame({"symbol": list("ABCDEFGHIJKLMNOPQRST"), "score": np.arange(20, 0, -1.0),
+                        "vol": [0.9] + [0.1] * 19, "breadth": 0.7})
+    assert strategy.pick(day, [], {"n": 3}) == ["A", "B", "C"]
+    assert strategy.pick(day, [], {"n": 3, "calm": True}) == ["B", "C", "D"]
+    assert strategy.pick(day, ["B", "Z"], {"n": 3, "keep": True}) == ["B", "A", "C"]
+    assert strategy.pick(day.assign(breadth=0.3), ["A"], {"n": 3, "market": True}) == []
+
+
+def test_saved_ml_page_has_the_shared_layout():
+    from scripts import build_ml_page
+    html = build_ml_page.render()
+    assert 'class="sidebar"' in html and 'id="ml-tabs"' in html
+    assert html.index("/static/ml/common.js") < html.index("ML.load()")
