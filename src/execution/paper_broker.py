@@ -12,13 +12,15 @@ This is your default execution engine. Switch to LiveBroker only after
 3+ months of profitable paper trading.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 import json
+import os
 from loguru import logger
 
 from src.risk.costs import leg_charges
+from src.risk.protections import entry_block
 from src.risk.models import TradeOrder, OrderStatus, OrderSide
 
 
@@ -71,6 +73,7 @@ class PaperPortfolio:
     closed_trades:  list = field(default_factory=list)
     daily_pnl:      dict = field(default_factory=dict)   # IST date -> realised net P&L
     total_charges:  float = 0.0
+    dd_reviewed:    int = 0      # closed trades already reviewed after a drawdown lock
 
 
 class PaperBroker:
@@ -108,13 +111,20 @@ class PaperBroker:
 
     # ── Main execute method ───────────────────────────────────────────────────
 
-    def execute(self, order: TradeOrder, current_price: float) -> ExecutionRecord:
+    def execute(self, order: TradeOrder, current_price: float, on: str | None = None) -> ExecutionRecord:
         """
         Simulate execution of an approved TradeOrder.
         Returns an ExecutionRecord with full cost breakdown.
         """
         if order.status != OrderStatus.APPROVED:
             raise ValueError(f"Cannot execute non-approved order: {order.status}")
+
+        if order.side == OrderSide.BUY:
+            blocked = entry_block(self.portfolio.closed_trades, self.portfolio.initial_capital,
+                                  order.symbol, date.fromisoformat(_today_ist()),
+                                  self.portfolio.dd_reviewed)
+            if blocked:
+                raise ValueError(blocked)
 
         # Simulate slippage — buy fills slightly higher, sell slightly lower
         if order.side == OrderSide.BUY:
@@ -147,7 +157,7 @@ class PaperBroker:
                 raise ValueError(f"Cannot sell {order.quantity} {order.symbol}: holding {held}")
             net_cost = trade_value - charges["total"]
             self.portfolio.cash += net_cost
-            self._close_position(order.symbol, order.quantity, fill_price, charges["total"])
+            self._close_position(order.symbol, order.quantity, fill_price, charges["total"], on)
 
         record = ExecutionRecord(
             execution_id    = str(uuid.uuid4())[:8],
@@ -200,6 +210,49 @@ class PaperBroker:
             )
             done.append(self.execute(order, current_price=fill_at))
         return done
+
+    def missed_exits(self, bars: dict, apply: bool = False) -> list[dict]:
+        """
+        Stops and targets reached while the dashboard was closed, from daily candles.
+        Only days AFTER the entry day count: the order of prices within that day is unknown.
+        """
+        found = []
+        for symbol, pos in list(self.portfolio.positions.items()):
+            df = bars.get(symbol)
+            stop, target = pos.get("stop_loss") or 0, pos.get("target_price") or 0
+            if df is None or df.empty:
+                continue
+            opened = datetime.fromisoformat(pos["opened_at"]).astimezone(
+                timezone(timedelta(hours=5, minutes=30))).date()
+            for day, bar in df.iterrows():
+                if day.date() <= opened:
+                    continue
+                if stop and bar["low"] < 0.7 * stop:
+                    found.append({"symbol": symbol, "date": str(day.date()), "price": None,
+                                  "note": "price far below the stop: check for a split or bonus by hand"})
+                    break
+                if stop and bar["low"] <= stop:          # stop first: pessimistic
+                    price, note = min(bar["open"], stop), "stop"
+                elif target and bar["high"] >= target:
+                    price, note = target, "target"
+                else:
+                    continue
+                found.append({"symbol": symbol, "date": str(day.date()),
+                              "price": round(float(price), 2), "note": note})
+                if apply:
+                    self.execute(TradeOrder(
+                        order_id=str(uuid.uuid4())[:8], symbol=symbol,
+                        created_at=datetime.now(timezone.utc), side=OrderSide.SELL,
+                        quantity=pos["quantity"], entry_price=float(price), stop_loss=stop,
+                        target_price=target, status=OrderStatus.APPROVED, confidence=0.0,
+                    ), current_price=float(price), on=str(day.date()))
+                break
+        return found
+
+    def mark_reviewed(self) -> None:
+        """Lift a drawdown lock after the owner has looked at the trades."""
+        self.portfolio.dd_reviewed = len(self.portfolio.closed_trades)
+        self._save()
 
     # ── Portfolio queries ─────────────────────────────────────────────────────
 
@@ -285,7 +338,8 @@ class PaperBroker:
             "opened_at":     (old or {}).get("opened_at", datetime.now(timezone.utc).isoformat()),
         }
 
-    def _close_position(self, symbol: str, quantity: int, fill_price: float, charges: float) -> None:
+    def _close_position(self, symbol: str, quantity: int, fill_price: float, charges: float,
+                        on: str | None = None) -> None:
         pos = self.portfolio.positions[symbol]
         share = quantity / pos["quantity"]
         entry_charges = pos.get("entry_charges", 0.0) * share
@@ -294,13 +348,13 @@ class PaperBroker:
             "symbol": symbol, "side": "BUY", "quantity": quantity,
             "entry_price": pos["entry_price"], "exit_price": fill_price,
             "pnl": round(pnl, 2), "pnl_pct": round(pnl / (pos["entry_price"] * quantity) * 100, 2),
-            "charges": round(charges + entry_charges, 2), "date": _today_ist(),
+            "charges": round(charges + entry_charges, 2), "date": on or _today_ist(),
         })
         pos["quantity"]     -= quantity
         pos["entry_charges"] = pos.get("entry_charges", 0.0) - entry_charges
         if pos["quantity"] <= 0:
             del self.portfolio.positions[symbol]
-        day = _today_ist()
+        day = on or _today_ist()
         self.portfolio.daily_pnl[day] = self.portfolio.daily_pnl.get(day, 0.0) + pnl
         logger.info(f"Position reduced: {symbol} net PnL=₹{pnl:+.2f}")
 
@@ -316,6 +370,7 @@ class PaperBroker:
                 closed_trades=data.get("closed_trades", []),
                 daily_pnl=data.get("daily_pnl") if isinstance(data.get("daily_pnl"), dict) else {},
                 total_charges=data.get("total_charges", 0),
+                dd_reviewed=data.get("dd_reviewed", 0),
             )
             logger.debug(f"Loaded paper portfolio: ₹{p.cash:,.0f} cash, "
                         f"{len(p.positions)} positions")
@@ -323,7 +378,9 @@ class PaperBroker:
         return PaperPortfolio(cash=initial_capital, initial_capital=initial_capital)
 
     def _save(self) -> None:
-        with open(self.LOG_PATH, "w") as f:
+        # write beside, then swap: a crash mid-write must not destroy the ledger
+        part = self.LOG_PATH.with_name(self.LOG_PATH.name + ".part")
+        with open(part, "w") as f:
             json.dump({
                 "cash":            self.portfolio.cash,
                 "initial_capital": self.portfolio.initial_capital,
@@ -332,7 +389,11 @@ class PaperBroker:
                 "closed_trades":   self.portfolio.closed_trades,
                 "daily_pnl":       self.portfolio.daily_pnl,
                 "total_charges":   self.portfolio.total_charges,
+                "dd_reviewed":     self.portfolio.dd_reviewed,
             }, f, indent=2, default=str)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(part, self.LOG_PATH)
 
     def _record_to_dict(self, r: ExecutionRecord) -> dict:
         return {

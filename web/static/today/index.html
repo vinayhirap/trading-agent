@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today</title>
+<style>
+:root{color-scheme:dark}body{margin:0 auto;max-width:920px;padding:18px;background:#06060c;color:#e2e2f0;font:14px system-ui,sans-serif}
+a{color:#4488ff}h2{font-size:16px;margin:0 0 8px}.box{border:1px solid #333350;border-radius:8px;padding:12px;margin:12px 0}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{padding:5px 8px;border-bottom:1px solid #222238;text-align:left;vertical-align:top}
+.bad{color:#ff6b6b}.good{color:#4cd98a}.warn{color:#ffb020}.dim{color:#9a9ab8}svg{display:block}
+</style></head><body>
+<a href="/">Back to dashboard</a><h1>Today</h1>
+<div id="out" aria-live="polite">Loading…</div>
+<script>
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const table = (head, rows) => rows.length ? `<div class="wrap"><table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${
+  rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>` : '<p class="dim">None.</p>';
+const box = (title, body) => `<div class="box"><h2>${title}</h2>${body}</div>`;
+function chart(v, stop) {
+  const lo = Math.min(...v, stop), hi = Math.max(...v, stop), y = p => (58 - (p - lo) / (hi - lo || 1) * 56).toFixed(1);
+  const pts = v.map((p, i) => `${(i / (v.length - 1) * 200).toFixed(1)},${y(p)}`).join(" ");
+  return `<svg width="200" height="60" role="img" aria-label="Recent closes, red line is the stop"><polyline fill="none" stroke="#4488ff" points="${pts}"/>
+    <line x1="0" x2="200" y1="${y(stop)}" y2="${y(stop)}" stroke="#ff6b6b" stroke-dasharray="4"/></svg>`;
+}
+(async () => {
+  const out = document.getElementById("out");
+  let d;
+  try {
+    const r = await fetch("today.json", {cache: "no-store"});
+    if (!r.ok) throw 0;
+    d = await r.json();
+  } catch (e) { out.textContent = "No data yet. Run win\\today.ps1, then reload."; return; }
+  const m = d.market, j = d.journal, t = d.tested;
+  let html = `<p class="dim">Made ${esc(d.made)}. Prices: Yahoo daily${d.rule ? " and the local NSE store" : ""}. Not live.</p>`;
+  if (d.notes.length) html += box("Warnings", d.notes.map(n => `<p class="warn">${esc(n)}</p>`).join(""));
+  html += box("Market", m ? `NIFTY 50 closed at ${esc(m.nifty)} on ${esc(m.date)}, <b class="${m.uptrend ? "good" : "bad"}">${
+    m.uptrend ? "above" : "below"}</b> its 200-day average (${esc(m.avg200)}).` : '<span class="bad">No market data.</span>');
+  html += box("Candidates", (d.blocked ? `<p class="bad">${esc(d.blocked)}</p>` : "") + (d.rule
+    ? table(["Share", "Last close", "Stop", "Qty", "Loss at stop", "Last 120 days"], d.candidates.map(c =>
+        [esc(c.symbol), "₹" + c.close, "₹" + c.stop, c.quantity, "₹" + c.loss_at_stop_rs, chart(c.chart, c.stop)]))
+      + `<p class="dim">Rule: ${esc(d.rule)}. It passed a backtest, which does not promise a profit. Paper trade only.</p>`
+    : '<p class="warn">No rule has passed, so no share is suggested.</p>'));
+  html += box("Tests", t ? table(["Rule", "Result", "CAGR", "NIFTY", "Max fall", "Trades"], t.rules.map(r => [esc(r.rule),
+      r.passed ? '<span class="good">Passed</span>' : `<span class="bad">Failed</span><div class="dim">${r.reasons.map(esc).join("; ")}</div>`,
+      r.cagr + "%", r.nifty + "%", r.drawdown + "%", r.trades]))
+      + `<p class="dim">Run ${esc(t.when)} on ${esc(t.source)} data to ${esc(t.data_to)}. Settings ever tried: ${esc(t.settings_ever_tried)}.</p>`
+    : '<p class="dim">Not tested yet. Run win\\baselines.ps1.</p>');
+  html += box("Open paper positions", table(["Share", "Qty", "Entry", "Stop"],
+    d.positions.map(p => [esc(p.symbol), p.quantity, "₹" + p.entry, "₹" + p.stop])));
+  html += box("Ready for real money?", `<p class="${j.ready ? "good" : "bad"}"><b>${j.ready ? "Paper criteria met." : "No."}</b></p>`
+    + table(["Check", "Met"], Object.entries(j.checks).map(([n, ok]) => [esc(n), ok ? '<span class="good">Yes</span>' : '<span class="bad">No</span>']))
+    + `<p>${j.closed} closed trades over ${j.days} days. Net ₹${j.net_rs}. Expectancy ${j.expectancy_rs === null ? "none yet" : "₹" + j.expectancy_rs}. Worst fall ${j.max_drawdown_pct}%.</p>`);
+  html += box("Journal", table(["Date", "Share", "Qty", "Entry", "Exit", "Net"], j.recent.map(x =>
+    [esc(x.date), esc(x.symbol), x.quantity, "₹" + x.entry_price, "₹" + x.exit_price,
+     `<span class="${x.pnl > 0 ? "good" : "bad"}">₹${x.pnl}</span>`])));
+  out.innerHTML = html;
+})();
+</script></body></html>
