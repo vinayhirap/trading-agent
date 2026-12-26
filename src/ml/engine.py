@@ -297,6 +297,7 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
     def prepare():
         log("Reading price history ...")
         frames = list(mldata.stocks(snapshot, store_dir))
+        log(f"Missed demergers corrected: {sum(df.attrs.get('demergers', 0) for _, _, df in frames)}")
         days = pd.concat([f[2]["date"] for f in frames]).value_counts()
         calendar = pd.DatetimeIndex(sorted(days[days >= 100].index))
         closes = {sym: df.set_index("date")["close"] for sym, _, df in frames}

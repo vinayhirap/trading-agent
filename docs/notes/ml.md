@@ -53,3 +53,17 @@ Windows, the `.ps1` file, real files from NSE after the snapshot, Angel One data
 Seven rules were tried. A cash-in-weak-market rule did not help. NIFTY itself fell 38% from 2020, so no verdict changed.
 Ideas taken from Qlib (hold and replace few) and public NSE momentum repos (market filter); no code copied.
 The page is `web/templates/ml.html`, saved by `scripts/build_ml_page.py`; run it after changing the layout.
+
+## Missed demergers (27 Dec 2026)
+`src/ml/data.py` corrects 58 demergers (26 in universe stocks) listed in `data/nse/snapshot_check.csv`,
+only where the snapshot fell more than the store and NSE lists a scheme. No verdict changed.
+
+| Top 3 / top 20 a year | before | after |
+|---|---|---|
+| 2 weeks | 2.4 / 3.3% | 3.9 / 3.2% |
+| 3 months | 25.7 / 25.3% | 21.4 / 25.7% |
+| 1 year | 13.2 / 21.0% | 11.9 / 19.9% |
+
+Open, High, data area: most of the other 47 disagreements are splits or bonuses that the NSE store failed to apply
+(e.g. SINTEX 2017-05-25, CGPOWER 2016-03-15, several ETFs). Re-run `scripts/nse_snapshot_check.py` after fixing.
+Skipped as unconfirmed (no scheme listed): GATECH 2017-01-10, HEGAM 2026-09-07, VERTOZ 2025-07-11.

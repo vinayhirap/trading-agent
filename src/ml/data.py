@@ -38,6 +38,47 @@ def _recent(data_dir: Path) -> pd.DataFrame:
     return nse_store.load_prices(data_dir=data_dir)
 
 
+def demergers(snapshot: Path, store_dir: Path) -> dict:
+    """Demergers the snapshot missed: {symbol: [(ex_date, factor, snapshot_move)]}.
+
+    Taken from data/nse/snapshot_check.csv (scripts/nse_snapshot_check.py). A row counts only if the
+    snapshot fell more than the store, the store's move is ordinary, and NSE lists a scheme of
+    arrangement then. Other disagreements are splits or bonuses where the store is the side that is off.
+    """
+    found, actions = store_dir / "snapshot_check.csv", snapshot / "actions" / "actions.parquet"
+    if not found.exists() or not actions.exists():
+        return {}
+    rows = pd.read_csv(found, parse_dates=["date"])
+    rows = rows[(rows["issue"] == "adjusted_move") & (rows["snapshot"] < rows["store"])
+                & rows["store"].between(0.7, 1.25)]
+    acts = pd.read_parquet(actions, columns=["symbol", "ex_date", "type"])
+    schemes = acts[acts["type"] == "SCHEME"]
+    out = {}
+    for r in rows.itertuples():
+        near = (schemes["symbol"] == r.symbol) & ((pd.to_datetime(schemes["ex_date"]) - r.date).abs().dt.days <= 7)
+        if near.any():
+            out.setdefault(r.symbol, []).append((r.date, r.snapshot / r.store, r.snapshot))
+    return out
+
+
+def adjust_demergers(df: pd.DataFrame, events: list) -> int:
+    """Scale prices before each ex-date, in place. Skips a date the snapshot has since corrected."""
+    done = 0
+    for day, factor, seen in events:
+        at = df.index[df["date"] == day]
+        if not len(at) or at[0] == 0:
+            continue
+        i = at[0]
+        if abs(df.at[i, "close"] / df.at[i - 1, "close"] / seen - 1) > 0.01:
+            continue
+        before = df.index < i
+        for c in ("open", "high", "low", "close"):
+            df.loc[before, c] *= factor
+        df.loc[before, "volume"] /= factor
+        done += 1
+    return done
+
+
 def splice(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
     """Append newer rows. Old prices are rescaled on the last shared day, so a later split leaves no gap."""
     if new.empty:
@@ -65,6 +106,7 @@ def stocks(snapshot: Path = SNAPSHOT, store_dir: Path = nse_store.DATA_DIR):
     master = pd.read_parquet(snapshot / "symbol_master.parquet")
     master = master[~master["is_sme"].astype(bool)]
     recent = _recent(store_dir)
+    missed = demergers(snapshot, store_dir)
     by_symbol = dict(tuple(recent.groupby("symbol"))) if len(recent) else {}
     files = {p.stem.lower(): p for p in (snapshot / "store").glob("*.parquet")}
     for row in master.itertuples():
@@ -77,9 +119,12 @@ def stocks(snapshot: Path = SNAPSHOT, store_dir: Path = nse_store.DATA_DIR):
         df["volume"] = df["volume"] * df["adj_factor"]
         df["raw_close"] = df["close"] * df["adj_factor"]     # the price actually quoted that day
         df = df.drop(columns="adj_factor")
+        df.attrs["demergers"] = adjust_demergers(df, missed.get(row.symbol, []))
         new = by_symbol.get(row.symbol)
         if new is not None:
+            applied = df.attrs["demergers"]
             df = splice(df, new.sort_values("date"))
+            df.attrs["demergers"] = applied
         yield row.symbol, row.status, df
 
 

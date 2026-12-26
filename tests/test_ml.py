@@ -111,3 +111,24 @@ def test_saved_ml_page_has_the_shared_layout():
     html = build_ml_page.render()
     assert 'class="sidebar"' in html and 'id="ml-tabs"' in html
     assert html.index("/static/ml/common.js") < html.index("ML.load()")
+
+
+def test_only_confirmed_demergers_are_applied(tmp_path):
+    (tmp_path / "actions").mkdir()
+    day = pd.Timestamp("2020-06-01")
+    pd.DataFrame({"symbol": ["A", "C"], "ex_date": [day, day], "type": ["SCHEME", "SPLIT"]}) \
+        .to_parquet(tmp_path / "actions" / "actions.parquet")
+    pd.DataFrame({"symbol": ["A", "B", "C"], "date": [day] * 3, "issue": "adjusted_move",
+                  "snapshot": [0.6, 0.6, 1.0], "store": [1.0, 1.0, 0.1], "in_universe": True}) \
+        .to_csv(tmp_path / "snapshot_check.csv", index=False)
+    assert list(data.demergers(tmp_path, tmp_path)) == ["A"]
+
+
+def test_demerger_adjustment_changes_only_the_missed_move():
+    df = pd.DataFrame({"date": pd.bdate_range("2020-05-28", periods=4), "open": [100, 100, 60, 61.0],
+                       "high": [100, 100, 60, 61.0], "low": [100, 100, 60, 61.0],
+                       "close": [100, 100, 60, 61.0], "volume": 10.0})
+    events = [(df["date"][2], 0.6, 0.6)]
+    assert data.adjust_demergers(df, events) == 1
+    assert np.allclose(df["close"], [60, 60, 60, 61])
+    assert data.adjust_demergers(df, events) == 0          # already corrected: not applied twice
