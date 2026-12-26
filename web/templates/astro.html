@@ -16,6 +16,7 @@
 <div class="page-hd"><div><div class="page-title">Astrology</div>
   <div class="page-sub">NIFTY 50 readings from the sidereal sky. Research only; no orders use this.</div></div></div>
 <div class="a-verdict" id="a-verdict" role="status">Loading…</div>
+<h3>Expected NIFTY range</h3><div class="a-scroll" id="a-range">Appears after the next update.</div>
 <h3>Signals by time frame</h3><div class="a-scroll" id="a-sig">Run <code>python scripts/astro_backtest.py</code> to make them.</div>
 <h3>Planetary time windows, next 5 sessions</h3><div class="a-scroll" id="a-hourly"></div>
 <h3>Using overnight US markets</h3><div class="a-scroll" id="a-us">Appears after the next update.</div>
@@ -86,6 +87,9 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "t
   const o = rep && rep.outlook;
   if (o) {
     const right = (said, move) => said === "NO VIEW" ? "—" : (said === "UP") === (move > 0) ? "right" : "wrong";
+    if (o.ranges) $("a-range").innerHTML = `<p>From ${esc(o.close)} on ${esc(o.asof)}. This says how far the close may move, not which way. About 1 close in 5 lands outside.</p>` +
+      table(["Time frame", "By the close of", "Low", "High", "Either side", "Held in the past", "Held since 2023"],
+        o.ranges.map(r => [esc(r.horizon), esc(r.to), r.low, r.high, r.pct + "%", r.held_all + "%", r.held_recent + "%"]));
     $("a-sig").innerHTML = `<p>From the NIFTY close of ${esc(o.close)} on ${esc(o.asof)}. Hit rates are since 2023. Updated ${esc(rep.updated || "by hand")}.</p>` +
       table(["Time frame", "Method", "Signal", "Covers", "Hit rate", "Always UP", "Return a year", "Buy and hold", "Use it?"],
         o.rows.map(r => [esc(r.horizon), esc(r.method), dir(r.signal), esc(r.from) + " to " + esc(r.to), r.recent.hit + "%", r.recent.always_up + "%",

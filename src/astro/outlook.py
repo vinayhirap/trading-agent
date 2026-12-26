@@ -50,12 +50,32 @@ def measure(close: pd.Series, signal: np.ndarray, n: int, since: str) -> dict:
             "buy_hold": backtest.long_flat(ret, np.ones(len(ret), bool))["cagr"]}
 
 
+def ranges(close: pd.Series) -> list[dict]:
+    """How far, not which way: a band meant to hold 8 moves in 10, built from past prices only."""
+    vol = close.pct_change().ewm(alpha=0.06, min_periods=60).std()  # recent days count most
+    out = []
+    for horizon, n in HORIZONS.items():
+        unit = vol * np.sqrt(n)
+        actual = (close.shift(-n) / close - 1).abs()
+        # the multiplier at each close comes only from windows that had already finished
+        width = unit * (actual / unit).shift(n).expanding(250).quantile(0.8)
+        done = actual.notna() & width.notna()
+        inside = (actual <= width)[done]
+        recent = inside[inside.index >= backtest.SPLIT]
+        now, last = float(width.iloc[-1]), float(close.iloc[-1])
+        out.append({"horizon": horizon, "to": str(next_sessions(close.index[-1].date(), n)[-1]),
+                    "low": round(last * (1 - now)), "high": round(last * (1 + now)), "pct": round(now * 100, 2),
+                    "held_all": round(float(inside.mean() * 100), 1),
+                    "held_recent": round(float(recent.mean() * 100), 1) if len(recent) else None})
+    return out
+
+
 def run(bars: pd.DataFrame, log: list | None = None, now: datetime | None = None) -> dict:
     """now (IST): a signal is recorded as live only before its first session opens."""
     close = bars["close"]
     scores = np.array([engine.score(engine.features(d.date()))[0] for d in close.index])
     asof = close.index[-1].date()
-    out = {"asof": str(asof), "close": round(float(close.iloc[-1]), 2), "rows": []}
+    out = {"asof": str(asof), "close": round(float(close.iloc[-1]), 2), "rows": [], "ranges": ranges(close)}
     log = list(log or [])
     seen = {(x["asof"], x["horizon"], x["method"]) for x in log}
     for horizon, n in HORIZONS.items():

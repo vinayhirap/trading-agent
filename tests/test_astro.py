@@ -118,3 +118,16 @@ def test_windows_follow_the_sky_and_only_new_sessions_are_scored():
     got = slots.forward(model, bars)
     assert got["calls"] == len(w) and got["hit"] == 100.0
     assert slots.forward(model, bars.iloc[:0], got["seen"])["calls"] == len(w)
+
+
+def test_range_holds_about_eight_in_ten_without_later_prices():
+    from src.astro import outlook
+
+    idx = pd.bdate_range("2015-01-01", periods=2500)
+    close = pd.Series(10_000 * np.cumprod(1 + np.random.default_rng(3).normal(0, 0.01, 2500)), index=idx)
+    full = outlook.ranges(close)
+    assert all(70 < r["held_all"] < 90 and r["low"] < close.iloc[-1] < r["high"] for r in full)
+    changed = close.copy()
+    changed.iloc[2000:] *= np.linspace(1, 3, 500)
+    assert outlook.ranges(close.iloc[:2000]) == outlook.ranges(changed.iloc[:2000])
+    assert outlook.ranges(close.iloc[:2000])[0]["pct"] != outlook.ranges(changed)[0]["pct"]

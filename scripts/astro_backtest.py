@@ -81,6 +81,9 @@ if model:
 tmp = path.with_suffix(".tmp")
 tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
 tmp.replace(path)  # an interrupted run cannot leave half a record
+for r in report["outlook"]["ranges"]:
+    print(f"range {r['horizon']:8} to {r['to']}: {r['low']} to {r['high']}  held {r['held_all']}% "
+          f"(since 2023 {r['held_recent']}%)")
 for r in report["outlook"]["rows"]:
     print(f"{r['horizon']:8} {r['method']:14} {r['signal']:8} {r['from']} to {r['to']}  "
           f"hit {r['recent']['hit']}% (always UP {r['recent']['always_up']}%)  edge={r['edge']}")

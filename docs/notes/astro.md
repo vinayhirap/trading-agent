@@ -72,3 +72,6 @@ Next: after 50 or more finished live signals, compare them with always UP after 
 ## 27 Dec 2026, planetary windows replace clock hours (owner's request)
 - Windows end at planetary-hour changes, Rahu Kaal edges and Moon nakshatra or tithi changes. Second method tried on
   the same intraday history. Live scoring uses Yahoo 5-minute bars.
+
+## 27 Dec 2026, expected range
+- `outlook.ranges`: 80% band for 1 day, 1 week, 1 month from recent volatility; past prices only. How far, not which way.
