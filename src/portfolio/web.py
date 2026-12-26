@@ -1,0 +1,51 @@
+"""API for the My Holdings page."""
+import asyncio
+
+from fastapi import APIRouter
+
+from src.portfolio import analysis
+from src.portfolio.groww_api import GrowwError, credentials, fetch_holdings
+from src.portfolio.groww_connector import GrowwConnector
+from web.safety import SafeJSONResponse
+
+router = APIRouter(prefix="/api/holdings", default_response_class=SafeJSONResponse)
+_lock = asyncio.Lock()
+
+
+def refresh() -> dict:
+    connector, note = GrowwConnector(), ""
+    if credentials():
+        try:
+            holdings = fetch_holdings()
+            if holdings:
+                connector._holdings = holdings
+                connector._save()
+            else:
+                note = "Groww returned no holdings; showing the saved list."
+        except GrowwError as e:
+            note = f"{e} Showing the saved list."
+    else:
+        note = "Groww keys are not set in .env; showing the saved list."
+    if not connector._holdings:
+        raise RuntimeError(note or "No holdings found.")
+    report = {**analysis.build(connector._holdings), "note": note}
+    analysis.save(report)
+    return report
+
+
+@router.get("")
+async def get_report():
+    return {"ok": True, "report": analysis.load()}
+
+
+@router.post("/refresh")
+async def post_refresh():
+    if _lock.locked():
+        return {"ok": False, "error": "A refresh is already running."}
+    async with _lock:
+        try:
+            return {"ok": True, "report": await asyncio.to_thread(refresh)}
+        except RuntimeError as e:
+            return {"ok": False, "error": str(e)}
+        except Exception as e:
+            return {"ok": False, "error": f"Refresh failed ({type(e).__name__})."}

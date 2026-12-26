@@ -1,0 +1,59 @@
+"""My holdings analysis and API. Synthetic prices only."""
+from datetime import date
+
+import numpy as np
+import pandas as pd
+from fastapi.testclient import TestClient
+
+from src.portfolio import analysis
+
+IDX = pd.bdate_range("2025-01-01", periods=420)
+
+
+def frame(start, end):
+    return pd.DataFrame({"close": np.linspace(start, end, 420), "volume": 1e6}, index=IDX)
+
+
+def facts(profit=20.0, results=None):
+    info = {"revenueGrowth": .2, "earningsGrowth": .2, "returnOnEquity": .2, "operatingMargins": .2,
+            "debtToEquity": 10, "trailingPE": 20}
+    return {"info": info, "quarter": {"ended": "2026-09-30", "profit_yoy": profit},
+            "next_results": results, "news": []}
+
+
+HOLD = {"symbol": "ABC", "quantity": 10, "avg_buy_price": 100}
+
+
+def run(profit=20.0, group=0.0, results=None):
+    return analysis.analyse(HOLD, frame(100, 300), frame(100, 110)["close"], facts(profit, results),
+                            0.1, group, today=date(2026, 12, 26))
+
+
+def test_verdict_and_downgrades():
+    assert run()["verdict"] == "CAN ADD"
+    assert run(profit=-5)["verdict"] == "HOLD"
+    assert run(group=0.4)["verdict"] == "HOLD"
+
+
+def test_check_date_is_after_results_or_in_30_days():
+    assert run()["check_on"] == "2027-01-25"
+    assert run(results="2027-01-10")["check_on"] == "2027-01-11"
+
+
+def test_build_flags_group_concentration():
+    holdings = [{"symbol": s, "quantity": 1, "avg_buy_price": 100} for s in ("ADANIENT", "ADANIPOWER", "XYZ", "PQR", "LMN")]
+    report = analysis.build(holdings, lambda s, d: frame(100, 200), lambda s: facts())
+    assert any("Adani group companies are 40%" in w for w in report["warnings"])
+
+
+def test_api_serves_cache_and_reports_errors(monkeypatch, tmp_path):
+    import web.main
+    from src.portfolio import web as holdings_web
+    monkeypatch.setattr(analysis, "CACHE", tmp_path / "a.json")
+    client = TestClient(web.main.app)
+    assert client.get("/api/holdings").json() == {"ok": True, "report": None}
+    analysis.save({"rows": [], "note": "<script>"})
+    assert "<" not in client.get("/api/holdings").json()["report"]["note"]
+    monkeypatch.setattr(holdings_web, "refresh", lambda: (_ for _ in ()).throw(RuntimeError("no data")))
+    assert client.post("/api/holdings/refresh").json() == {"ok": False, "error": "no data"}
+    assert client.get("/holdings").status_code == 200

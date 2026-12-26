@@ -51,3 +51,4 @@ data/portfolio_review.csv
 data/swing_report.json
 # NSE downloads (redistribution restricted)
 data/nse/
+data/portfolio_analysis.json

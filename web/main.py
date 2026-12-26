@@ -548,6 +548,7 @@ PAGES = [
     ("fii_dii",       "/fii-dii",       "📡", "FII/DII",         "Institutional money flow tracker"),
     ("options_oi",    "/options-oi",    "📐", "Options OI",      "Open interest and max pain"),
     ("regime",        "/regime",        "🌐", "Market Regime",   "HMM regime detection"),
+    ("holdings",      "/holdings",      "💼", "My Holdings",     "Long-term review of Groww holdings"),
     ("system_health", "/system-health", "💊", "System Health",   "Phase roadmap and module status"),
 ]
 
@@ -599,6 +600,7 @@ app.add_route("/trade",     page_view("trade"),      methods=["GET"])
 app.add_route("/nsp",       page_view("nsp"),        methods=["GET"])
 app.add_route("/alerts",    page_view("alerts"),     methods=["GET"])
 app.add_route("/portfolio", page_view("portfolio"),  methods=["GET"])
+app.add_route("/holdings",  page_view("holdings"),   methods=["GET"])
 app.add_route("/accuracy",  page_view("accuracy"),   methods=["GET"])
 app.add_route("/backtest",  page_view("backtest"),   methods=["GET"])
 app.add_route("/status",    page_view("status"),     methods=["GET"])
@@ -1769,6 +1771,9 @@ async def api_nsp_action(action: str, request: Request):
 
 
 app.include_router(api)
+
+from src.portfolio.web import router as holdings_router  # noqa: E402
+app.include_router(holdings_router)
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
