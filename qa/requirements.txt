@@ -1,0 +1,2 @@
+# Only for the QA suite. The app does not need this.
+playwright==1.55.0
