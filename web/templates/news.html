@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}News Feed — AI Trading Agent{% endblock %}
+{% block title %}News Feed{% endblock %}
 
 {% block extra_css %}
 .news-card{background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;transition:border-color .2s;cursor:pointer}
@@ -22,8 +22,8 @@
 {% block content %}
 <div class="page-hd">
   <div>
-    <div class="page-title">News Feed</div>
-    <div class="page-sub">Real-time market news · AI sentiment · Impact scoring</div>
+    <div class="page-title">News</div>
+    <div class="page-sub">Headlines with a keyword-based sentiment score. Read the article before acting.</div>
   </div>
   <div class="page-actions">
     <select class="sel" id="filter-sent" onchange="filterNews()">
@@ -149,7 +149,7 @@ function filterNews() {
     const bTxt = bull?"BULLISH":bear?"BEARISH":"NEUTRAL";
     const score= a.score !== undefined ? Math.abs(a.score).toFixed(2) : null;
     const age  = a.published_at ? timeAgo(a.published_at) : "";
-    return `<div class="news-card ${cls}" onclick="window.open('${a.url||"#"}','_blank')">
+    return `<div class="news-card ${cls}" onclick="window.open('${a.url||"#"}','_blank','noopener')">
       <div class="news-title">${a.title||"Untitled"}</div>
       <div class="news-meta">
         <span class="news-src">${a.source||"Unknown"}</span>

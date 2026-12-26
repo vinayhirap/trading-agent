@@ -19,3 +19,30 @@ enforced; daily loss limit counts realised losses only.
 
 Not tested: Windows, live feeds, `.ps1` scripts, network tests. Charts, Options OI, Regime and NSP
 need a review with live data.
+
+## 26 Dec 2026, second pass: front-end rebuild (branch `chat/ui`, base 7d64e6b)
+Checked in Chromium with synthetic prices and signals, no live feed.
+
+Fixed (each of the first five reproduced in the browser first):
+| Severity | Flaw |
+|---|---|
+| Critical | Scanner SELL link crashed the ticket: side stayed BUY and another share's stop was filled in |
+| Critical | Charts showed "HOLD 50%" for every signal (read the wrong field) |
+| High | One-symbol ticks replaced the price map, so prices blanked to "Loading" |
+| High | Scanner sorted lowest score first |
+| High | Order ticket asked for charges 61 times in 3 s (now about 1 a second) |
+| High | Scanner printed US dollar prices with a rupee sign |
+| High | Invented content: Brent = WTI x 1.03, "Powered by Claude" chat, event dampening, Bank Nifty weekly statistic |
+| High | Regime page and dashboard expected different regime names and fields than the server sends |
+
+New: `web/static/js/app.js` (merged price snapshot, pushed signals, redraw at most 5 times a second),
+`web/static/css/app.css`. Removed pages (they redirect): AI chat, News heatmap, System health, Crude oil,
+Market timing. Routes and APIs in `web/main.py` are untouched.
+
+Open, needs `web/main.py` (shared, not edited):
+- High: `/api/fii-dii`, `/api/news`, `/api/events` do network calls inside async routes, which can stall
+  the price stream (from code reading, not measured).
+- Medium: no candle endpoint, so charts depend on TradingView's embed.
+Open elsewhere: signals for gold, silver and crude are computed on US dollar candles (signal engine).
+
+Not tested: Windows, live Angel One feed, TradingView widget loading, news with real articles, `.ps1` scripts.

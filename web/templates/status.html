@@ -1,214 +1,31 @@
 {% extends "base.html" %}
-{% block title %}System Status — AI Trading Agent{% endblock %}
-
-{% block extra_css %}
-.status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
-.status-dot.ok{background:var(--green);box-shadow:0 0 5px var(--green)}
-.status-dot.warn{background:var(--gold)}
-.status-dot.err{background:var(--red)}
-.status-dot.unknown{background:var(--txt-3)}
-.status-row{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg-3);border-radius:5px;margin-bottom:6px}
-{% endblock %}
-
+{% block title %}Status{% endblock %}
 {% block content %}
-<div class="page-hd">
-  <div><div class="page-title">System Status</div>
-  <div class="page-sub">Models · APIs · Data cache · Background services · Connections</div></div>
-  <div class="page-actions">
-    <button class="btn btn-ghost btn-sm" onclick="loadStatus()">↻ Refresh</button>
-    <span class="dim mono" id="status-time" style="font-size:11px">—</span>
-  </div>
-</div>
-
-<!-- System health KPIs -->
-<div class="kpi-row" style="grid-template-columns:repeat(5,1fr);margin-bottom:18px">
-  <div class="kpi"><div class="kpi-lbl">Overall Health</div><div class="kpi-val" id="k-health">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">Live Prices</div><div class="kpi-val" id="k-prices">—</div><div class="kpi-sub">symbols loaded</div></div>
-  <div class="kpi"><div class="kpi-lbl">Stale Prices</div><div class="kpi-val" id="k-stale">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">WebSocket</div><div class="kpi-val" id="k-ws">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">Uptime</div><div class="kpi-val" id="k-uptime">—</div></div>
-</div>
-
-<div class="g2">
-  <!-- Services status -->
+<div class="page-hd"><div><div class="page-title">Status</div>
+  <div class="page-sub">Only things the app can check. A saved key is not proof that the service accepts it.</div></div></div>
+<div class="g2" style="align-items:start">
+  <div class="card"><div class="card-hd">Price feed, by symbol</div><div class="tbl-wrap"><table><thead><tr><th>Symbol</th><th class="r">Price</th><th class="r">Age</th></tr></thead><tbody id="feed"><tr><td colspan="3" class="empty">No prices received.</td></tr></tbody></table></div></div>
   <div class="gap">
-    <div class="card">
-      <div class="card-hd">Background Services</div>
-      <div id="services-list">
-        {% for svc, desc in [
-          ("PriceStore","yfinance polling every 10s"),
-          ("RealtimeAdvisor","Signal generation every 30s"),
-          ("PriceAlertManager","Alert threshold monitoring"),
-          ("DailySummaryScheduler","EOD summary generation"),
-          ("WebSocket Broadcaster","Price push every 1s"),
-        ] %}
-        <div class="status-row" id="svc-{{ loop.index }}">
-          <div class="status-dot unknown" id="dot-{{ loop.index }}"></div>
-          <div style="flex:1">
-            <div style="font-size:12px;font-weight:600;color:var(--txt)">{{ svc }}</div>
-            <div style="font-size:10px;color:var(--txt-3)">{{ desc }}</div>
-          </div>
-          <span class="dim" id="svc-status-{{ loop.index }}" style="font-size:10px">—</span>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-hd">Data Cache — Price Freshness</div>
-      <div id="price-freshness" style="display:flex;flex-direction:column;gap:4px">
-        <div style="color:var(--txt-3);font-size:11px">Loading…</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- API & Models -->
-  <div class="gap">
-    <div class="card">
-      <div class="card-hd">External APIs</div>
-      {% for api_name, note in [
-        ("yfinance","Primary price data — free, 15m delay"),
-        ("Anthropic Claude","AI chat — requires API key in .env"),
-        ("NewsAPI","News feed — requires NEWSAPI_KEY"),
-        ("GNews","News backup — requires GNEWS_KEY"),
-        ("CoinSwitch","Crypto prices — requires API key"),
-        ("Angel One SmartAPI","Live broker — planned integration"),
-        ("Telegram Bot","Alert notifications — requires BOT_TOKEN"),
-      ] %}
-      <div class="status-row" id="api-{{ loop.index }}">
-        <div class="status-dot unknown" id="api-dot-{{ loop.index }}"></div>
-        <div style="flex:1">
-          <div style="font-size:12px;font-weight:600;color:var(--txt)">{{ api_name }}</div>
-          <div style="font-size:10px;color:var(--txt-3)">{{ note }}</div>
-        </div>
-        <span class="dim" id="api-status-{{ loop.index }}" style="font-size:10px">checking…</span>
-      </div>
-      {% endfor %}
-    </div>
-
-    <div class="card">
-      <div class="card-hd">ML Models</div>
-      {% for model, desc in [
-        ("XGBoost","Primary classifier — tabular features"),
-        ("LightGBM","Secondary classifier — faster training"),
-        ("Feature Engineering","42 technical indicators"),
-        ("Triple Barrier Labels","Dynamic ATR-based labeling"),
-        ("Regime Features","8 interaction features"),
-        ("Walk-Forward CV","7-fold chronological splits"),
-      ] %}
-      <div class="status-row">
-        <div class="status-dot unknown ml-dot"></div>
-        <div style="flex:1">
-          <div style="font-size:11px;font-weight:600;color:var(--txt)">{{ model }}</div>
-          <div style="font-size:9px;color:var(--txt-3)">{{ desc }}</div>
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-  </div>
-</div>
-
-<!-- System info -->
-<div class="card" style="margin-top:14px">
-  <div class="card-hd">System Information</div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px" id="sys-info">
-    {% for k,v in [
-      ("Framework","FastAPI + Uvicorn"),
-      ("Frontend","Alpine.js + TradingView"),
-      ("ML Stack","XGBoost + LightGBM"),
-      ("Data","yfinance + Parquet cache"),
-      ("Port","8010"),
-      ("Python","3.10+"),
-    ] %}
-    <div>
-      <div class="kpi-lbl">{{ k }}</div>
-      <div class="mono" style="font-size:12px;color:var(--txt)">{{ v }}</div>
-    </div>
-    {% endfor %}
+    <div class="card"><div class="card-hd">Keys in .env</div><table><tbody id="keys"></tbody></table></div>
+    <div class="card"><div class="card-hd">Model files</div><table><tbody id="models"></tbody></table></div>
   </div>
 </div>
 {% endblock %}
-
 {% block extra_js %}
 <script>
-const startTime = Date.now();
-
-function updateUptime() {
-  const secs = Math.floor((Date.now()-startTime)/1000);
-  const h=Math.floor(secs/3600), m=Math.floor((secs%3600)/60), s=secs%60;
-  const el = document.getElementById("k-uptime");
-  if (el) el.textContent = `${h}h ${m}m ${s}s`;
-}
-setInterval(updateUptime, 1000); updateUptime();
-
-window.addEventListener("prices", e => {
-  const el = document.getElementById("k-ws");
-  if (el) { el.textContent="Connected"; el.className="kpi-val up"; }
-  const prices = Object.keys(e.detail.prices||{}).length;
-  const stale  = Object.values(e.detail.prices||{}).filter(p=>p.stale).length;
-  const pe = document.getElementById("k-prices"); if(pe) pe.textContent = prices;
-  const se = document.getElementById("k-stale");  if(se) { se.textContent=stale; se.className="kpi-val "+(stale>5?"dn":stale>0?"":"up"); }
-  const el2 = document.getElementById("price-freshness");
-  if (el2) {
-    el2.innerHTML = Object.entries(e.detail.prices||{}).slice(0,20).map(([sym,info]) => {
-      const age = info.age||0, pct = Math.min(age/300*100,100);
-      const cls = age<30?"up":age<120?"":"dn";
-      return `<div style="display:flex;align-items:center;gap:8px;padding:3px 0">
-        <span style="width:80px;font-size:10px;font-weight:600;color:var(--txt);font-family:var(--mono-font)">${sym}</span>
-        <div style="flex:1;height:3px;background:var(--bg-4);border-radius:2px">
-          <div style="width:${pct}%;height:100%;background:${age<30?"var(--green)":age<120?"var(--gold)":"var(--red)"};border-radius:2px"></div>
-        </div>
-        <span class="${cls}" style="font-size:9px;width:40px;text-align:right">${age<60?age+"s":Math.floor(age/60)+"m"}</span>
-      </div>`;
-    }).join("");
-  }
-});
-
-async function loadStatus() {
-  document.getElementById("status-time").textContent = "Updated " + new Date().toLocaleTimeString();
-
-  // Only what can be checked is reported
-  const data  = await api("/api/prices");
-  const list  = Object.values(data.prices || {});
-  const fresh = list.filter(p => !p.stale).length;
-  const health = document.getElementById("k-health");
-  health.textContent = !list.length ? "❌ No prices" : fresh === list.length ? "✅ Prices live" : `⚠️ ${fresh}/${list.length} fresh`;
-  health.className   = "kpi-val " + (!list.length ? "dn" : fresh === list.length ? "up" : "");
-  for (let i = 1; i <= 5; i++) {
-    const lbl = document.getElementById(`svc-status-${i}`);
-    if (lbl) lbl.textContent = "Not checked";
-  }
-
-  // API config status — reads actual .env keys from backend
-  const cfg = await api("/api/config-status");
-  const c   = cfg.configured || {};
-  [
-    null,          // yfinance: not checked
-    c.anthropic,   // Anthropic Claude
-    c.news_api,    // NewsAPI
-    c.gnews,       // GNews
-    c.coinswitch,  // CoinSwitch
-    c.angel,       // Angel One
-    c.telegram,    // Telegram
-  ].forEach((s,i) => {
-    const dot = document.getElementById(`api-dot-${i+1}`);
-    const lbl = document.getElementById(`api-status-${i+1}`);
-    if (dot) dot.className = `status-dot ${s?"ok":"unknown"}`;
-    if (lbl) lbl.textContent = s === null ? "Not checked" : s ? "Key set" : "No key";
+function feed() {
+  const rows = Object.keys(Market.prices).sort().map(s => {
+    const p = Market.prices[s], a = feedAge(s);
+    return `<tr><td class="ui">${esc(s)}</td><td class="r">${fmtDisplay(s, p.display, p.label)}</td><td class="r ${a > STALE_AFTER ? "dn" : "up"}">${a === Infinity ? "unknown" : Math.round(a) + " s"}</td></tr>`;
   });
-
-  // ML models: whether trained model files exist
-  const sh = await api("/api/system-health");
-  const trained = sh.ok && sh.health.models_trained > 0;
-  document.querySelectorAll(".ml-dot").forEach(dot => { dot.className = `status-dot ml-dot ${trained ? "ok" : "warn"}`; });
+  if (rows.length) $("feed").innerHTML = rows.join("");
 }
-
-setTimeout(() => {
-  const el = document.getElementById("k-ws");
-  if (el && el.textContent==="—") el.textContent="Connecting…";
-}, 2000);
-
-loadStatus();
-setInterval(loadStatus, 30000);
+setInterval(feed, 2000);
+every(60000, async () => {
+  const [c, h] = await Promise.all([api("/api/config-status"), api("/api/system-health")]);
+  const names = {angel: "Angel One", telegram: "Telegram", news_api: "NewsAPI", gnews: "GNews", coinswitch: "CoinSwitch"};
+  $("keys").innerHTML = c.ok ? Object.entries(names).map(([k, n]) => `<tr><td class="ui">${n}</td><td>${c.configured[k] ? "Saved" : "Not set"}</td></tr>`).join("") : `<tr><td class="empty">Unavailable</td></tr>`;
+  $("models").innerHTML = h.ok ? h.health.models.map(m => `<tr><td class="ui">${esc(m.asset)}</td><td>${m.trained ? "Saved " + esc(m.last_train) : "No file"}</td></tr>`).join("") : `<tr><td class="empty">Unavailable</td></tr>`;
+});
 </script>
 {% endblock %}

@@ -1,0 +1,190 @@
+/* Shared data layer: one merged price snapshot, pushed signals, risk strip, helpers. */
+"use strict";
+const STALE_AFTER = 120;
+const PTS_SYMS = new Set(["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","NIFTYMID","FINNIFTY","NIFTYPHARMA","NIFTYAUTO","NIFTYFMCG"]);
+const FOREX_INR = new Set(["USDINR","EURINR","GBPINR","JPYINR"]);
+const FOREX_USD = new Set(["EURUSD","GBPUSD"]);
+/* Cash equities the paper account can buy and that have a live stream. */
+const PAPER_SYMS = ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","AXISBANK","KOTAKBANK","LT","BAJFINANCE","MARUTI","SUNPHARMA","BHARTIARTL","TATASTEEL"];
+
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (v, d = 2) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("en-IN", {maximumFractionDigits: d});
+const rupees = (v, d = 0) => v == null || !isFinite(v) ? "—" : (v < 0 ? "-₹" : "₹") + num(Math.abs(v), d);
+const signed = (v, d = 0) => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : "") + rupees(v, d);
+const tone = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+
+function fmtDisplay(sym, v, label) {
+  if (!v || v <= 0) return "—";
+  if (PTS_SYMS.has(sym)) return v.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  if (FOREX_INR.has(sym)) return "₹" + v.toFixed(4);
+  if (FOREX_USD.has(sym)) return "$" + v.toFixed(4);
+  return "₹" + v.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + (label || "");
+}
+
+/* ── API ─────────────────────────────────────────────────────── */
+async function api(url, method = "GET", body = null) {
+  try {
+    const r = await fetch(url, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+    if (r.status === 401) { location.href = "/login"; return {ok: false, error: "Signed out"}; }
+    return await r.json();
+  } catch (e) { return {ok: false, error: "The server did not answer"}; }
+}
+
+/* Repeat without overlapping, and not while the tab is hidden. */
+function every(ms, fn) {
+  let busy = false;
+  const run = async () => { if (busy || document.hidden) return; busy = true; try { await fn(); } finally { busy = false; } };
+  setInterval(run, ms);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
+  run();
+}
+
+function toast(msg, type = "inf", ms = 4500) {
+  const el = document.createElement("div");
+  el.className = "toast " + type;
+  el.setAttribute("role", type === "err" ? "alert" : "status");
+  el.textContent = msg;
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+/* ── Prices ──────────────────────────────────────────────────── */
+/* A message may hold one symbol (a tick) or all of them. Pages always get the merged snapshot. */
+const Market = {prices: {}, heardAt: {}, usdinr: null, connected: false};
+const feedAge = sym => {
+  const p = Market.prices[sym];
+  return !p || p.age == null ? Infinity : p.age + (Date.now() - Market.heardAt[sym]) / 1000;
+};
+const changed = new Set();
+let flushTimer = null;
+
+function mergePrices(data) {
+  if (!data || !data.prices) return;
+  const now = Date.now();
+  for (const [sym, info] of Object.entries(data.prices)) {
+    const old = Market.prices[sym];
+    if (!old || old.display !== info.display) changed.add(sym);
+    Market.prices[sym] = info; Market.heardAt[sym] = now;
+  }
+  if (data.usdinr) Market.usdinr = data.usdinr;
+  if (!flushTimer) flushTimer = setTimeout(flush, 200);   // at most 5 screen updates a second
+}
+
+function paintPrices(flash = new Map()) {
+  document.querySelectorAll("[data-px]").forEach(el => {
+    const sym = el.dataset.px, p = Market.prices[sym];
+    el.classList.toggle("stale", !!p && feedAge(sym) > STALE_AFTER);
+    if (!p) return;
+    const text = fmtDisplay(sym, p.display, p.label);
+    if (el.textContent !== text) el.textContent = text;
+    const dir = flash.get(sym);
+    if (dir) { el.classList.remove("flash-up", "flash-dn"); void el.offsetWidth; el.classList.add("flash-" + dir); }
+  });
+}
+
+const lastShown = {};
+function flush() {
+  flushTimer = null;
+  const flash = new Map();
+  for (const sym of changed) {
+    const v = Market.prices[sym].display;
+    if (lastShown[sym] !== undefined && v !== lastShown[sym]) flash.set(sym, v > lastShown[sym] ? "up" : "dn");
+    lastShown[sym] = v;
+  }
+  changed.clear();
+  paintPrices(flash);
+  window.dispatchEvent(new CustomEvent("prices", {detail: {prices: Market.prices, usdinr: Market.usdinr}}));
+}
+
+/* ── Signals (pushed by the server) ──────────────────────────── */
+const Signals = {data: {}, at: null};
+function onSignals(fn) {
+  window.addEventListener("signals", () => fn(Signals.data));
+  if (Signals.at) fn(Signals.data);
+}
+function mergeSignals(data) {
+  if (!data || !data.signals) return;
+  Signals.data = data.signals; Signals.at = Date.now();
+  window.dispatchEvent(new CustomEvent("signals"));
+}
+
+/* What a signal says. No price means there is no signal to show. */
+function verdict(s) {
+  if (!s || !s.price) return {text: "No data", side: "none", score: null};
+  const text = String(s.recommended_instrument || s.action || "HOLD").toUpperCase();
+  const side = /BUY|CALL/.test(text) ? "buy" : /SELL|PUT/.test(text) ? "sell" : "hold";
+  return {text, side, score: Math.round((s.confidence || 0) * 100)};
+}
+const chip = v => `<span class="chip ${v.side}">${esc(v.text)}</span>`;
+const scoreBar = v => v.score == null ? "—" : `<span class="score"><i class="${v.side}" style="width:${v.score}%"></i></span> ${v.score}`;
+
+/* Signal price, stop and target in the unit the live feed shows. Null if the units do not match
+   (for example US dollar candles against a rupee price), so a wrong number is never printed. */
+function levels(sym, s) {
+  const p = Market.prices[sym];
+  if (!s || !s.price || !p || !p.raw || Math.abs(s.price / p.raw - 1) > 0.15) return null;
+  const k = p.display / p.raw;
+  const near = v => v && Math.abs(v / s.price - 1) < 0.25 ? v * k : null;
+  return {price: s.price * k, stop: near(s.stop_loss), target: near(s.target)};
+}
+
+/* ── Sockets ─────────────────────────────────────────────────── */
+function socket(path, onData, onState) {
+  let delay = 500;
+  (function open() {
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`);
+    let ping;
+    ws.onopen = () => { delay = 500; onState?.(true); ping = setInterval(() => ws.send("ping"), 10000); };
+    ws.onmessage = e => { try { onData(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+    ws.onclose = () => { clearInterval(ping); onState?.(false); setTimeout(open, delay); delay = Math.min(delay * 2, 5000); };
+  })();
+}
+
+/* ── Header: feed state, market state, risk limits ───────────── */
+function cell(id, value, cls = "") { const el = $(id); if (el) { el.className = cls; el.querySelector("b").textContent = value; } }
+
+function paintFeed() {
+  const syms = Object.keys(Market.prices);
+  const stale = syms.filter(s => feedAge(s) > STALE_AFTER).length;
+  if (!Market.connected) cell("rk-feed", "disconnected", "bad");
+  else if (!syms.length) cell("rk-feed", "none received", "bad");
+  else if (stale === syms.length) cell("rk-feed", "all stale", "bad");
+  else if (stale) cell("rk-feed", `${stale} of ${syms.length} stale`, "warn");
+  else cell("rk-feed", `${syms.length} live`, "good");
+  paintPrices();
+}
+
+async function paintRisk() {
+  const r = await api("/api/risk");
+  if (!r.ok) { ["rk-pos","rk-day","rk-room","rk-open"].forEach(id => cell(id, "unavailable", "bad")); return; }
+  const room = Math.max(0, r.daily_loss_limit + Math.min(0, r.realized_today));
+  cell("rk-pos", `${r.open_positions} of ${r.max_positions}`, r.open_positions >= r.max_positions ? "warn" : "");
+  cell("rk-day", signed(r.realized_today), r.realized_today < 0 ? "bad" : "");
+  cell("rk-room", r.entries_blocked ? "used up, no new entries" : rupees(room), r.entries_blocked ? "bad" : "");
+  cell("rk-open", rupees(r.open_risk) + (r.unpriced.length ? ` (${r.unpriced.length} unpriced)` : ""), r.unpriced.length ? "warn" : "");
+}
+
+async function paintMarket() {
+  const r = await api("/api/market-status");
+  const el = $("mkt-badge");
+  if (!r.ok || !el) return;
+  el.className = "mkt-badge " + (r.status.nse_open ? "open" : "closed");
+  el.textContent = r.status.nse_open ? "NSE open" : r.status.is_holiday ? "NSE holiday" : "NSE closed";
+}
+
+/* ── Start ───────────────────────────────────────────────────── */
+socket("/ws/prices", d => { if (d.type === "prices") mergePrices(d); }, up => { Market.connected = up; paintFeed(); });
+socket("/ws/signals", mergeSignals);
+api("/api/prices").then(mergePrices);          // first paint without waiting for the socket
+setInterval(paintFeed, 2000);
+every(10000, paintRisk);
+every(30000, paintMarket);
+setInterval(() => { const el = $("live-clock"); if (el) el.textContent = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + " IST"; }, 1000);
+
+function toggleSidebar(force) {
+  const open = $("sidebar").classList.toggle("mobile-open", force);
+  $("sidebar-overlay").classList.toggle("active", open);
+  $("hamburger-btn").setAttribute("aria-expanded", open);
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") toggleSidebar(false); });

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}My holdings — AI Trading Agent{% endblock %}
+{% block title %}My holdings{% endblock %}
 {% block extra_css %}
 .h-row{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
 .h-row summary{display:grid;grid-template-columns:minmax(110px,1fr) 150px repeat(3,minmax(70px,110px));gap:10px;align-items:center;padding:12px 14px;cursor:pointer;font-size:13px}
@@ -22,7 +22,6 @@
 {% endblock %}
 {% block extra_js %}
 <script>
-const $ = id => document.getElementById(id);
 const rs = v => (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
 const TONE = {"SELL REVIEW": "bad", "REDUCE": "warn", "CAN ADD": "good", "HOLD": "flat", "NOT ENOUGH DATA": "flat"};
 const STATE = {good: ["v-good", "▲ Good"], bad: ["v-bad", "▼ Weak"], neutral: ["v-flat", "• Mixed"], unknown: ["v-flat", "? Unknown"]};

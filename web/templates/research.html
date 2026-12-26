@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Research — AI Trading Agent{% endblock %}
+{% block title %}Research{% endblock %}
 {% block extra_css %}
 .r-card{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:14px;font-size:13px}
 .r-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -27,34 +27,34 @@
 {% endblock %}
 {% block extra_js %}
 <script>
-const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const table = (head, rows) => `<table><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${rows.join("")}</table>`;
+const txt = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const table = (head, rows) => `<table><tr>${head.map(h => `<th>${txt(h)}</th>`).join("")}</tr>${rows.join("")}</table>`;
 const row = cells => `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`;
-const verdict = ok => `<strong class="${ok ? "r-pass" : "r-fail"}">${ok ? "PASSED: paper trade before real money" : "FAILED: do not trade it"}</strong>`;
+const passText = ok => `<strong class="${ok ? "r-pass" : "r-fail"}">${ok ? "PASSED: paper trade before real money" : "FAILED: do not trade it"}</strong>`;
 const MARK = {pass: "✓", fail: "✗", missing: "?", na: "–"};
 
 const show = {
   screener(d) {
     const names = d.rows.length ? d.rows[0].checks.map(c => c.label) : [];
-    return table(["Share", "Score", ...names], d.rows.map(r => row([`<strong>${esc(r.symbol)}</strong>`, `${esc(r.points)}/${esc(r.max)}`,
-      ...r.checks.map(c => `<span class="r-${esc(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : esc(c.value)}</span>`)])));
+    return table(["Share", "Score", ...names], d.rows.map(r => row([`<strong>${txt(r.symbol)}</strong>`, `${txt(r.points)}/${txt(r.max)}`,
+      ...r.checks.map(c => `<span class="r-${txt(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : txt(c.value)}</span>`)])));
   },
   swing(d) {
-    const half = (name, h) => row([name, `${esc(h.rule.return_pct)}%`, `${esc(h.nifty.return_pct)}%`, `${esc(h.rule.max_drawdown_pct)}%`]);
-    return `<p>${verdict(d.passed)} — ${esc(d.trades)} trades, ${esc(d.win_rate_pct)}% won, average ₹${esc(d.expectancy_rs)} per trade. ${esc((d.reasons || []).join("; "))}</p>`
+    const half = (name, h) => row([name, `${txt(h.rule.return_pct)}%`, `${txt(h.nifty.return_pct)}%`, `${txt(h.rule.max_drawdown_pct)}%`]);
+    return `<p>${passText(d.passed)} — ${txt(d.trades)} trades, ${txt(d.win_rate_pct)}% won, average ₹${txt(d.expectancy_rs)} per trade. ${txt((d.reasons || []).join("; "))}</p>`
       + table(["Period", "Rule", "NIFTY 50", "Rule's worst fall"], [half("First half", d.first_half), half("Second half", d.second_half)]);
   },
   nsp(d) {
-    return `<p>${verdict(d.passed)}</p>` + table(["Measure", "Value"], [["From", d.from], ["To", d.to], ["Trades", d.trades], ["Won %", d.win_rate_pct],
+    return `<p>${passText(d.passed)}</p>` + table(["Measure", "Value"], [["From", d.from], ["To", d.to], ["Trades", d.trades], ["Won %", d.win_rate_pct],
       ["Average per trade ₹", d.expectancy_rs], ["Net result ₹", d.net_pnl_rs], ["Charges ₹", d.charges_rs], ["Return %", d.return_pct],
-      ["Buy and hold %", d.buy_and_hold_pct]].map(([k, v]) => row([esc(k), esc(v)])));
+      ["Buy and hold %", d.buy_and_hold_pct]].map(([k, v]) => row([txt(k), txt(v)])));
   },
   compare(d) {
     const wrong = Object.keys(d.wrong_tokens || {});
-    return (wrong.length ? `<p class="r-fail">Wrong Angel codes: ${esc(wrong.join(", "))}</p>` : "")
-      + table(["Symbol", "Result", "Days", "Days differing", "Missing", "Split-like"], Object.entries(d.symbols).map(([s, r]) => row([esc(s),
-        `<span class="${r.verdict === "MATCH" ? "r-pass" : "r-fail"}">${esc(r.verdict)}</span>`, esc(r.common_days), esc(r.days_differing),
-        esc(r.missing_in_angel), esc((r.split_like || []).join(", ") || "none")])));
+    return (wrong.length ? `<p class="r-fail">Wrong Angel codes: ${txt(wrong.join(", "))}</p>` : "")
+      + table(["Symbol", "Result", "Days", "Days differing", "Missing", "Split-like"], Object.entries(d.symbols).map(([s, r]) => row([txt(s),
+        `<span class="${r.verdict === "MATCH" ? "r-pass" : "r-fail"}">${txt(r.verdict)}</span>`, txt(r.common_days), txt(r.days_differing),
+        txt(r.missing_in_angel), txt((r.split_like || []).join(", ") || "none")])));
   },
 };
 
@@ -70,8 +70,8 @@ async function load() {
   }
   const job = data.job;
   document.querySelectorAll(".r-run").forEach(b => b.disabled = job.running);
-  document.getElementById("r-job").innerHTML = job.running ? `<div class="r-card">Running ${esc(job.name)} since ${esc(job.started)}. This can take a few minutes.</div>`
-    : job.ok === false ? `<div class="r-card r-fail">${esc(job.name)} failed.<div class="r-log">${esc(job.output)}</div></div>` : "";
+  document.getElementById("r-job").innerHTML = job.running ? `<div class="r-card">Running ${txt(job.name)} since ${txt(job.started)}. This can take a few minutes.</div>`
+    : job.ok === false ? `<div class="r-card r-fail">${txt(job.name)} failed.<div class="r-log">${txt(job.output)}</div></div>` : "";
   clearTimeout(timer);
   if (job.running) timer = setTimeout(load, 3000);
 }

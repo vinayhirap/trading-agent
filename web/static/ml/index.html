@@ -4,322 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ML accuracy — AI Trading Agent</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/app.css">
 <style>
-/* ═══════════════════════════════════════════════════════════
-   AI TRADING AGENT — DESIGN SYSTEM v3
-   Aesthetic: Dark terminal meets precision instrument
-   Fonts: Syne (UI) + JetBrains Mono (data)
-   ═══════════════════════════════════════════════════════════ */
-:root {
-  --bg:         #06060c;
-  --bg-1:       #0b0b14;
-  --bg-2:       #0f0f1a;
-  --bg-3:       #141424;
-  --bg-4:       #1a1a2e;
-  --border:     rgba(255,255,255,0.06);
-  --border-2:   rgba(255,255,255,0.10);
-  --border-3:   rgba(255,255,255,0.16);
-  --txt:        #e2e2f0;
-  --txt-2:      #a6a6c2;
-  --txt-3:      #7e7e9c;
-  --mono:       #b0b0d0;
-  --green:      #00e87a;
-  --green-glow: rgba(0,232,122,0.15);
-  --green-dim:  rgba(0,232,122,0.08);
-  --red:        #ff3366;
-  --red-glow:   rgba(255,51,102,0.15);
-  --red-dim:    rgba(255,51,102,0.08);
-  --blue:       #4488ff;
-  --blue-dim:   rgba(68,136,255,0.10);
-  --gold:       #ffaa00;
-  --gold-dim:   rgba(255,170,0,0.10);
-  --purple:     #8855ff;
-  --sidebar:    220px;
-  --topbar:     48px;
-  --riskbar:    34px;
-  --r:          8px;
-  --r-sm:       5px;
-  --font:       'Syne', sans-serif;
-  --mono-font:  'JetBrains Mono', monospace;
-}
-
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
-::-webkit-scrollbar{width:3px;height:3px}
-::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:var(--border-2);border-radius:2px}
-a{color:inherit;text-decoration:none}
-button{font-family:var(--font);cursor:pointer}
-
-/* ── App shell ─────────────────────────────────────────────── */
-.shell{display:grid;grid-template-columns:var(--sidebar) 1fr;grid-template-rows:var(--topbar) var(--riskbar) 1fr;height:100vh;height:100dvh;overflow:hidden}
-
-/* ── Topbar ─────────────────────────────────────────────────── */
-.topbar{
-  grid-column:1/-1;
-  display:flex;align-items:center;padding:0 16px;gap:12px;
-  background:var(--bg-1);border-bottom:1px solid var(--border);
-  position:relative;z-index:50
-}
-.logo{display:flex;align-items:center;gap:8px;flex-shrink:0;margin-right:8px}
-.logo-mark{
-  width:30px;height:30px;border-radius:7px;
-  background:linear-gradient(135deg,var(--green),var(--blue));
-  display:flex;align-items:center;justify-content:center;font-size:15px
-}
-.logo-name{font-size:14px;font-weight:700;letter-spacing:-0.01em}
-
-/* Header ticker strip */
-.ticker-strip{display:flex;gap:2px;flex:1;overflow:hidden;min-width:0}
-.t-chip{
-  display:flex;align-items:center;gap:5px;padding:5px 9px;
-  background:var(--bg-2);border:1px solid var(--border);
-  border-radius:var(--r-sm);white-space:nowrap;flex-shrink:0;
-  transition:border-color .3s
-}
-.t-chip.flash-up{border-color:var(--green);box-shadow:0 0 8px var(--green-glow)}
-.t-chip.flash-dn{border-color:var(--red);box-shadow:0 0 8px var(--red-glow)}
-.t-sym{font-size:9px;font-weight:700;color:var(--txt-3);letter-spacing:.06em;text-transform:uppercase}
-.t-val{font-family:var(--mono-font);font-size:12px;font-weight:500;color:var(--txt)}
-.t-chg{font-family:var(--mono-font);font-size:10px}
-.t-chg.up{color:var(--green)}.t-chg.dn{color:var(--red)}
-
-/* Market status */
-.mkt-badge{
-  display:flex;align-items:center;gap:5px;padding:4px 10px;
-  border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.06em;
-  flex-shrink:0
-}
-.mkt-badge.open{background:var(--green-dim);color:var(--green);border:1px solid rgba(0,232,122,.3)}
-.mkt-badge.closed{background:var(--red-dim);color:var(--red);border:1px solid rgba(255,51,102,.3)}
-.pulse-dot{width:5px;height:5px;border-radius:50%;background:currentColor;animation:pulse 2s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-
-.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;flex-shrink:0}
-.clock{font-family:var(--mono-font);font-size:11px;color:var(--txt-2)}
-.ws-dot{width:6px;height:6px;border-radius:50%;background:var(--red)}
-.ws-dot.connected{background:var(--green);box-shadow:0 0 6px var(--green)}
-
-/* ── Sidebar ─────────────────────────────────────────────────── */
-.sidebar{
-  background:var(--bg-1);border-right:1px solid var(--border);
-  overflow-y:auto;padding:10px 6px;
-  display:flex;flex-direction:column;gap:1px
-}
-.nav-label{
-  padding:12px 10px 4px;
-  font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--txt-3)
-}
-.nav-link{
-  display:flex;align-items:center;gap:8px;padding:8px 10px;
-  border-radius:var(--r-sm);color:var(--txt-2);font-size:12px;font-weight:500;
-  transition:all .15s;position:relative;
-}
-.nav-link:hover{background:var(--bg-3);color:var(--txt)}
-.nav-link.active{background:var(--bg-4);color:var(--txt)}
-.nav-link.active::before{
-  content:'';position:absolute;left:0;top:25%;height:50%;
-  width:2px;background:var(--blue);border-radius:0 2px 2px 0
-}
-.nav-icon{font-size:13px;width:16px;text-align:center;flex-shrink:0}
-
-/* Sidebar price list */
-.sb-prices{
-  margin-top:auto;padding:10px 4px 4px;
-  border-top:1px solid var(--border)
-}
-.sb-row{
-  display:flex;justify-content:space-between;align-items:center;
-  padding:4px 6px;border-radius:4px;transition:background .15s
-}
-.sb-row:hover{background:var(--bg-3)}
-.sb-sym{font-size:10px;color:var(--txt-3);font-weight:600;letter-spacing:.04em}
-.sb-val{font-family:var(--mono-font);font-size:11px;color:var(--txt)}
-.sb-val.up{color:var(--green)}.sb-val.dn{color:var(--red)}
-
-/* ── Main ────────────────────────────────────────────────────── */
-.main{overflow-y:auto;padding:22px 26px;background:var(--bg)}
-
-/* ── Page header ─────────────────────────────────────────────── */
-.page-hd{
-  display:flex;align-items:flex-start;justify-content:space-between;
-  margin-bottom:22px;padding-bottom:18px;
-  border-bottom:1px solid var(--border)
-}
-.page-title{font-size:22px;font-weight:800;letter-spacing:-.02em;color:var(--txt)}
-.page-sub{font-size:12px;color:var(--txt-2);margin-top:3px}
-.page-actions{display:flex;gap:8px;align-items:center}
-
-/* ── KPI tiles ───────────────────────────────────────────────── */
-.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
-.kpi{
-  background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r);
-  padding:14px 16px;transition:border-color .2s
-}
-.kpi:hover{border-color:var(--border-2)}
-.kpi-lbl{font-size:9px;font-weight:700;letter-spacing:.10em;text-transform:uppercase;color:var(--txt-3);margin-bottom:8px}
-.kpi-val{font-family:var(--mono-font);font-size:20px;font-weight:600;color:var(--txt);line-height:1;margin-bottom:4px}
-.kpi-sub{font-family:var(--mono-font);font-size:10px;color:var(--txt-2)}
-.kpi-sub.up{color:var(--green)}.kpi-sub.dn{color:var(--red)}
-
-/* ── Card ────────────────────────────────────────────────────── */
-.card{background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r);padding:16px}
-.card-hd{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--txt-2);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
-.divider{height:1px;background:var(--border);margin:14px 0}
-
-/* ── Grid helpers ────────────────────────────────────────────── */
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
-.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.gap{display:flex;flex-direction:column;gap:14px}
-
-/* ── Signal card ─────────────────────────────────────────────── */
-.sig-card{
-  background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r);
-  padding:12px 14px;transition:all .2s;cursor:default
-}
-.sig-card:hover{border-color:var(--border-2);transform:translateY(-1px)}
-.sig-card.buy{border-top:2px solid var(--green)}
-.sig-card.sell{border-top:2px solid var(--red)}
-.sig-card.hold{border-top:2px solid var(--txt-3)}
-.sig-sym{font-size:13px;font-weight:700;color:var(--txt)}
-.sig-px{font-family:var(--mono-font);font-size:11px;color:var(--txt-2);margin-top:2px}
-.sig-badge{
-  display:inline-flex;align-items:center;gap:4px;padding:3px 8px;
-  border-radius:4px;font-size:9px;font-weight:700;letter-spacing:.07em;margin:8px 0
-}
-.b-buy{background:var(--green-dim);color:var(--green);border:1px solid rgba(0,232,122,.3)}
-.b-sell{background:var(--red-dim);color:var(--red);border:1px solid rgba(255,51,102,.3)}
-.b-hold{background:var(--bg-4);color:var(--txt-2);border:1px solid var(--border)}
-.conf-track{height:2px;background:var(--bg-4);border-radius:2px;overflow:hidden;margin-top:6px}
-.conf-fill{height:100%;border-radius:2px;transition:width .5s}
-.conf-fill.buy{background:var(--green)}.conf-fill.sell{background:var(--red)}.conf-fill.hold{background:var(--txt-3)}
-.sig-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
-.tag{font-size:9px;color:var(--txt-3);background:var(--bg-4);padding:2px 6px;border-radius:3px}
-
-/* ── Regime badges ───────────────────────────────────────────── */
-.regime{display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:3px;font-size:8px;font-weight:700;letter-spacing:.06em}
-.r-up{background:var(--green-dim);color:var(--green)}
-.r-dn{background:var(--red-dim);color:var(--red)}
-.r-rg{background:var(--blue-dim);color:var(--blue)}
-.r-vl{background:var(--gold-dim);color:var(--gold)}
-
-/* ── Table ───────────────────────────────────────────────────── */
-.tbl-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:12px}
-th{text-align:left;padding:8px 12px;font-size:8px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--txt-3);border-bottom:1px solid var(--border);white-space:nowrap}
-td{padding:9px 12px;border-bottom:1px solid var(--border);color:var(--mono);font-family:var(--mono-font);font-size:11px}
-td.ui{font-family:var(--font);font-weight:600;color:var(--txt);font-size:12px}
-td.up{color:var(--green)}td.dn{color:var(--red)}
-tr:last-child td{border-bottom:none}
-tr:hover td{background:var(--bg-3)}
-
-/* ── Buttons ─────────────────────────────────────────────────── */
-.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:var(--r-sm);font-size:12px;font-weight:600;border:none;transition:all .15s;font-family:var(--font);cursor:pointer;line-height:1}
-.btn-primary{background:var(--blue);color:#fff}
-.btn-primary:hover{background:#5599ff;box-shadow:0 0 16px var(--blue-dim)}
-.btn-green{background:var(--green-dim);color:var(--green);border:1px solid rgba(0,232,122,.3)}
-.btn-green:hover{background:var(--green);color:#000}
-.btn-red{background:var(--red-dim);color:var(--red);border:1px solid rgba(255,51,102,.3)}
-.btn-red:hover{background:var(--red);color:#fff}
-.btn-ghost{background:transparent;color:var(--txt-2);border:1px solid var(--border)}
-.btn-ghost:hover{border-color:var(--border-2);color:var(--txt)}
-.btn-sm{padding:5px 10px;font-size:11px}
-.btn-icon{padding:6px;border-radius:var(--r-sm)}
-
-/* ── Form inputs ─────────────────────────────────────────────── */
-.inp{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 12px;color:var(--txt);font-size:12px;font-family:var(--font);outline:none;width:100%;transition:border-color .15s}
-.inp:focus{border-color:var(--blue)}
-.sel{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 12px;color:var(--txt);font-size:12px;font-family:var(--font);outline:none;cursor:pointer}
-.sel:focus{border-color:var(--blue)}
-.lbl{font-size:10px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:5px;letter-spacing:.04em}
-.fg{margin-bottom:12px}
-
-/* ── Toast ───────────────────────────────────────────────────── */
-.toast-wrap{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none}
-.toast{
-  background:var(--bg-2);border:1px solid var(--border-2);border-radius:var(--r);
-  padding:12px 16px;font-size:12px;max-width:300px;pointer-events:auto;
-  display:flex;align-items:flex-start;gap:10px;
-  animation:slide-in .25s ease
-}
-@keyframes slide-in{from{transform:translateX(110%);opacity:0}to{transform:none;opacity:1}}
-.toast.ok{border-left:3px solid var(--green)}.toast.err{border-left:3px solid var(--red)}.toast.inf{border-left:3px solid var(--blue)}
-
-/* ── Misc ────────────────────────────────────────────────────── */
-.spin{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0}
-@keyframes spin{to{transform:rotate(360deg)}}
-.live{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
-.mono{font-family:var(--mono-font)}
-.up{color:var(--green)}.dn{color:var(--red)}
-.dim{color:var(--txt-2)}
-
-/* ── Hamburger button (mobile only) ─────────────────────────── */
-.hamburger{
-  display:none;align-items:center;justify-content:center;
-  width:32px;height:32px;border-radius:6px;border:1px solid var(--border);
-  background:var(--bg-2);cursor:pointer;flex-shrink:0;
-  font-size:16px;color:var(--txt-2);margin-right:4px
-}
-.sidebar-overlay{
-  display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);
-  z-index:98;backdrop-filter:blur(2px)
-}
-.sidebar-overlay.active{display:block}
-
-/* ── Risk strip ─────────────────────────────────────────────── */
-.riskbar{grid-column:1/-1;display:flex;align-items:center;gap:22px;padding:0 16px;overflow-x:auto;white-space:nowrap;
-  background:var(--bg-2);border-bottom:1px solid var(--border-2);font-size:12px;color:var(--txt-2)}
-.riskbar b{font-family:var(--mono-font);font-weight:600;color:var(--txt);margin-left:6px}
-.riskbar .warn b{color:var(--gold)}.riskbar .bad,.riskbar .bad b{color:var(--red)}.riskbar .good b{color:var(--green)}
-.riskbar .paper{color:var(--gold);font-weight:700}
-.t-chip.stale,.sb-val.stale{opacity:.45}
-.t-chip.stale{border-style:dashed;border-color:var(--gold)}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-
-/* ── Responsive ─────────────────────────────────────────────── */
-@media(max-width:900px){
-  .shell{grid-template-columns:1fr}
-  .sidebar{
-    display:flex;position:fixed;left:-240px;top:0;bottom:0;
-    width:240px;z-index:99;padding-top:56px;
-    transition:left .25s cubic-bezier(.4,0,.2,1);
-    box-shadow:none;
-  }
-  .sidebar.mobile-open{left:0;box-shadow:8px 0 32px rgba(0,0,0,.5)}
-  .hamburger{display:flex}
-  .g4{grid-template-columns:1fr 1fr}
-  .g3{grid-template-columns:1fr 1fr}
-  .g2{grid-template-columns:1fr}
-  .ticker-strip{
-    gap:1px;
-    font-size:10px;
-  }
-  .t-chip{padding:4px 6px}
-  .t-val{font-size:11px}
-  .t-chg{display:none}
-  .kpi-row{grid-template-columns:1fr 1fr !important}
-  .shell{grid-template-rows:var(--topbar) auto 1fr}
-  .riskbar{flex-wrap:wrap;white-space:normal;gap:4px 14px;padding:6px 10px;font-size:11px}
-  .clock{display:none}
-  .page-title{font-size:16px}
-  .page-hd{flex-wrap:wrap;gap:8px}
-}
-@media(max-width:480px){
-  .g4,.g3{grid-template-columns:1fr}
-  .ticker-strip{display:none}
-  .kpi-row{grid-template-columns:1fr 1fr !important}
-  .topbar{padding:0 10px;gap:8px}
-  .logo-name{display:none}
-  .mkt-badge{font-size:9px;padding:3px 7px}
-  .page-content{padding:10px}
-}
-
-
 .ml-tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
 .ml-tabs button[aria-selected="true"]{border-color:var(--blue);color:var(--txt)}
 .ml-bars{display:flex;align-items:stretch;gap:4px;height:130px;overflow-x:auto}
@@ -331,180 +17,104 @@ tr:hover td{background:var(--bg-3)}
 .ml-m{background:var(--blue)}.ml-n{background:var(--txt-3)}
 .ml-gap{margin-bottom:14px}
 @media(max-width:900px){.g2{grid-template-columns:1fr}}
-
 </style>
 </head>
-
 <body>
 <div class="shell">
-
-<!-- ═══ TOPBAR ═══════════════════════════════════════════════ -->
-<div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
+<div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar(false)"></div>
 <header class="topbar">
-  <button class="hamburger" id="hamburger-btn" onclick="toggleSidebar()" aria-label="Menu">☰</button>
-  <a href="/" class="logo">
-    <div class="logo-mark">⚡</div>
-    <span class="logo-name">AI Trading</span>
-  </a>
-
-  <!-- Live ticker — updated every 1s via WebSocket -->
-  <div class="ticker-strip" id="ticker-strip">
+  <button class="hamburger" id="hamburger-btn" onclick="toggleSidebar()" aria-label="Menu" aria-expanded="false">☰</button>
+  <a href="/" class="logo">Trading desk</a>
+  <div class="ticker-strip" aria-label="Live prices">
     
-    <div class="t-chip" id="tc-NIFTY50">
-      <span class="t-sym">NIFTY50</span>
-      <span class="t-val" id="tv-NIFTY50">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">NIFTY50</span><span class="t-val" data-px="NIFTY50">—</span></div>
     
-    <div class="t-chip" id="tc-BANKNIFTY">
-      <span class="t-sym">BANKNIFTY</span>
-      <span class="t-val" id="tv-BANKNIFTY">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">BANKNIFTY</span><span class="t-val" data-px="BANKNIFTY">—</span></div>
     
-    <div class="t-chip" id="tc-GOLD">
-      <span class="t-sym">GOLD</span>
-      <span class="t-val" id="tv-GOLD">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">SENSEX</span><span class="t-val" data-px="SENSEX">—</span></div>
     
-    <div class="t-chip" id="tc-CRUDEOIL">
-      <span class="t-sym">CRUDEOIL</span>
-      <span class="t-val" id="tv-CRUDEOIL">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">GOLD</span><span class="t-val" data-px="GOLD">—</span></div>
     
-    <div class="t-chip" id="tc-BTC">
-      <span class="t-sym">BTC</span>
-      <span class="t-val" id="tv-BTC">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">CRUDEOIL</span><span class="t-val" data-px="CRUDEOIL">—</span></div>
     
-    <div class="t-chip" id="tc-ETH">
-      <span class="t-sym">ETH</span>
-      <span class="t-val" id="tv-ETH">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">USDINR</span><span class="t-val" data-px="USDINR">—</span></div>
     
-    <div class="t-chip" id="tc-USDINR">
-      <span class="t-sym">USDINR</span>
-      <span class="t-val" id="tv-USDINR">—</span>
-    </div>
+    <div class="t-chip"><span class="t-sym">BTC</span><span class="t-val" data-px="BTC">—</span></div>
     
   </div>
-
   <div class="topbar-right">
-    <!-- Market status -->
-    
-    <div class="mkt-badge closed"><span class="pulse-dot"></span>NSE CLOSED</div>
-    
-
-    <!-- WS connection indicator -->
-    <div id="ws-indicator" class="ws-dot" title="WebSocket disconnected"></div>
-
-    <!-- Clock -->
-    <span class="clock" id="live-clock">—</span>
-
-    <form method="post" action="/logout" style="margin:0">
-      <button class="btn btn-ghost btn-sm" type="submit">Log out</button>
-    </form>
+    <span id="mkt-badge" class="mkt-badge closed">NSE closed</span>
+    <span class="clock" id="live-clock"></span>
+    <form method="post" action="/logout"><button class="btn btn-ghost btn-sm" type="submit">Log out</button></form>
   </div>
 </header>
 
-<div class="riskbar" id="riskbar" aria-label="Risk limits and data status">
+<div class="riskbar" aria-label="Risk limits and data status">
   <span class="paper">Paper only</span>
-  <span id="rk-feed">Prices<b>waiting</b></span>
+  <span id="rk-feed">Prices<b>connecting</b></span>
   <span id="rk-pos">Positions<b>—</b></span>
   <span id="rk-day">Realised today<b>—</b></span>
   <span id="rk-room">Daily loss room<b>—</b></span>
   <span id="rk-open">Loss if all stops hit<b>—</b></span>
 </div>
 
-<!-- ═══ SIDEBAR ══════════════════════════════════════════════ -->
-<nav class="sidebar">
+<nav class="sidebar" id="sidebar" aria-label="Pages">
+  
   <span class="nav-label">Trade</span>
-  <a href="/" class="nav-link ">Dashboard</a>
-  <a href="/trade" class="nav-link ">Trade</a>
-  <a href="/holdings" class="nav-link ">My holdings</a>
-  <a href="/portfolio" class="nav-link ">Portfolio</a>
-  <a href="/alerts" class="nav-link ">Alerts</a>
-
+  
+  <a href="/" class="nav-link">Dashboard</a>
+  
+  <a href="/trade" class="nav-link">Order ticket</a>
+  
+  <a href="/portfolio" class="nav-link">Paper portfolio</a>
+  
+  <a href="/holdings" class="nav-link">My holdings</a>
+  
+  <a href="/alerts" class="nav-link">Alerts</a>
+  
+  
   <span class="nav-label">Find setups</span>
-  <a href="/static/ml/index.html" class="nav-link active">ML accuracy</a>
-  <a href="/scanner" class="nav-link ">Signal scanner</a>
-  <a href="/charts" class="nav-link ">Charts</a>
-  <a href="/nsp" class="nav-link ">NSP signals</a>
-  <a href="/regime" class="nav-link ">Market regime</a>
-
+  
+  <a href="/scanner" class="nav-link">Signal scanner</a>
+  
+  <a href="/charts" class="nav-link">Charts</a>
+  
+  <a href="/research" class="nav-link">Research</a>
+  
+  <a href="/astro" class="nav-link">Astrology</a>
+  
+  <a href="/static/ml/index.html" class="nav-link active" aria-current="page">ML accuracy</a>
+  
+  <a href="/regime" class="nav-link">Market regime</a>
+  
+  
   <span class="nav-label">Test</span>
-  <a href="/backtest" class="nav-link ">Backtest</a>
-  <a href="/accuracy" class="nav-link ">Signal accuracy</a>
-
+  
+  <a href="/backtest" class="nav-link">Backtest</a>
+  
+  <a href="/accuracy" class="nav-link">Signal record</a>
+  
+  <a href="/nsp" class="nav-link">NSP (failed test)</a>
+  
+  
   <span class="nav-label">Context</span>
-  <a href="/news" class="nav-link ">News</a>
-  <a href="/nerve-center" class="nav-link ">News heatmap</a>
-  <a href="/events" class="nav-link ">Events</a>
-  <a href="/timing" class="nav-link ">Market timing</a>
-  <a href="/fii-dii" class="nav-link ">FII and DII flows</a>
-  <a href="/options-oi" class="nav-link ">Options OI</a>
-  <a href="/crude" class="nav-link ">Crude oil</a>
-  <a href="/ai" class="nav-link ">AI chat</a>
-
+  
+  <a href="/news" class="nav-link">News</a>
+  
+  <a href="/events" class="nav-link">Events</a>
+  
+  <a href="/fii-dii" class="nav-link">FII and DII flows</a>
+  
+  <a href="/options-oi" class="nav-link">Options OI</a>
+  
+  
   <span class="nav-label">System</span>
-  <a href="/status" class="nav-link ">Status</a>
-  <a href="/system-health" class="nav-link ">System health</a>
-
-  <!-- Mini price board -->
-  <div class="sb-prices" id="sb-prices">
-    
-    <div class="sb-row">
-      <span class="sb-sym">NIFTY50</span>
-      <span class="sb-val" id="sb-NIFTY50">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">BANKNIFTY</span>
-      <span class="sb-val" id="sb-BANKNIFTY">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">NIFTYIT</span>
-      <span class="sb-val" id="sb-NIFTYIT">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">SENSEX</span>
-      <span class="sb-val" id="sb-SENSEX">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">GOLD</span>
-      <span class="sb-val" id="sb-GOLD">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">SILVER</span>
-      <span class="sb-val" id="sb-SILVER">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">CRUDEOIL</span>
-      <span class="sb-val" id="sb-CRUDEOIL">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">BTC</span>
-      <span class="sb-val" id="sb-BTC">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">ETH</span>
-      <span class="sb-val" id="sb-ETH">—</span>
-    </div>
-    
-    <div class="sb-row">
-      <span class="sb-sym">USDINR</span>
-      <span class="sb-val" id="sb-USDINR">—</span>
-    </div>
-    
-  </div>
+  
+  <a href="/status" class="nav-link">Status</a>
+  
+  
 </nav>
 
-<!-- ═══ MAIN ══════════════════════════════════════════════════ -->
 <main class="main">
   
 <div class="page-hd">
@@ -520,205 +130,9 @@ tr:hover td{background:var(--bg-3)}
 <div id="ml-body" aria-live="polite"></div>
 
 </main>
-
 </div>
-
-<!-- Toast container -->
-<div class="toast-wrap" id="toasts"></div>
-
-<!-- ═══ GLOBAL JS ════════════════════════════════════════════ -->
-<script>
-/* ════════════════════════════════════════════════════════════
-   PRICE FORMATTER — identical logic to Python convert_price()
-   ════════════════════════════════════════════════════════════ */
-const PTS_SYMS  = new Set(["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","NIFTYMID","FINNIFTY","NIFTYPHARMA","NIFTYAUTO","NIFTYFMCG"]);
-const FOREX_INR = new Set(["USDINR","EURINR","GBPINR","JPYINR"]);
-const FOREX_USD = new Set(["EURUSD","GBPUSD"]);
-
-function fmtDisplay(sym, display, label) {
-  if (!display || display <= 0) return "—";
-  if (PTS_SYMS.has(sym))  return display.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}) + " pts";
-  if (FOREX_INR.has(sym)) return "₹" + display.toFixed(4);
-  if (FOREX_USD.has(sym)) return "$" + display.toFixed(4);
-  const L = label || "";
-  if (display >= 1000) return "₹" + Math.round(display).toLocaleString("en-IN") + L;
-  return "₹" + display.toFixed(2) + L;
-}
-
-/* ════════════════════════════════════════════════════════════
-   WEBSOCKET — persistent connection with auto-reconnect
-   ════════════════════════════════════════════════════════════ */
-const HEADER_SYMS  = ["NIFTY50","BANKNIFTY","GOLD","CRUDEOIL","BTC","ETH","USDINR"];
-const SIDEBAR_SYMS = ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","GOLD","SILVER","CRUDEOIL","BTC","ETH","USDINR"];
-let prev = {}, wsDelay = 1000, ws = null;
-
-/* ════════ Feed freshness: age comes from the server, plus time since we heard it ════════ */
-const feed = {};   // sym → {age, at}
-const STALE_AFTER = 120;
-const feedAge = sym => !feed[sym] || feed[sym].age == null ? Infinity
-  : feed[sym].age + (Date.now() - feed[sym].at) / 1000;
-window.feedAge = feedAge;
-function cell(id, value, cls) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.className = cls || "";
-  el.querySelector("b").textContent = value;
-}
-function paintFeed() {
-  const ages = Object.keys(feed).map(feedAge);
-  const stale = ages.filter(a => a > STALE_AFTER).length;
-  if (!ages.length) cell("rk-feed", "none received", "bad");
-  else if (stale === ages.length) cell("rk-feed", "all stale", "bad");
-  else if (stale) cell("rk-feed", `${stale} of ${ages.length} stale`, "warn");
-  else cell("rk-feed", "up to date", "good");
-  for (const sym of HEADER_SYMS) document.getElementById("tc-" + sym)?.classList.toggle("stale", !!feed[sym] && feedAge(sym) > STALE_AFTER);
-  for (const sym of SIDEBAR_SYMS) document.getElementById("sb-" + sym)?.classList.toggle("stale", !!feed[sym] && feedAge(sym) > STALE_AFTER);
-}
-const rupees = v => (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
-async function paintRisk() {
-  const r = await api("/api/risk");
-  if (!r.ok) { for (const id of ["rk-pos","rk-day","rk-room","rk-open"]) cell(id, "unavailable", "bad"); return; }
-  const room = Math.max(0, r.daily_loss_limit + Math.min(0, r.realized_today));
-  cell("rk-pos", `${r.open_positions} of ${r.max_positions}`, r.open_positions >= r.max_positions ? "warn" : "");
-  cell("rk-day", rupees(r.realized_today), r.realized_today < 0 ? "bad" : "");
-  cell("rk-room", r.entries_blocked ? "used up, no new entries" : rupees(room), r.entries_blocked ? "bad" : "");
-  cell("rk-open", rupees(r.open_risk) + (r.unpriced.length ? ` (${r.unpriced.length} unpriced)` : ""), r.unpriced.length ? "warn" : "");
-}
-
-function connectWS() {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws/prices`);
-
-  ws.onopen = () => {
-    document.getElementById("ws-indicator").className = "ws-dot connected";
-    wsDelay = 1000;
-  };
-
-  ws.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.type !== "prices") return;
-    const { prices, usdinr } = data;
-    for (const [sym, info] of Object.entries(prices)) feed[sym] = {age: info.age, at: Date.now()};
-
-    // Update header ticker
-    for (const sym of HEADER_SYMS) {
-      const info = prices[sym]; if (!info) continue;
-      const str  = fmtDisplay(sym, info.display, info.label);
-      const valEl= document.getElementById("tv-"+sym);
-      const chip = document.getElementById("tc-"+sym);
-      if (!valEl) continue;
-      if (valEl.textContent !== str) {
-        const dir = prev["h_"+sym] !== undefined ? (info.display > prev["h_"+sym] ? "up" : info.display < prev["h_"+sym] ? "dn" : "") : "";
-        valEl.textContent = str;
-        if (dir && chip) {
-          chip.classList.add("flash-"+dir);
-          valEl.style.color = dir==="up" ? "var(--green)" : "var(--red)";
-          setTimeout(() => { chip.classList.remove("flash-up","flash-dn"); valEl.style.color=""; }, 800);
-        }
-      }
-      prev["h_"+sym] = info.display;
-    }
-
-    // Update sidebar
-    for (const sym of SIDEBAR_SYMS) {
-      const info = prices[sym]; if (!info) continue;
-      const el   = document.getElementById("sb-"+sym); if (!el) continue;
-      const str  = fmtDisplay(sym, info.display, info.label);
-      if (el.textContent !== str) {
-        const dir = prev["s_"+sym] !== undefined ? (info.display > prev["s_"+sym] ? "up" : info.display < prev["s_"+sym] ? "dn" : "") : "";
-        el.className = "sb-val" + (dir ? " "+dir : "");
-        el.textContent = str;
-        prev["s_"+sym] = info.display;
-      }
-    }
-
-    // Dispatch for page-specific handlers
-    window.dispatchEvent(new CustomEvent("prices", { detail: { prices, usdinr } }));
-  };
-
-  ws.onclose = () => {
-    document.getElementById("ws-indicator").className = "ws-dot";
-    setTimeout(connectWS, wsDelay);
-    wsDelay = Math.min(wsDelay * 1.5, 5000);
-  };
-  ws.onerror = () => ws.close();
-}
-
-// Keep WebSocket alive with ping
-function pingWS() {
-  if (ws && ws.readyState === 1) ws.send("ping");
-}
-setInterval(pingWS, 5000);
-connectWS();
-setInterval(paintFeed, 2000);
-
-/* ════════════════════════════════════════════════════════════
-   LIVE CLOCK (IST)
-   ════════════════════════════════════════════════════════════ */
-function tick() {
-  const ist = new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
-  const p   = n => String(n).padStart(2,"0");
-  const el  = document.getElementById("live-clock");
-  if (el) el.textContent = `${p(ist.getHours())}:${p(ist.getMinutes())}:${p(ist.getSeconds())} IST`;
-}
-setInterval(tick, 1000); tick();
-
-/* ════════════════════════════════════════════════════════════
-   TOAST SYSTEM
-   ════════════════════════════════════════════════════════════ */
-window.toast = (msg, type="inf", ms=4000) => {
-  const icons = {ok:"✅",err:"❌",inf:"ℹ️"};
-  const el = document.createElement("div");
-  el.className = `toast ${type}`;
-  el.innerHTML = `<span>${icons[type]||"•"}</span><span>${msg}</span>`;
-  document.getElementById("toasts").appendChild(el);
-  setTimeout(() => el.style.opacity="0", ms-300);
-  setTimeout(() => el.remove(), ms);
-};
-
-/* ════════════════════════════════════════════════════════════
-   API HELPER
-   ════════════════════════════════════════════════════════════ */
-window.api = async (url, method="GET", body=null) => {
-  const opts = {method, headers:{"Content-Type":"application/json"}};
-  if (body) opts.body = JSON.stringify(body);
-  try {
-    const r = await fetch(url, opts);
-    if (r.status === 401) location.href = "/login";
-    return await r.json();
-  } catch(e) {
-    return {ok:false,error:e.message};
-  }
-};
-
-paintRisk();
-setInterval(paintRisk, 15000);
-
-// ── Mobile sidebar toggle ────────────────────────────────────
-function toggleSidebar() {
-  const sb  = document.querySelector('.sidebar');
-  const ov  = document.getElementById('sidebar-overlay');
-  const btn = document.getElementById('hamburger-btn');
-  const open = sb.classList.toggle('mobile-open');
-  ov.classList.toggle('active', open);
-  btn.textContent = open ? '✕' : '☰';
-}
-function closeSidebar() {
-  const sb  = document.querySelector('.sidebar');
-  const ov  = document.getElementById('sidebar-overlay');
-  const btn = document.getElementById('hamburger-btn');
-  sb.classList.remove('mobile-open');
-  ov.classList.remove('active');
-  btn.textContent = '☰';
-}
-// Close sidebar on nav link click (mobile)
-document.querySelectorAll('.nav-link').forEach(a => {
-  a.addEventListener('click', () => {
-    if (window.innerWidth <= 900) closeSidebar();
-  });
-});
-</script>
-
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+<script src="/static/js/app.js"></script>
 <link rel="stylesheet" href="/static/ml/ml.css">
 <script src="/static/ml/common.js"></script>
 <script src="/static/ml/badge.js"></script>

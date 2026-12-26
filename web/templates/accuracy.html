@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Accuracy — AI Trading Agent{% endblock %}
+{% block title %}Accuracy{% endblock %}
 
 {% block content %}
 <div class="page-hd">
@@ -26,7 +26,7 @@
     </div>
     <div id="acc-nodata" style="display:none;background:var(--bg-3);border-radius:6px;padding:14px 12px;margin-top:12px;font-size:11px;color:var(--txt-2)">
       <div style="font-weight:600;color:var(--txt);margin-bottom:6px">No predictions recorded yet</div>
-      Signals generate every 30s but accuracy tracking requires <code style="color:var(--blue)">LearningEngineV2.record()</code> to be wired into <code style="color:var(--blue)">realtime_advisor</code>. See P2-B in the backlog.
+      Outcomes appear after a recorded signal's holding period ends, with the market open.
     </div>
   </div>
 
