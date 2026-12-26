@@ -39,7 +39,7 @@ const pc = v => v == null ? "—" : v + "%";
 function card(r) {
   const t = r.tech;
   return `<details class="h-row"><summary>
-    <span><strong>${r.symbol}</strong><br><span class="dim">${r.weight}% of holdings</span></span>
+    <span><strong>${r.symbol}</strong>${r.flags?.length ? ' <span class="v-bad">⚠ check news</span>' : ""}<br><span class="dim">${r.weight}% of holdings</span></span>
     <span class="verdict v-${TONE[r.verdict] || "warn"}">${r.verdict}</span>
     <span class="mono">${rs(r.value)}</span>
     <span class="mono ${r.pnl < 0 ? "dn" : "up"}">${r.pnl_pct > 0 ? "+" : ""}${r.pnl_pct}%</span>

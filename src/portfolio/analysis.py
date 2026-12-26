@@ -4,6 +4,7 @@ review.py plus two safety downgrades. It is not backtested and is not a price fo
 so it gives a date to look again, never a date until which to hold.
 """
 import json
+import re
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -19,6 +20,9 @@ from src.portfolio.review import MAX_WEIGHT, review
 CACHE = Path(__file__).resolve().parents[2] / "data" / "portfolio_analysis.json"
 CHECK_DAYS = 30
 NEWS_URL = "https://news.google.com/rss/search"
+NOISE = re.compile(r"share price|stock price|market cap|dividend history|seasonal returns", re.I)
+RED_FLAG = re.compile(r"insolvenc|\bCIRP\b|bankrupt|\bdefault|fraud|\bscam\b|\braid|winding up|"
+                      r"auditor.{0,20}(resign|quit)|SEBI (bars|bans)", re.I)
 LENDERS = ("Bank", "Credit Services", "Mortgage Finance")   # debt and margin rules do not fit them
 VERDICT = {"EXIT REVIEW": "SELL REVIEW", "TRIM REVIEW": "REDUCE", "HOLD, DO NOT ADD": "HOLD, DON'T ADD",
            "ADD CANDIDATE": "CAN ADD", "HOLD": "HOLD", "NO DATA": "NOT ENOUGH DATA"}
@@ -44,7 +48,8 @@ def yahoo_facts(symbol: str) -> dict:
     facts["quarter"] = attempt("results", _quarter, ticker) or _quarter_from_info(facts["info"])
     facts["next_results"] = attempt("results date", _next_results, ticker)
     company = facts["info"].get("longName") or symbol
-    facts["news"] = attempt("news", _google_news, company) or attempt("news", _news, ticker) or []
+    found = attempt("news", _google_news, company) or attempt("news", _news, ticker) or []
+    facts["news"] = relevant(found, symbol, company)
     return facts
 
 
@@ -85,7 +90,33 @@ def parse_news(xml: bytes) -> list:
         if title:
             stamp = parsedate_to_datetime(when) if when else None
             items.append({"title": title, "url": link, "date": str(stamp.date()) if stamp else ""})
-    return sorted(items, key=lambda n: n["date"], reverse=True)[:6]
+    return sorted(items, key=lambda n: n["date"], reverse=True)
+
+
+def _core(text: str) -> str:
+    text = text.lower().replace("&", " and ").replace("-", " ").replace("asset management company", "amc")
+    text = text.replace("asset management", "amc")
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", text).split()).removesuffix(" limited").removesuffix(" ltd")
+
+
+def relevant(items: list, symbol: str, company: str) -> list:
+    """Headlines that name this company; share-quote pages are dropped. Not perfect."""
+    words = _core(company).split()
+    size = 3 if words[:1] and words[0] in ("indian", "housing", "icici", "national", "bharat") else 2
+    names = {" ".join(words[:size])} if words else set()
+    if not words or symbol.lower() != words[0]:
+        names.add(symbol.lower())
+    kept = []
+    for item in items:
+        title = f" {_core(item['title'])} "
+        if any(f" {n} " in title for n in names) and not NOISE.search(item["title"]):
+            kept.append(item)
+    return kept[:6]
+
+
+def red_flags(news: list) -> list:
+    """Headlines with words that deserve reading before anything else."""
+    return [n["title"] for n in news if RED_FLAG.search(n["title"])]
 
 
 def _google_news(company: str) -> list:
@@ -191,6 +222,8 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
     close = df["close"] if len(df) else market.iloc[:0]
     base = review(holding["symbol"], close, market, holding["avg_buy_price"], weight, points)
     verdict, why = VERDICT[base["action"]], [base["why"]]
+    if lender:
+        why = [base["why"].replace("fundamentals not available", "fundamentals not scored for lenders")]
     profit = (facts["quarter"] or {}).get("profit_yoy")
     if verdict == "CAN ADD" and profit is not None and profit < 0:
         verdict, why = "HOLD", why + ["latest quarterly profit fell, so no adding"]
@@ -217,7 +250,8 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
             "pnl_pct": round((price / holding["avg_buy_price"] - 1) * 100, 1),
             "weight": round(weight * 100, 1), "tech": tech,
             "pillars": pillars(tech, facts, points, lender) if tech else [],
-            "watch": watch, "check_on": str(check), "next_results": upcoming, "news": facts["news"]}
+            "watch": watch, "check_on": str(check), "next_results": upcoming, "news": facts["news"],
+            "flags": red_flags(facts["news"])}
 
 
 def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
@@ -237,6 +271,8 @@ def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
     rows.sort(key=lambda r: (order.index(r["verdict"]), -r["weight"]))
     warnings = [f"{r['symbol']} is {r['weight']}% of your holdings" for r in rows if r["weight"] > MAX_WEIGHT * 100]
     warnings += [f"{g} group companies are {w:.0%} of your holdings" for g, w in groups.items() if w > MAX_WEIGHT]
+    warnings += [f"{r['symbol']}: a headline mentions a serious problem. Read it: {r['flags'][0]}"
+                 for r in rows if r["flags"]]
     return {"generated_at": datetime.now().isoformat(timespec="seconds"),
             "prices_to": str(market.index[-1].date()), "total": round(total, 2),
             "pnl": round(sum(r["pnl"] for r in rows), 2), "warnings": warnings, "rows": rows}

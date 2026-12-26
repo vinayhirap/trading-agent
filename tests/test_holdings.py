@@ -3,6 +3,7 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
 from src.portfolio import analysis
@@ -81,3 +82,21 @@ def test_lenders_are_not_scored_on_debt_rules():
     row = analysis.analyse(HOLD, frame(300, 100), frame(100, 110)["close"], data, 0.1, 0.0)
     assert row["verdict"] == "HOLD, DON'T ADD"
     assert [p for p in row["pillars"] if p["name"] == "Fundamentals"][0]["state"] == "unknown"
+
+
+@pytest.mark.parametrize("symbol,company,good,bad", [
+    ("HUDCO", "Housing & Urban Development Corporation Limited", "HUDCO signs MoU", "Seoul housing agency takes applications"),
+    ("IRFC", "Indian Railway Finance Corporation Limited", "IRFC pays dividend", "4 Indian Railway Stocks to watch"),
+    ("OLAELEC", "Ola Electric Mobility Limited", "Ola Electric shares fall", "Ola Cabs operator defaults on loan"),
+    ("ICICIAMC", "ICICI Prudential Asset Management Company Limited", "ICICI Prudential AMC results", "Top 10 portfolio services"),
+    ("AKASH", "Akash Infra-Projects Limited", "Akash Infra Projects court order", "Akash Institute opens centre"),
+])
+def test_news_must_name_the_company(symbol, company, good, bad):
+    items = [{"title": good}, {"title": bad}, {"title": f"{company} Share Price today"}]
+    assert [n["title"] for n in analysis.relevant(items, symbol, company)] == [good]
+
+
+def test_serious_headlines_are_flagged():
+    news = [{"title": "GTL Infrastructure faces CIRP application over default"},
+            {"title": "Eternal gets GST demand notice"}]
+    assert analysis.red_flags(news) == [news[0]["title"]]
