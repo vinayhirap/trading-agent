@@ -3,6 +3,7 @@
 Branch `chat/data`, based on `origin/main` at c826bcf. Updated 26 Dec 2026.
 
 ## Done
+- Angel One cross-check of the most traded stocks: `win/nse_crosscheck.ps1` (not yet run on real data).
 - Full download 2016 to 24 Dec 2026: 5.27 million rows, 3,710 securities. Some splits are cut short or absent in the daily files; NSE website exports in `data/nse/manual/` fill them.
 - First real download (1-24 Dec 2026) worked. Fixed: ISO ex-dates were dropped, so no action was applied.
 - NSE daily store: `src/data/nse_store.py`, `scripts/nse_sync.py`, `win/nse_sync.ps1`, data in `data/nse/` (ignored).
