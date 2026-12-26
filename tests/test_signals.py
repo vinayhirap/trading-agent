@@ -106,3 +106,28 @@ def test_concentration_is_flagged_without_a_year_of_history():
     big = review("NEW", flat, flat, avg_price=80, weight=0.6)
     assert big["action"] == "TRIM REVIEW" and big["pnl_pct"] == 25.0 and "240 days" in big["why"] and "200-day average" in big["why"]
     assert review("NEW", flat, flat, avg_price=80, weight=0.1)["action"] == "NO DATA"
+
+
+def test_only_members_are_bought():
+    none = {s: pd.Series(False, index=MARKET.index) for s in PRICES}
+    equity, trades = backtest(PRICES, MARKET, 25000, allowed=none)
+    assert trades == [] and (equity == 25000).all()
+
+
+def test_position_is_closed_when_trading_stops():
+    _, normal = backtest(PRICES, MARKET, 25000)
+    held = normal[0]
+    cut = {s: (d.loc[:held["entry_date"]] if s == held["symbol"] else d) for s, d in PRICES.items()}
+    _, trades = backtest(cut, MARKET, 25000)
+    gone = [t for t in trades if t["symbol"] == held["symbol"] and t["entry_date"] == held["entry_date"]]
+    assert gone and gone[0]["reason"] in ("stopped trading", "stop", "stop (gap)")
+
+
+def test_universe_applies_from_the_day_after_it_is_decided():
+    from scripts.swing_nse import prepare
+    days = pd.bdate_range("2024-01-29", periods=5)
+    store = pd.DataFrame({"sid": 1, "date": days, "symbol": "ABC", "open": 1.0, "high": 1.0,
+                          "low": 1.0, "close": 1.0, "volume": 1.0})
+    universe = pd.DataFrame({"as_of": [days[2]], "sid": [1]})
+    _, allowed, names = prepare(store, universe, days)
+    assert list(allowed[1]) == [False, False, False, True, True] and names[1] == "ABC"

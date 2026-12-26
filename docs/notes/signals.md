@@ -31,3 +31,8 @@ Shared files touched at the owner's request: `web/main.py` (page and router), `b
 
 ## Not tested
 Real market data, Yahoo fundamentals, a real Groww export, Windows, the `.ps1` files.
+
+## Swing rule on the point-in-time universe (26 Dec)
+`win/swing_nse.ps1`: same rule and costs, NSE store with delisted shares, members by month. Shown
+with and without ABIRLANUVO, KPIT, IDEA, BCG (corporate actions unconfirmed). Added: exit after 20
+sessions without a price. Not yet run on the real store.

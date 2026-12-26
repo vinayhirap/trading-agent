@@ -19,6 +19,7 @@ MIN_TURNOVER = 10e7
 STOP_ATR = 2.0
 SLIPPAGE = 0.001
 MIN_TRADES = 50
+GONE_AFTER = 20
 
 
 def signals(df: pd.DataFrame, index_close: pd.Series) -> pd.DataFrame:
@@ -39,12 +40,17 @@ def signals(df: pd.DataFrame, index_close: pd.Series) -> pd.DataFrame:
 
 
 def backtest(prices: dict, index_close: pd.Series, capital: float,
-             risk_pct: float = 0.01, max_positions: int = 3) -> tuple[pd.Series, list]:
-    """Returns (daily account value, closed trades), net of charges and slippage."""
+             risk_pct: float = 0.01, max_positions: int = 3,
+             allowed: dict | None = None) -> tuple[pd.Series, list]:
+    """
+    Returns (daily account value, closed trades), net of charges and slippage.
+    allowed: per symbol, the days (True/False over index_close.index) it may be bought on.
+    """
     days = index_close.index
     sig = {s: signals(df, index_close).reindex(days) for s, df in prices.items()}
     bars = {s: df.reindex(days) for s, df in prices.items()}
     cash, held, trades, equity, last = capital, {}, [], {}, {}
+    silent: dict = {}   # held shares: sessions in a row without a price
 
     def sell(sym, price, day, reason):
         nonlocal cash
@@ -70,7 +76,8 @@ def backtest(prices: dict, index_close: pd.Series, capital: float,
                     sell(sym, bar["open"], day, "below 50-day average")
                 elif bar["low"] <= stop:
                     sell(sym, stop, day, "stop")
-            wanted = [s for s in prices if s not in held and sig[s].at[prev, "entry"] == True]  # noqa: E712
+            wanted = [s for s in prices if s not in held and sig[s].at[prev, "entry"] == True   # noqa: E712
+                      and (allowed is None or allowed[s].at[prev])]
             for sym in sorted(wanted, key=lambda s: -sig[s].at[prev, "strength"]):
                 if len(held) >= max_positions:
                     break
@@ -93,6 +100,11 @@ def backtest(prices: dict, index_close: pd.Series, capital: float,
         for sym in prices:
             if pd.notna(bars[sym].at[day, "close"]):
                 last[sym] = bars[sym].at[day, "close"]
+        for sym in list(held):
+            silent[sym] = silent.get(sym, 0) + 1 if pd.isna(bars[sym].at[day, "close"]) else 0
+            if silent[sym] >= GONE_AFTER:       # delisted or suspended: close at the last price seen
+                sell(sym, last[sym], day, "stopped trading")
+                silent[sym] = 0
         equity[day] = cash + sum(p["qty"] * last.get(s, p["entry"]) for s, p in held.items())
     return pd.Series(equity, dtype=float), trades
 
