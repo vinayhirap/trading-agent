@@ -9,7 +9,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from src.astro import backtest, ml  # noqa: E402
+from src.astro import backtest, ml, outlook  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--minute-dir")
@@ -35,10 +35,22 @@ else:
     source = "Yahoo ^NSEI"
 bars = bars[bars.index.day_of_week < 5]  # weekend special sessions left out
 
+# A bar for a session still trading is not a close: drop it.
+now = pd.Timestamp.now(tz="Asia/Kolkata")
+if (now.hour, now.minute) < (15, 45):
+    bars = bars[bars.index.date < now.date()]
 report = backtest.run(bars)
+path = ROOT / "data" / "astro_report.json"
+try:  # the live record carries over from earlier runs; a damaged file stops the run so it is not lost
+    log = json.loads(path.read_text(encoding="utf-8")).get("outlook", {}).get("log", [])
+except FileNotFoundError:
+    log = []
+report["outlook"] = outlook.run(bars, log)
 report["source"] = source
 report["ml"] = ml.run(bars)
 if minutes is not None:
     report["windows"] = backtest.intraday_windows(minutes)
-(ROOT / "data" / "astro_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-print(json.dumps(report, indent=1))
+path.write_text(json.dumps(report, indent=1), encoding="utf-8")
+for r in report["outlook"]["rows"]:
+    print(f"{r['horizon']:8} {r['method']:14} {r['signal']:8} {r['from']} to {r['to']}  "
+          f"hit {r['recent']['hit']}% (always UP {r['recent']['always_up']}%)  edge={r['edge']}")

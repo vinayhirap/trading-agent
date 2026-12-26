@@ -16,6 +16,8 @@
 <div class="page-hd"><div><div class="page-title">Astrology</div>
   <div class="page-sub">NIFTY 50 readings from the sidereal sky. Research only; no orders use this.</div></div></div>
 <div class="a-verdict" id="a-verdict" role="status">Loading…</div>
+<h3>Signals by time frame</h3><div class="a-scroll" id="a-sig">Run <code>python scripts/astro_backtest.py</code> to make them.</div>
+<h3>Past signals and what happened</h3><div class="a-scroll" id="a-prior"></div>
 <div class="a-grid"><svg class="a-wheel" id="a-wheel" viewBox="-110 -110 220 220" role="img" aria-label="Sidereal planet positions"></svg>
   <div><h3>Next session</h3><div id="a-next"></div></div></div>
 <h3>Next 10 sessions</h3><div class="a-scroll" id="a-days"></div>
@@ -61,6 +63,21 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "t
     $("a-verdict").innerHTML = "<strong>Not tested on this machine.</strong> Run <code>python scripts/astro_backtest.py</code>.";
   }
   wheel(d.sky);
+  const o = rep && rep.outlook;
+  if (o) {
+    const right = (said, move) => said === "NO VIEW" ? "—" : (said === "UP") === (move > 0) ? "right" : "wrong";
+    $("a-sig").innerHTML = `<p>From the NIFTY close of ${esc(o.close)} on ${esc(o.asof)}. Hit rates are since 2023.</p>` +
+      table(["Time frame", "Method", "Signal", "Covers", "Hit rate", "Always UP", "Return a year", "Buy and hold", "Use it?"],
+        o.rows.map(r => [esc(r.horizon), esc(r.method), dir(r.signal), esc(r.from) + " to " + esc(r.to), r.recent.hit + "%", r.recent.always_up + "%",
+          r.recent.cagr + "%", r.recent.buy_hold + "%", r.edge ? "Paper trade only" : "No: no proven edge"]));
+    $("a-prior").innerHTML = "<p>Recorded live, before the result was known:</p>" +
+      table(["Signalled on", "Time frame", "Method", "Said", "Until", "Actual move", "Result"],
+        o.log.slice(-45).reverse().map(x => [esc(x.asof), esc(x.horizon), esc(x.method), dir(x.signal), esc(x.to),
+          x.move === null ? "waiting" : x.move + "%", x.move === null ? "—" : right(x.signal, x.move)])) +
+      "<p>Rebuilt from history (backtest, not live):</p>" +
+      o.rows.map(r => `<details><summary>${esc(r.horizon)}, ${esc(r.method)}</summary>` + table(["From", "To", "Said", "Actual move", "Result"],
+        r.prior.map(p => [esc(p.from), esc(p.to), dir(p.said), p.move + "%", right(p.said, p.move)])) + "</details>").join("");
+  }
   $("a-next").innerHTML = `<p>${esc(nx.weekday)} ${esc(nx.date)}: ${dir(nx.direction)} (score ${nx.score})</p>
     <ul>${nx.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul><p>Rahu Kaal ${d.rahu_kaal.join(" to ")} IST</p>`;
   $("a-days").innerHTML = table(["Date", "Reading", "Score", "Nakshatra", "Moon sign", "Reasons"],

@@ -35,3 +35,8 @@
 - Owner's Yahoo run of the ML test (3,919 walk-forward days): real planets 51.2% and 51.1%, made-up planets 51.2% and
   50.3%, always UP 53.0%. Random split scored made-up planets up to 54.2%. **No improvement.**
 - `data/astro_report.json` added to `.gitignore` at the owner's request.
+
+## 26 Dec 2026, dated signals (base origin/main 7c9b1e6)
+- `src/astro/outlook.py`: 1 day, 1 week, 1 month; 200-day trend, momentum, astrology; live record in `data/astro_report.json`.
+- On 2017 to 24 Dec 2026 data no method beat both always-UP and buy-and-hold in both periods. **No proven edge.**
+- Owner asked for 90%+ accuracy. Not achieved and not promised; the best hit rate since 2023 was 58.7% (1-month momentum, 46 windows, against 63.0% for always UP).

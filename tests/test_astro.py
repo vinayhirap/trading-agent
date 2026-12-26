@@ -56,3 +56,22 @@ def test_walk_forward_trains_only_on_earlier_years():
     years = np.repeat(np.arange(2000, 2008), 5)
     hit, base, days = ml.walk_forward(Spy(), years.reshape(-1, 1), np.ones(40, bool), years)
     assert (hit, base, days) == (100.0, 100.0, 20)
+
+
+def test_outlook_uses_no_later_prices_and_keeps_its_record():
+    from src.astro import outlook
+
+    idx = pd.bdate_range("2023-01-02", periods=300)
+    close = pd.Series(np.linspace(100, 160, 300) + np.sin(np.arange(300)) * 5, index=idx)
+    changed = close.copy()
+    changed.iloc[250:] *= 0.5
+    scores = np.zeros(300)
+    for name in ("200-day trend", "momentum"):
+        a, b = outlook.signals(close, scores, 5)[name], outlook.signals(changed, scores, 5)[name]
+        assert (a[:250] == b[:250]).all()
+
+    first = outlook.run(close.iloc[:280].to_frame("close"))
+    later = outlook.run(close.to_frame("close"), first["log"])
+    kept = later["log"][:len(first["log"])]
+    assert [x["signal"] for x in kept] == [x["signal"] for x in first["log"]]
+    assert all(x["move"] is not None for x in kept if x["horizon"] == "1 day")
