@@ -49,9 +49,9 @@ def aspect(a: float, b: float, orb: float = 6.0) -> str | None:
     return next((n for n, deg in ASPECTS.items() if abs(gap - deg) <= orb), None)
 
 
-def features(day: date) -> dict:
-    """The sky at the 09:15 IST open."""
-    p = positions(datetime.combine(day, time(9, 15)) - IST)
+def features(day: date, at: time = time(9, 15)) -> dict:
+    """The sky on a day at an IST clock time, the 09:15 open unless told otherwise."""
+    p = positions(datetime.combine(day, at) - IST)
     moon, sun = p["Moon"]["lon"], p["Sun"]["lon"]
     f = {"weekday": day.strftime("%A"), "tithi": int((moon - sun) % 360 // 12) + 1,
          "nakshatra": NAKSHATRAS[int(moon // (360 / 27))], "moon_sign": SIGNS[int(moon // 30)],

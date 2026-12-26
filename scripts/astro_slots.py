@@ -1,4 +1,4 @@
-"""Rebuild the hourly model: python scripts/astro_slots.py <folder of 1-minute NIFTY CSV files>"""
+"""Rebuild the planetary-window model: python scripts/astro_slots.py <folder of 1-minute NIFTY CSV files>"""
 import json
 import sys
 from pathlib import Path
@@ -13,4 +13,4 @@ data = pd.concat(pd.read_csv(f, parse_dates=["Timestamp"]) for f in files).set_i
 data.columns = data.columns.str.lower()
 model = slots.train(data)
 slots.MODEL.write_text(json.dumps(model), encoding="utf-8")
-print(json.dumps(model["test"], indent=1))
+print(json.dumps({"test": model["test"], "effects": model["effects"]}, indent=1))

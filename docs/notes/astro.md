@@ -68,3 +68,7 @@ Next: after 50 or more finished live signals, compare them with always UP after 
   Moon aspects. Method fixed before testing. Frozen model in `slots_model.json` (rebuild: `scripts/astro_slots.py`).
 - Walk-forward, 10,332 calls: 50.4% right against 51.4% for each hour's usual direction. **No edge.**
 - Calls after 24 Dec 2026 are scored by the daily script from Yahoo hourly bars.
+
+## 27 Dec 2026, planetary windows replace clock hours (owner's request)
+- Windows end at planetary-hour changes, Rahu Kaal edges and Moon nakshatra or tithi changes. Second method tried on
+  the same intraday history. Live scoring uses Yahoo 5-minute bars.

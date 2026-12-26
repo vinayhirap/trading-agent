@@ -106,11 +106,15 @@ def test_us_inputs_come_only_from_earlier_dates():
     assert got["rows"][0]["hit"] > 90 and len(got["log"]) == 1
 
 
-def test_hourly_calls_use_only_the_clock_and_score_only_new_sessions():
+def test_windows_follow_the_sky_and_only_new_sessions_are_scored():
     from src.astro import slots
 
+    w = slots.windows(date(2026, 12, 28))
+    assert w[0][0] == datetime(2026, 12, 28, 9, 15) and w[-1][1] == datetime(2026, 12, 28, 15, 30)
+    assert all(a[1] == b[0] for a, b in zip(w, w[1:])) and any(x[3] for x in w)
     model = {"intercept": 1.0, "weights": {}, "trained_to": "2026-12-24"}
-    assert [c["said"] for c in slots.calls(model, date(2026, 12, 28))] == ["UP"] * 6
-    idx = pd.DatetimeIndex(["2026-12-24 09:15", "2026-12-28 09:15", "2026-12-28 10:15"])
-    bars = pd.DataFrame({"open": [1, 1, 1], "close": [2, 2, 0]}, index=idx)
-    assert slots.forward(model, bars) == {"calls": 2, "hit": 50.0}
+    idx = pd.date_range("2026-12-28 09:15", "2026-12-28 15:25", freq="5min")
+    bars = pd.DataFrame({"open": np.arange(len(idx)) + 1.0, "close": np.arange(len(idx)) + 2.0}, index=idx)
+    got = slots.forward(model, bars)
+    assert got["calls"] == len(w) and got["hit"] == 100.0
+    assert slots.forward(model, bars.iloc[:0], got["seen"])["calls"] == len(w)

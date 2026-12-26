@@ -1,4 +1,6 @@
-"""Hour-by-hour NIFTY calls learned from history matched with the sky. Model and inputs fixed before testing.
+"""NIFTY calls for planetary time windows, learned from history matched with the sky.
+
+A window ends when the sky changes: planetary hour, Rahu Kaal, or the Moon entering a new nakshatra or tithi.
 
 The model is frozen in slots_model.json, so any session after `trained_to` is a genuine forward test."""
 import json
@@ -15,38 +17,95 @@ from sklearn.linear_model import LogisticRegression
 from src.astro import engine
 
 MODEL = Path(__file__).with_name("slots_model.json")
-STARTS = [time(h, 15) for h in range(9, 15)]
-NAMES = ["09:15-10:15", "10:15-11:15", "11:15-12:15", "12:15-13:15", "13:15-14:15", "14:15-15:30"]
+OPEN, CLOSE = time(9, 15), time(15, 30)
+SHORTEST = timedelta(minutes=10)
 
 
-@lru_cache(maxsize=None)
-def _day(d: date):
-    return engine.features(d), engine.day_hours(d)
+def _moon(at: datetime) -> tuple[int, int]:
+    """Nakshatra and tithi numbers at an IST moment."""
+    p = engine.positions(at - engine.IST)
+    moon, sun = p["Moon"]["lon"], p["Sun"]["lon"]
+    return int(moon // (360 / 27)), int((moon - sun) % 360 // 12)
 
 
-def scenario(d: date, i: int) -> dict:
-    """What the sky is doing in one hour. Uses the date and clock only."""
-    f, h = _day(d)
-    middle = datetime.combine(d, STARTS[i]) + timedelta(minutes=30)
-    hora = next(x["lord"] for x in h["horas"] if x["start"] <= middle < x["end"])
-    start, end = h["rahu_kaal"]
-    found = {"hora": hora, "nakshatra": f["nakshatra"], "tithi": f["tithi"], "moon_sign": f["moon_sign"],
-             "weekday": f["weekday"], "rahu_kaal": start <= middle < end,
-             "jupiter": f["moon_jupiter"], "saturn": f["moon_saturn"], "mars": f["moon_mars"]}
-    return {NAMES[i]: 1, **{f"{NAMES[i]}|{k}={v}": 1 for k, v in found.items()}}
+def _changes(a: datetime, b: datetime) -> dict:
+    """Minute at which the Moon's nakshatra or tithi changes between a and b."""
+    out = {}
+    first, last = _moon(a), _moon(b)
+    for k, what in enumerate(("Moon enters a new nakshatra", "a new tithi begins")):
+        if first[k] != last[k]:
+            lo, hi = a, b
+            while hi - lo > timedelta(minutes=1):
+                mid = lo + (hi - lo) / 2
+                lo, hi = (mid, hi) if _moon(mid)[k] == first[k] else (lo, mid)
+            out[hi.replace(second=0, microsecond=0)] = what
+    return out
+
+
+@lru_cache(maxsize=4096)
+def windows(d: date) -> tuple:
+    """(start, end, hora lord, in Rahu Kaal, what began it) covering 09:15 to 15:30 IST."""
+    h = engine.day_hours(d)
+    a, b = datetime.combine(d, OPEN), datetime.combine(d, CLOSE)
+    rahu_start, rahu_end = (t.replace(second=0, microsecond=0) for t in h["rahu_kaal"])
+    cuts = {x["start"].replace(second=0, microsecond=0): f"{x['lord']} hour begins" for x in h["horas"]}
+    cuts.update({rahu_start: "Rahu Kaal begins", rahu_end: "Rahu Kaal ends"})
+    cuts.update(_changes(a, b))
+    edges, why = [a], ["market opens"]
+    for t in sorted(cuts):
+        if a + SHORTEST <= t <= b - SHORTEST and t - edges[-1] >= SHORTEST:
+            edges.append(t)
+            why.append(cuts[t])
+    out = []
+    for start, end, began in zip(edges, edges[1:] + [b], why):
+        middle = start + (end - start) / 2
+        lord = next(x["lord"] for x in h["horas"] if x["start"] <= middle < x["end"])
+        out.append((start, end, lord, rahu_start <= middle < rahu_end, began))
+    return tuple(out)
+
+
+def scenario(window: tuple) -> dict:
+    """What the sky is doing in one window. Uses the date and clock only."""
+    start, end, lord, rahu, _ = window
+    middle = start + (end - start) / 2
+    f = engine.features(start.date(), middle.time())
+    sky = engine.positions(middle - engine.IST)[lord]
+    found = {"hora": lord, "nakshatra": f["nakshatra"], "tithi": f["tithi"], "moon_sign": f["moon_sign"],
+             "weekday": f["weekday"], "rahu_kaal": rahu, "lord_sign": f"{lord} in {engine.SIGNS[int(sky['lon'] // 30)]}",
+             "lord_retro": f"{lord} {sky['retro']}", "jupiter": f["moon_jupiter"], "saturn": f["moon_saturn"],
+             "mars": f["moon_mars"]}
+    part = f"clock{start.hour}"  # the usual time-of-day pattern, so the sky is not credited with it
+    return {part: 1, **{f"{k}={v}": 1 for k, v in found.items()}}
+
+
+def move(bars: pd.DataFrame, window: tuple) -> float | None:
+    """Return inside a window, or None when fewer than 70% of its bars are there."""
+    start, end = window[0], window[1]
+    part = bars.iloc[bars.index.searchsorted(start):bars.index.searchsorted(end)]
+    step = 1 if len(bars) < 2 else max((bars.index[1] - bars.index[0]).seconds // 60, 1)
+    if len(part) * step < 0.7 * (end - start).seconds / 60:
+        return None
+    return float(part["close"].iloc[-1] / part["open"].iloc[0] - 1)
 
 
 def history(minutes: pd.DataFrame) -> pd.DataFrame:
-    """One row per hour of each past weekday session: did it close above its open?"""
     rows = []
     for d, bars in minutes[minutes.index.dayofweek < 5].groupby(lambda t: t.date()):
-        for i, start in enumerate(STARTS):
-            a = datetime.combine(d, start)
-            b = datetime.combine(d, STARTS[i + 1] if i < 5 else time(15, 30))
-            part = bars[(bars.index >= a) & (bars.index < b)]
-            if len(part) >= 45:
-                rows.append((d, i, part["close"].iloc[-1] > part["open"].iloc[0], scenario(d, i)))
-    return pd.DataFrame(rows, columns=["date", "slot", "up", "x"])
+        for w in windows(d):
+            r = move(bars, w)
+            if r is not None:
+                rows.append((d, w[0].hour, w[2], w[3], r, r > 0, scenario(w)))
+    return pd.DataFrame(rows, columns=["date", "clock", "lord", "rahu", "move", "up", "x"])
+
+
+def effects(rows: pd.DataFrame) -> list[dict]:
+    """NIFTY in each planet's hour and in Rahu Kaal, against the usual move at that time of day."""
+    rows = rows.assign(move=rows["move"] - rows.groupby("clock")["move"].transform("mean"))
+    groups = [(f"{n} hour", rows[rows["lord"] == n]) for n in engine.CHALDEAN] + [("Rahu Kaal", rows[rows["rahu"]])]
+    return [{"what": name, "windows": len(g), "up": round(float(g["up"].mean() * 100), 1),
+             "move_bp": round(float(g["move"].mean() * 1e4), 2),
+             "t": round(float(g["move"].mean() / g["move"].std() * math.sqrt(len(g))), 2)}
+            for name, g in groups if len(g) > 30]
 
 
 def fit(rows: pd.DataFrame):
@@ -57,31 +116,26 @@ def fit(rows: pd.DataFrame):
 
 
 def evaluate(rows: pd.DataFrame) -> dict:
-    """Each year predicted from earlier years only, against the usual direction of that hour."""
+    """Each year predicted from earlier years only, against the usual direction at that time of day."""
     years = np.array([d.year for d in rows["date"]])
     got = []
     for year in np.unique(years)[3:]:
         past, now = rows[years < year], rows[years == year]
         vec, model = fit(past)
         p = model.predict_proba(vec.transform(now["x"]))[:, 1]
-        usual = now["slot"].map(past.groupby("slot")["up"].mean() > 0.5)
-        got.append(pd.DataFrame({"slot": now["slot"], "up": now["up"].astype(bool), "p": p, "usual": usual}))
+        usual = now["clock"].map(past.groupby("clock")["up"].mean() > 0.5)
+        got.append(pd.DataFrame({"up": now["up"].astype(bool), "p": p, "usual": usual.fillna(True)}))
     t = pd.concat(got)
     right = (t["p"] > 0.5) == t["up"]
-    base = t["usual"].astype(bool) == t["up"]
-    sure = (t["p"] - 0.5).abs() >= 0.05
-    pct = lambda s: round(float(s.mean() * 100), 1) if len(s) else None
-    return {"calls": len(t), "hit": pct(right), "usual": pct(base), "sure_calls": int(sure.sum()),
-            "sure_hit": pct(right[sure]),
-            "slots": {NAMES[i]: {"hit": pct(right[t["slot"] == i]), "usual": pct(base[t["slot"] == i])}
-                      for i in range(6)}}
+    pct = lambda s: round(float(s.mean() * 100), 1)
+    return {"calls": len(t), "hit": pct(right), "usual": pct(t["usual"].astype(bool) == t["up"])}
 
 
 def train(minutes: pd.DataFrame) -> dict:
     rows = history(minutes)
     vec, model = fit(rows)
     return {"trained_from": str(rows["date"].min()), "trained_to": str(rows["date"].max()),
-            "test": evaluate(rows), "intercept": float(model.intercept_[0]),
+            "test": evaluate(rows), "effects": effects(rows), "intercept": float(model.intercept_[0]),
             "weights": {k: round(float(w), 5) for k, w in zip(vec.feature_names_, model.coef_[0])}}
 
 
@@ -92,24 +146,29 @@ def load() -> dict | None:
         return None
 
 
-def chance_up(model: dict, d: date, i: int) -> float:
-    z = model["intercept"] + sum(model["weights"].get(k, 0.0) for k in scenario(d, i))
+def chance_up(model: dict, window: tuple) -> float:
+    z = model["intercept"] + sum(model["weights"].get(k, 0.0) for k in scenario(window))
     return 1 / (1 + math.exp(-z))
 
 
 def calls(model: dict, d: date) -> list[dict]:
     out = []
-    for i, name in enumerate(NAMES):
-        p = chance_up(model, d, i)
-        out.append({"slot": name, "said": "UP" if p > 0.5 else "DOWN", "chance": round(max(p, 1 - p) * 100)})
+    for w in windows(d):
+        p = chance_up(model, w)
+        out.append({"from": w[0].strftime("%H:%M"), "to": w[1].strftime("%H:%M"), "lord": w[2], "rahu": w[3],
+                    "began": w[4], "said": "UP" if p > 0.5 else "DOWN"})
     return out
 
 
-def forward(model: dict, hourly: pd.DataFrame) -> dict:
-    """Score sessions after the training data. hourly: open/close indexed by IST bar start."""
-    hits = []
-    for t, bar in hourly.iterrows():
-        d = t.date()
-        if t.time() in STARTS and str(d) > model["trained_to"]:
-            hits.append((chance_up(model, d, STARTS.index(t.time())) > 0.5) == (bar["close"] > bar["open"]))
-    return {"calls": len(hits), "hit": round(float(np.mean(hits) * 100), 1) if hits else None}
+def forward(model: dict, bars: pd.DataFrame, seen: dict | None = None) -> dict:
+    """Score sessions after the training data. bars: 5-minute open/close by IST start. seen keeps older results."""
+    hits = dict(seen or {})
+    for d, day in bars.groupby(lambda t: t.date()):
+        if str(d) <= model["trained_to"]:
+            continue
+        for w in windows(d):
+            r = move(day, w) if day.index[-1] + timedelta(minutes=5) >= w[1] else None
+            if r is not None:
+                hits.setdefault(w[0].isoformat(), (chance_up(model, w) > 0.5) == (r > 0))
+    return {"calls": len(hits), "hit": round(float(np.mean(list(hits.values())) * 100), 1) if hits else None,
+            "seen": hits}

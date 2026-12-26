@@ -44,7 +44,7 @@ def astro():
     except (OSError, ValueError):
         report = None
     model = slots.load()
-    hourly = model and {"test": model["test"], "trained_to": model["trained_to"],
+    hourly = model and {"test": model["test"], "effects": model.get("effects", []), "trained_to": model["trained_to"],
                        "days": [{"date": d.isoformat(), "calls": slots.calls(model, d)} for d in days[:5]]}
     return {"ok": True, "hourly": hourly, "forecast": [reading(d) for d in days], "report": report,
             "sky": [{"planet": k, "lon": round(v["lon"], 2), "sign": engine.SIGNS[int(v["lon"] // 30)],

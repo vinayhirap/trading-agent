@@ -68,14 +68,14 @@ elif "drivers" in saved:
     report["drivers"] = saved["drivers"]  # keep the record if the download fails
 model = slots.load()
 if model:
-    hourly = yfinance.download("^NSEI", period="700d", interval="60m", auto_adjust=False, progress=False)
+    hourly = yfinance.download("^NSEI", period="55d", interval="5m", auto_adjust=False, progress=False)
     if not hourly.empty:
         if isinstance(hourly.columns, pd.MultiIndex):
             hourly.columns = hourly.columns.get_level_values(0)
         hourly.columns = hourly.columns.str.lower()
         hourly.index = hourly.index.tz_convert("Asia/Kolkata").tz_localize(None)
-        hourly = hourly[hourly.index + pd.Timedelta(hours=1) <= now.tz_localize(None)]  # finished hours only
-        report["hourly_forward"] = slots.forward(model, hourly)
+        hourly = hourly[hourly.index + pd.Timedelta(minutes=5) <= now.tz_localize(None)]  # finished hours only
+        report["hourly_forward"] = slots.forward(model, hourly, saved.get("hourly_forward", {}).get("seen"))
     elif "hourly_forward" in saved:
         report["hourly_forward"] = saved["hourly_forward"]
 tmp = path.with_suffix(".tmp")
