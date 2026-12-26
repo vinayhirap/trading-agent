@@ -1,319 +1,181 @@
 {% extends "base.html" %}
-{% block title %}Trade — AI Trading Agent{% endblock %}
-
+{% block title %}Order ticket{% endblock %}
 {% block extra_css %}
-.trade-side-btn{flex:1;padding:10px;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;border:2px solid transparent;transition:all .2s}
-.trade-side-btn.buy-btn{background:var(--green-dim);color:var(--green);border-color:rgba(0,232,122,.3)}
-.trade-side-btn.buy-btn.active,.trade-side-btn.buy-btn:hover{background:var(--green);color:#000;border-color:var(--green)}
-.trade-side-btn.sell-btn{background:var(--red-dim);color:var(--red);border-color:rgba(255,51,102,.3)}
-.trade-side-btn.sell-btn.active,.trade-side-btn.sell-btn:hover{background:var(--red);color:#fff;border-color:var(--red)}
-.order-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:11px}
-.order-row:last-child{border-bottom:none}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.side button{background:var(--bg);border:1px solid var(--border-2);border-radius:var(--r-sm);color:var(--txt-2);padding:10px;font-weight:700}
+#btn-buy[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#06130e}
+#btn-sell[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#1a0507}
+.quote{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
+.quote strong{font-size:26px}
+.line{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px}
 {% endblock %}
-
 {% block content %}
-<div class="page-hd">
-  <div><div class="page-title">Trade Execution</div>
-  <div class="page-sub">Paper trading · AI signal-assisted · Risk-managed</div></div>
-</div>
-
+<div class="page-hd"><div><div class="page-title">Order ticket</div>
+  <div class="page-sub">Paper orders in NSE cash shares. Every buy needs a stop-loss, and the server checks the risk limits again.</div></div></div>
 <div class="g2" style="align-items:start">
-  <!-- Order form -->
   <div class="card">
-    <div class="card-hd">New Order</div>
-
-    <!-- Buy / Sell toggle -->
-    <div style="display:flex;gap:8px;margin-bottom:16px">
-      <button class="trade-side-btn buy-btn active" id="btn-buy" onclick="setSide('BUY')">▲ BUY / LONG</button>
-      <button class="trade-side-btn sell-btn" id="btn-sell" onclick="setSide('SELL')">▼ SELL / EXIT</button>
+    <div class="side" role="group" aria-label="Side">
+      <button type="button" id="btn-buy" aria-pressed="true">Buy</button>
+      <button type="button" id="btn-sell" aria-pressed="false">Sell (exit)</button>
     </div>
-
-    <div class="fg">
-      <label class="lbl">Symbol</label>
-      <select class="sel" id="t-sym" style="width:100%" onchange="onSymChange()">
-        <optgroup label="Equities">
-          {% for s in ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","AXISBANK","KOTAKBANK","LT","BAJFINANCE","MARUTI","SUNPHARMA","BHARTIARTL","TATASTEEL"] %}<option>{{ s }}</option>{% endfor %}
-        </optgroup>
-      </select>
-    </div>
-
+    <div class="fg"><label class="lbl" for="t-sym">Share</label><select class="sel" id="t-sym" style="width:100%"></select></div>
+    <div class="quote"><strong id="quote">—</strong><span class="dim" id="quote-age"></span></div>
     <div class="g2">
-      <div class="fg">
-        <label class="lbl">Price (₹)</label>
-        <input class="inp" id="t-price" type="number" placeholder="Market price" step="0.01">
-      </div>
-      <div class="fg">
-        <label class="lbl">Quantity</label>
-        <input class="inp" id="t-qty" type="number" placeholder="1" min="1" value="1">
-      </div>
+      <div class="fg"><label class="lbl" for="t-price">Price ₹ <button type="button" class="btn btn-ghost btn-sm" id="follow" hidden>Follow live</button></label><input class="inp" id="t-price" type="number" step="0.05" min="0"></div>
+      <div class="fg"><label class="lbl" for="t-qty">Quantity</label><input class="inp" id="t-qty" type="number" min="1" step="1" value="1"></div>
     </div>
-
-    <div class="g2">
-      <div class="fg">
-        <label class="lbl">Stop Loss (₹)</label>
-        <input class="inp" id="t-sl" type="number" placeholder="Required for a buy" step="0.01">
-      </div>
-      <div class="fg">
-        <label class="lbl">Target (₹)</label>
-        <input class="inp" id="t-target" type="number" placeholder="Optional" step="0.01">
-      </div>
+    <div class="g2" id="stops">
+      <div class="fg"><label class="lbl" for="t-sl">Stop-loss ₹</label><input class="inp" id="t-sl" type="number" step="0.05" min="0"></div>
+      <div class="fg"><label class="lbl" for="t-target">Target ₹ (optional)</label><input class="inp" id="t-target" type="number" step="0.05" min="0"></div>
     </div>
-
-    <!-- AI signal suggestion -->
-    <div id="ai-suggestion" style="background:var(--bg-3);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-bottom:14px;display:none">
-      <div style="font-size:9px;font-weight:700;letter-spacing:.06em;color:var(--blue);margin-bottom:6px">⚡ AI SIGNAL SUGGESTION</div>
-      <div id="ai-sug-content" style="font-size:11px;color:var(--txt-2)"></div>
-    </div>
-
-    <!-- Order preview -->
-    <div style="background:var(--bg-3);border-radius:6px;padding:10px 12px;margin-bottom:14px">
-      <div class="kpi-lbl" style="margin-bottom:8px">Order Preview</div>
-      <div class="order-row"><span class="dim">Order Value</span><span class="mono" id="prev-value">—</span></div>
-      <div class="order-row"><span class="dim">Charges (buy + sell)</span><span class="mono dn" id="prev-charges">—</span></div>
-      <div class="order-row"><span class="dim">Loss at SL, with charges</span><span class="mono dn" id="prev-risk">—</span></div>
-      <div class="order-row"><span class="dim">Reward (Target)</span><span class="mono up" id="prev-reward">—</span></div>
-      <div class="order-row"><span class="dim">R:R Ratio</span><span class="mono" id="prev-rr">—</span></div>
-    </div>
-
-    <!-- Position size from the risk limit -->
-    <div style="display:flex;gap:6px;margin-bottom:10px">
-      <button class="btn btn-ghost btn-sm" style="flex:1" onclick="sizeByRisk()">Size by risk limit</button>
-      <span class="mono" id="rl-size-val" style="font-size:11px;color:var(--gold);align-self:center">—</span>
-    </div>
-
-    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px" onclick="placeOrder()" id="place-btn">
-      Place Paper Order
-    </button>
-    <div id="order-result" style="margin-top:10px;display:none"></div>
+    <button type="button" class="btn btn-ghost btn-block" id="size" style="margin-bottom:12px">Set quantity from the risk limit</button>
+    <div class="line"><span class="dim">Order value</span><span id="p-value">—</span></div>
+    <div class="line"><span class="dim">Charges, buy and sell</span><span id="p-charges">—</span></div>
+    <div class="line"><span class="dim">Loss at stop, with charges</span><span class="dn" id="p-risk">—</span></div>
+    <div class="line"><span class="dim">Gain at target, before charges</span><span class="up" id="p-reward">—</span></div>
+    <button type="button" class="btn btn-block btn-primary" id="place" style="margin-top:14px;padding:12px">Review order</button>
+    <p id="result" role="status" style="margin-top:10px"></p>
   </div>
-
-  <!-- Right panel -->
   <div class="gap">
-    <!-- AI signal for selected symbol -->
-    <div class="card">
-      <div class="card-hd">AI Signal — <span id="signal-sym-lbl">NIFTY50</span></div>
-      <div id="trade-signal" style="color:var(--txt-3);font-size:12px">Loading…</div>
-    </div>
-
-    <!-- Risk rules -->
-    <div class="card">
-      <div class="card-hd">Active Risk Rules</div>
-      <div style="display:flex;flex-direction:column;gap:8px">
-        {% for rule in [
-          ("Daily Loss Limit","2% of portfolio — trading halts if hit","🛡️"),
-          ("Max Positions","3 open at once (MAX_OPEN_POSITIONS)","📊"),
-          ("Risk Per Trade","2% of capital, charges included","🎯"),
-          ("No Averaging Down","Cannot add below your entry or lower a stop","🚫"),
-          ("Stop / Target","Paper trades close automatically in NSE hours","📈"),
-        ] %}
-        <div style="display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--bg-3);border-radius:5px">
-          <span style="font-size:14px">{{ rule[2] }}</span>
-          <div>
-            <div style="font-size:11px;font-weight:600;color:var(--txt)">{{ rule[0] }}</div>
-            <div style="font-size:10px;color:var(--txt-3)">{{ rule[1] }}</div>
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
-
-    <!-- Recent orders -->
-    <div class="card">
-      <div class="card-hd">Recent Orders</div>
-      <div id="recent-orders">
-        <div style="color:var(--txt-3);font-size:11px;text-align:center;padding:12px">No orders yet</div>
-      </div>
-    </div>
+    <div class="card"><div class="card-hd">Signal for <span id="sig-sym"></span></div><div id="sig" class="dim">Waiting for signals…</div></div>
+    <div class="card"><div class="card-hd">Limits the server enforces</div>
+      <p class="dim">Risk per trade up to 2% of capital, charges included. Daily loss limit 2%. At most 3 open positions.
+      No averaging down and no short selling. Stops and targets close paper positions automatically while the dashboard runs in NSE hours.</p></div>
+    <div class="card"><div class="card-hd">Recent paper orders</div><div class="tbl-wrap" id="orders"><div class="empty">Loading…</div></div></div>
   </div>
 </div>
 {% endblock %}
-
 {% block extra_js %}
 <script>
-let currentSide = "BUY", recentOrders = [], currentPrices = {};
+let side = "BUY", following = true, held = {}, armed = null, chargeTimer, lastCharges = "", risk = null;
+const val = id => parseFloat($(id).value) || 0;
 
-async function sizeByRisk() {
-  const price = parseFloat(document.getElementById("t-price").value) || 0;
-  const sl    = parseFloat(document.getElementById("t-sl").value) || 0;
-  const data  = await api(`/api/size?price=${price}&sl=${sl}`);
-  const el    = document.getElementById("rl-size-val");
-  if (!data.ok) { el.textContent = "—"; toast(data.error || "Enter price and stop-loss", "err"); return; }
-  el.textContent = data.quantity ? `${data.quantity} shares (${data.risk_pct}% risk)` : "Too risky: skip";
-  if (data.quantity) { document.getElementById("t-qty").value = data.quantity; updatePreview(); }
+$("t-sym").innerHTML = PAPER_SYMS.map(s => `<option>${s}</option>`).join("");
+
+function disarm() {
+  clearTimeout(armed); armed = null;
+  $("place").textContent = "Review order"; $("place").className = "btn btn-block btn-primary";
 }
 
-window.addEventListener("prices", e => {
-  currentPrices = e.detail.prices;
-  const sym  = document.getElementById("t-sym").value;
-  const info = currentPrices[sym];
-  if (info && !document.getElementById("t-price").value) {
-    document.getElementById("t-price").placeholder = fmtDisplay(sym, info.display, info.label);
-  }
-  updatePreview();
-});
-
-function setSide(side) {
-  currentSide = side;
-  document.getElementById("btn-buy").classList.toggle("active", side==="BUY");
-  document.getElementById("btn-sell").classList.toggle("active", side==="SELL");
-  updatePreview();
+function setSide(s) {
+  side = s;
+  $("btn-buy").setAttribute("aria-pressed", s === "BUY");
+  $("btn-sell").setAttribute("aria-pressed", s === "SELL");
+  $("stops").hidden = $("size").hidden = s === "SELL";
+  if (s === "SELL") $("t-qty").value = held[$("t-sym").value] || 0;
+  else if (!val("t-qty")) $("t-qty").value = 1;
+  disarm(); preview(); paintSignal();
 }
 
-async function onSymChange() {
-  const sym = document.getElementById("t-sym").value;
-  document.getElementById("signal-sym-lbl").textContent = sym;
-  document.getElementById("t-price").value = "";
-  document.getElementById("t-sl").value    = "";
-  document.getElementById("t-target").value= "";
-  await loadTradeSignal(sym);
-  updatePreview();
+function setSymbol() {
+  following = true; $("follow").hidden = true;
+  $("t-price").value = $("t-sl").value = $("t-target").value = ""; $("t-qty").value = 1;
+  $("result").textContent = "";
+  onPrice(); setSide(side);
 }
 
-async function loadTradeSignal(sym) {
-  const data = await api(`/api/signals?symbols=${sym}`);
-  const el   = document.getElementById("trade-signal");
-  const sug  = document.getElementById("ai-suggestion");
-  const sugC = document.getElementById("ai-sug-content");
-  if (!data.ok || !data.signals[sym]) {
-    el.innerHTML = `<div style="color:var(--txt-3)">No signal data</div>`;
-    sug.style.display = "none"; return;
-  }
-  const s   = data.signals[sym];
-  const rec = (s.recommended_instrument||s.action||"HOLD").toUpperCase();
-  const conf= Math.round((s.confidence||0.5)*100);
-  const isBuy=rec.includes("BUY")||rec.includes("CALL");
-  const isSell=rec.includes("SELL")||rec.includes("PUT");
-  el.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-      <span class="${isBuy?"up":isSell?"dn":""}" style="font-size:22px;font-weight:800">${rec}</span>
-      <span class="dim" style="font-size:11px">${conf}% confidence</span>
-    </div>
-    ${[["RSI",s.rsi?parseFloat(s.rsi).toFixed(1):"—"],["ADX",s.adx?parseFloat(s.adx).toFixed(1):"—"],
-       ["Regime",(s.regime||"—").replace(/_/g," ")],["Session",s.session_label||"—"],
-       ["Entry",s.entry?`₹${parseFloat(s.entry).toLocaleString("en-IN",{maximumFractionDigits:0})}`:"—"],
-       ["SL",s.stop_loss?`₹${parseFloat(s.stop_loss).toLocaleString("en-IN",{maximumFractionDigits:0})}`:"—"],
-       ["Target",s.target?`₹${parseFloat(s.target).toLocaleString("en-IN",{maximumFractionDigits:0})}`:"—"],
-      ].map(([k,v])=>`<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;border-bottom:1px solid var(--border)">
-        <span class="dim">${k}</span><span class="mono">${v}</span></div>`).join("")}
-  `;
-  // Auto-fill price/sl/target
-  if (s.entry && !document.getElementById("t-price").value)
-    document.getElementById("t-price").value = parseFloat(s.entry).toFixed(2);
-  if (s.stop_loss && !document.getElementById("t-sl").value)
-    document.getElementById("t-sl").value = parseFloat(s.stop_loss).toFixed(2);
-  if (s.target && !document.getElementById("t-target").value)
-    document.getElementById("t-target").value = parseFloat(s.target).toFixed(2);
-
-  if (conf >= 55 && (isBuy||isSell)) {
-    sug.style.display = "block";
-    sugC.textContent  = `Signal: ${rec} with ${conf}% confidence. ${isBuy?"Consider BUY order.":"Consider SELL order."} ${s.entry_timing||""}`;
-  } else { sug.style.display = "none"; }
-  updatePreview();
-}
-
-function updatePreview() {
-  const price  = parseFloat(document.getElementById("t-price").value) || 0;
-  const qty    = parseInt(document.getElementById("t-qty").value) || 1;
-  const sl     = parseFloat(document.getElementById("t-sl").value) || 0;
-  const target = parseFloat(document.getElementById("t-target").value) || 0;
-  if (!price) return;
-  const value   = price * qty;
-  const risk    = sl     ? Math.abs(price - sl)     * qty : 0;
-  const reward  = target ? Math.abs(target - price) * qty : 0;
-  const rr      = risk   ? (reward/risk).toFixed(2) : "—";
-  const fmt = v => `₹${v.toLocaleString("en-IN",{maximumFractionDigits:0})}`;
-  document.getElementById("prev-value").textContent   = fmt(value);
-  showCharges(price, qty, sl);
-  document.getElementById("prev-reward").textContent  = reward ? fmt(reward) : "—";
-  document.getElementById("prev-rr").textContent      = rr + (rr!=="—"?" : 1":"");
-}
-
-async function showCharges(price, qty, sl) {
-  const d = await (await fetch(`/api/charges?price=${price}&qty=${qty}&sl=${sl}`)).json();
-  if (!d.ok) return;
-  const fmt = v => `₹${v.toLocaleString("en-IN",{maximumFractionDigits:0})}`;
-  document.getElementById("prev-charges").textContent = fmt(d.charges);
-  document.getElementById("prev-risk").textContent    = d.risk ? fmt(d.risk) : "—";
-}
-
-async function placeOrder() {
-  const sym    = document.getElementById("t-sym").value;
-  const price  = parseFloat(document.getElementById("t-price").value);
-  const qty    = parseInt(document.getElementById("t-qty").value) || 1;
-  const sl     = parseFloat(document.getElementById("t-sl").value) || 0;
-  const target = parseFloat(document.getElementById("t-target").value) || 0;
-  if (!price || price <= 0) { toast("Enter a valid price","err"); return; }
-
-  const btn = document.getElementById("place-btn");
-  btn.disabled = true; btn.textContent = "Placing…";
-
-  const data = await api("/api/trade/execute", "POST", {
-    symbol: sym, side: currentSide, quantity: qty,
-    price, sl, target, signal: "MANUAL", confidence: 0.6,
-    mode: "paper",
-  });
-
-  btn.disabled = false; btn.textContent = "Place Paper Order";
-  const result = document.getElementById("order-result");
-  result.style.display = "block";
-  if (data.ok) {
-    const modeTag = "📄 Paper";
-    result.innerHTML = `<div style="background:var(--green-dim);border:1px solid rgba(0,232,122,.3);border-radius:6px;padding:10px 12px;font-size:11px;color:var(--green)">
-      ✅ ${modeTag} order filled @ ₹${data.fill_price?.toLocaleString("en-IN",{maximumFractionDigits:2})} · Charges: ₹${data.charges?.toFixed(2)}${data.order_id ? " · ID: "+data.order_id : ""}
-    </div>`;
-    toast(`${currentSide} ${sym} @ ₹${data.fill_price?.toFixed(2)} — ${modeTag} filled`, "ok");
-    recentOrders.unshift({sym, side:currentSide, price:data.fill_price, qty, time:new Date().toLocaleTimeString()});
-    renderRecentOrders();
-  } else {
-    result.innerHTML = `<div style="background:var(--red-dim);border:1px solid rgba(255,51,102,.3);border-radius:6px;padding:10px 12px;font-size:11px;color:var(--red)">
-      ❌ ${data.error || "Order failed"}
-    </div>`;
-    toast("Order failed: " + (data.error||"unknown"), "err");
+function onPrice() {
+  const sym = $("t-sym").value, p = Market.prices[sym], age = feedAge(sym);
+  $("quote").textContent = p ? fmtDisplay(sym, p.display, p.label) : "No price";
+  $("quote-age").textContent = !p ? "" : age > STALE_AFTER ? "Stale: a buy will be refused" : "Updated " + Math.round(age) + " s ago";
+  $("quote-age").className = age > STALE_AFTER ? "dn" : "dim";
+  if (following && p && !armed && document.activeElement !== $("t-price")) {
+    const next = p.display.toFixed(2);
+    if ($("t-price").value !== next) { $("t-price").value = next; preview(); }
   }
 }
 
-function renderRecentOrders() {
-  document.getElementById("recent-orders").innerHTML = recentOrders.slice(0,5).map(o =>
-    `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:11px">
-      <span class="mono" style="font-weight:600">${o.sym}</span>
-      <span class="${o.side==="BUY"?"up":"dn"}">${o.side}</span>
-      <span class="dim">₹${o.price?.toFixed(2)} × ${o.qty}</span>
-      <span class="dim">${o.time}</span>
-    </div>`
-  ).join("") || `<div style="color:var(--txt-3);font-size:11px;text-align:center;padding:12px">No orders yet</div>`;
+function preview() {
+  const price = val("t-price"), qty = Math.floor(val("t-qty")), target = val("t-target");
+  $("p-value").textContent = price && qty ? rupees(price * qty, 2) : "—";
+  $("p-reward").textContent = side === "BUY" && target > price && qty ? rupees((target - price) * qty, 2) : "—";
+  // charges come from the server's cost model; ask at most once per pause in changes
+  if (!chargeTimer) chargeTimer = setTimeout(async () => {
+    chargeTimer = null;
+    const price = val("t-price"), qty = Math.floor(val("t-qty")), sl = side === "BUY" ? val("t-sl") : 0;
+    const key = `${price}|${qty}|${sl}`;
+    if (key === lastCharges) return;
+    lastCharges = key;
+    const d = price > 0 && qty > 0 ? await api(`/api/charges?price=${price}&qty=${qty}&sl=${sl}`) : {ok: false};
+    risk = d.ok ? d.risk : null;
+    $("p-charges").textContent = d.ok ? rupees(d.charges, 2) : "—";
+    $("p-risk").textContent = risk == null ? "—" : rupees(risk, 2);
+  }, 400);
 }
 
-document.getElementById("t-price").addEventListener("input", updatePreview);
-document.getElementById("t-qty").addEventListener("input",   updatePreview);
-document.getElementById("t-sl").addEventListener("input",    updatePreview);
-document.getElementById("t-target").addEventListener("input",updatePreview);
+function paintSignal() {
+  const sym = $("t-sym").value, s = Signals.data[sym], v = verdict(s), l = levels(sym, s);
+  $("sig-sym").textContent = sym;
+  if (v.side === "none") { $("sig").textContent = "No signal for this share yet."; return; }
+  $("sig").innerHTML = `${chip(v)} score ${v.score} of 100<br>${esc(s.reason_summary || "")}
+    ${l && v.side === "buy" && l.stop ? `<div style="margin-top:8px">Suggested stop ${rupees(l.stop, 2)}, target ${rupees(l.target, 2)}
+    <button type="button" class="btn btn-ghost btn-sm" id="use">Use these levels</button></div>` : ""}`;
+  if ($("use")) $("use").onclick = () => {
+    setSide("BUY"); $("t-sl").value = l.stop.toFixed(2); $("t-target").value = l.target ? l.target.toFixed(2) : ""; preview();
+  };
+}
 
-onSymChange();
+async function loadOrders() {
+  const d = await api("/api/portfolio");
+  if (!d.ok || d.portfolio.error) { $("orders").innerHTML = `<div class="empty">Paper account unavailable.</div>`; return; }
+  held = Object.fromEntries(d.portfolio.positions.map(p => [p.symbol, p.quantity]));
+  const rows = d.portfolio.recent_trades.slice(0, 8);
+  $("orders").innerHTML = rows.length ? `<table><thead><tr><th>Share</th><th>Side</th><th class="r">Qty</th><th class="r">Fill</th><th>When</th></tr></thead><tbody>${rows.map(t =>
+    `<tr><td class="ui">${esc(t.symbol)}</td><td class="${t.side === "BUY" ? "up" : "dn"}">${esc(t.side)}</td><td class="r">${t.quantity}</td><td class="r">${rupees(t.fill_price, 2)}</td>
+     <td>${t.timestamp ? new Date(t.timestamp).toLocaleString("en-IN", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) : "—"}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">No paper orders yet.</div>`;
+}
 
-// ── Pre-fill from scanner quick-trade URL params ──────────────────────────
-(function() {
-  const p = new URLSearchParams(window.location.search);
-  if (p.has("sym")) {
-    const symSel = document.getElementById("t-sym");
-    if ([...symSel.options].some(o => o.value === p.get("sym")))
-      symSel.value = p.get("sym");
+/* Two presses: the first shows exactly what will be sent. */
+$("place").onclick = async () => {
+  const sym = $("t-sym").value, price = val("t-price"), qty = Math.floor(val("t-qty")), sl = val("t-sl"), target = val("t-target");
+  if (!armed) {
+    const problem = !(price > 0) ? "Enter a price." : qty < 1 ? (side === "SELL" ? `You hold no ${sym} on paper.` : "Enter a quantity.")
+      : side === "BUY" && !(sl > 0 && sl < price) ? "Enter a stop-loss below the price." : "";
+    if (problem) { toast(problem, "err"); return; }
+    $("place").textContent = `Confirm: ${side.toLowerCase()} ${qty} ${sym} at ${rupees(price, 2)}`;
+    $("place").className = "btn btn-block " + (side === "BUY" ? "btn-green" : "btn-red");
+    armed = setTimeout(disarm, 6000);
+    return;
   }
-  if (p.has("side")) {
-    const side = p.get("side");
-    document.getElementById("mode-buy").style.borderColor  = side==="BUY"  ? "var(--green)" : "";
-    document.getElementById("mode-sell").style.borderColor = side==="SELL" ? "var(--red)"   : "";
-    document.getElementById("mode-buy").style.color  = side==="BUY"  ? "var(--green)" : "";
-    document.getElementById("mode-sell").style.color = side==="SELL" ? "var(--red)"   : "";
-    currentSide = side;
-  }
-  if (p.has("price"))  document.getElementById("t-price").value  = p.get("price");
-  if (p.has("sl"))     document.getElementById("t-sl").value     = p.get("sl");
-  if (p.has("target")) document.getElementById("t-target").value = p.get("target");
-  if (p.has("sym") || p.has("price")) {
-    onSymChange();
-    updatePreview();
-    toast("Pre-filled from Signal Scanner", "inf");
-  }
+  disarm();
+  $("place").disabled = true;
+  const d = await api("/api/trade/execute", "POST", {symbol: sym, side, quantity: qty, price,
+    sl: side === "BUY" ? sl : 0, target: side === "BUY" ? target : 0, mode: "paper"});
+  $("place").disabled = false;
+  $("result").className = d.ok ? "up" : "dn";
+  $("result").textContent = d.ok ? `Filled ${qty} ${sym} at ${rupees(d.fill_price, 2)}, charges ${rupees(d.charges, 2)}.` : d.error || "Order failed.";
+  await loadOrders(); paintRisk();
+};
+
+$("btn-buy").onclick = () => setSide("BUY");
+$("btn-sell").onclick = () => setSide("SELL");
+$("t-sym").onchange = setSymbol;
+$("t-price").oninput = () => { following = false; $("follow").hidden = false; disarm(); preview(); };
+$("follow").onclick = e => { e.preventDefault(); following = true; $("follow").hidden = true; onPrice(); };
+for (const id of ["t-qty", "t-sl", "t-target"]) $(id).oninput = () => { disarm(); preview(); };
+$("size").onclick = async () => {
+  const d = await api(`/api/size?price=${val("t-price")}&sl=${val("t-sl")}`);
+  if (!d.ok) return toast(d.error, "err");
+  if (!d.quantity) return toast("No quantity fits the risk limit and cash at this stop.", "err");
+  $("t-qty").value = d.quantity; disarm(); preview();
+};
+window.addEventListener("prices", onPrice);
+setInterval(onPrice, 1000);
+onSignals(paintSignal);
+setInterval(paintSignal, 5000);   // levels need a live price, which may arrive after the signal
+
+/* A link from the scanner: ?sym=&side=&sl=&target=. The price always comes from the live feed. */
+(async () => {
+  await loadOrders();
+  const q = new URLSearchParams(location.search);
+  if (PAPER_SYMS.includes(q.get("sym"))) $("t-sym").value = q.get("sym");
+  setSymbol();
+  setSide(q.get("side") === "SELL" ? "SELL" : "BUY");
+  for (const [key, id] of [["sl", "t-sl"], ["target", "t-target"]])
+    if (parseFloat(q.get(key)) > 0) $(id).value = parseFloat(q.get(key)).toFixed(2);
+  preview();
+  every(15000, loadOrders);
 })();
 </script>
-{% endblock %}s
+{% endblock %}
