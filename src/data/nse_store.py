@@ -27,6 +27,9 @@ UDIFF_START = date(2024, 7, 8)          # NSE changed the bhavcopy format on thi
 SERIES = ("EQ", "BE", "BZ")             # main board; SME series are left out
 COLUMNS = ["date", "symbol", "series", "isin", "open", "high", "low", "close", "volume", "turnover"]
 ACTION_COLUMNS = ["symbol", "ex_date", "purpose"]
+# "SPL DIV" is a special dividend and "BONDS" are not a bonus
+SPLIT_RE = re.compile(r"SPLT|SPLIT|SUB-?DIVISION|CONSOLIDAT|\bF\.?V\.? ?SPL")
+BONUS_RE = re.compile(r"\bBON(?:US)?(?![A-Z])")
 
 OLD_NAMES = dict(zip(["SYMBOL", "SERIES", "ISIN", "OPEN", "HIGH", "LOW", "CLOSE", "TOTTRDQTY", "TOTTRDVAL"],
                      COLUMNS[1:]))
@@ -166,12 +169,12 @@ def price_factor(purpose: str) -> float | None:
     """
     text = purpose.upper()
     factor = 1.0
-    if re.search(r"SPL|CONSOLIDAT", text):
-        m = re.search(r"(?:RS|RE)\.?\s*(\d+(?:\.\d+)?)[^\d]*?\bTO\b\s*(?:RS|RE)?\.?\s*(\d+(?:\.\d+)?)", text)
+    if SPLIT_RE.search(text):
+        m = re.search(r"(?:RS|RE)\.?\s*(\d+(?:\.\d+)?)[^\d]*?TO\s*(?:RS|RE)?\.?\s*(\d+(?:\.\d+)?)", text)
         if not m or float(m[1]) <= 0 or float(m[2]) <= 0:
             return None
         factor *= float(m[2]) / float(m[1])
-    if re.search(r"\bBON", text) and not re.search(r"DEBENT|PREF|NCD|NCRPS|DVR", text):
+    if BONUS_RE.search(text) and not re.search(r"DEBENT|PREF|NCD|NCRPS|DVR", text):
         m = re.search(r"\bBON[A-Z]*[^\d]*?(\d+)\s*:\s*(\d+)", text)
         if not m or int(m[1]) + int(m[2]) == 0 or int(m[2]) == 0:
             return None
@@ -225,7 +228,7 @@ def adjust(prices: pd.DataFrame, actions: pd.DataFrame) -> tuple[pd.DataFrame, p
         if factor == 1.0:
             continue
         text = a.purpose.upper()
-        key = (bool(re.search(r"SPL|CONSOLIDAT", text)), bool(re.search(r"\bBON", text)),
+        key = (bool(SPLIT_RE.search(text)), bool(BONUS_RE.search(text)),
                None if factor is None else round(factor, 6))
         # each daily file repeats upcoming actions, so keep one of each
         events.setdefault((a.symbol, a.ex_date), {}).setdefault(key, (a.purpose, factor))

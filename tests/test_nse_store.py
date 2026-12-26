@@ -135,3 +135,13 @@ def test_combined_row_is_not_counted_twice():
                             _acts("BONUS 1:1", "BONUS  1:1", "BONUS 1:1 / AGM"))
     assert prices["adj_factor"].iat[0] == pytest.approx(0.5)
     assert len(log) == 1
+
+
+@pytest.mark.parametrize("text,factor", [   # wording copied from real 2016-17 files
+    ("BON 4:1/SPLIT RS.10TORS.5", 0.1), ("DIV-RS6/SPLIT RS 10TORE 1", 0.1),
+    ("FIN DIV RS 6+SPL DIV RS 4", 1.0), ("AGM/DIV-RS2.30+SPL-RS1.20", 1.0),
+    ("REISSUE-BOND CERTIFICATE", 1.0), ("BUYBACK OF BONDS", 1.0), ("DEMERGER/FV SPL/CAP REDTN", None),
+])
+def test_price_factor_real_wording(text, factor):
+    got = ns.price_factor(text)
+    assert got is None if factor is None else got == pytest.approx(factor)
