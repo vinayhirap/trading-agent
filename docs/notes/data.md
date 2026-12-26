@@ -35,3 +35,9 @@ Real NSE files (NSE was not reachable from the build machine; URLs and columns f
 
 ## For the shared overview (not edited from this branch)
 Add the two High data and model flaws above and link this file.
+
+## Ticker lookup fix (26 Dec 2026, base c4c2ad8)
+- Critical, fixed: partial name matching made ITC load Bitcoin and LT.NS load TCS. Matching is now exact.
+- Backtest download fallback no longer tries `SYMBOL-USD` for a share.
+- Owner: run `python scripts/clear_bad_cache.py` once (renames spoiled cache files to `.bad`).
+- Any backtest or model made earlier with an affected symbol should be rerun.

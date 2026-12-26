@@ -407,7 +407,9 @@ class BacktestEngine:
             info = ALL_SYMBOLS.get(symbol)
             base = info.symbol if info else symbol
             buf  = start - timedelta(days=120)
-            for t in [base, f"{symbol}.NS", f"{symbol}.BO", f"{symbol}-USD", symbol]:
+            # never guess another market: a share must not become a crypto coin
+            tickers = [base] if info else [f"{symbol}.NS", f"{symbol}.BO"]
+            for t in tickers:
                 try:
                     raw = yf.download(t, start=buf.isoformat(),
                                       end=(end+timedelta(1)).isoformat(),

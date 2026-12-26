@@ -194,30 +194,15 @@ class YFinanceAdapter(BaseDataAdapter):
         return results
 
     def _resolve_symbol(self, symbol: str) -> str:
+        """Exact matches only: a partial name match once turned ITC into Bitcoin."""
         from src.data.models import ALL_SYMBOLS
-        symbol_text = str(symbol).strip().upper()
-        if symbol_text in ALL_SYMBOLS:
-            return ALL_SYMBOLS[symbol_text].symbol
-
-        def normalize(name: str) -> str:
-            text = name.upper().strip()
-            text = text.replace(".NS", "")
-            text = text.replace(".LTD", " LTD")
-            text = text.replace(".LIMITED", " LIMITED")
-            text = text.replace(".CORP", " CORP")
-            text = text.replace("&", " AND ")
-            text = text.replace("..", ".")
-            text = text.replace("-", " ")
-            text = text.replace("/", " ")
-            text = text.replace("  ", " ")
-            return text.strip()
-
-        lookup_name = normalize(symbol_text)
-        for ticker, info in ALL_SYMBOLS.items():
-            company_name = normalize(info.name)
-            if lookup_name == company_name:
+        text = str(symbol).strip().upper()
+        if text in ALL_SYMBOLS:
+            return ALL_SYMBOLS[text].symbol
+        for info in ALL_SYMBOLS.values():
+            if text in (info.symbol.upper(), info.name.upper()):
                 return info.symbol
-            if lookup_name in company_name or company_name in lookup_name:
-                return info.symbol
-
-        return symbol
+        # A bare ticker is an NSE share. Suffixed, index and futures tickers pass through.
+        if text and not any(mark in text for mark in ".^= /") and not text.endswith(("-USD", "-INR")):
+            return f"{text}.NS"
+        return text
