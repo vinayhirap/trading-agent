@@ -23,6 +23,18 @@ from loguru import logger
 from config.settings import settings
 from src.alerts.telegram_sender import make_telegram_sender_from_settings
 # intraday_engine removed — graceful stub
+def market_open_for(symbol: str) -> bool:
+    """Whether the symbol's market is trading now; signals on stale closes are not predictions."""
+    from src.data.models import ALL_SYMBOLS, AssetClass, Exchange
+    from src.utils.market_hours import market_hours
+    info = ALL_SYMBOLS.get(symbol.upper())
+    if info and info.asset_class == AssetClass.CRYPTO:
+        return True
+    if info and info.exchange == Exchange.MCX:
+        return market_hours.is_mcx_tradeable()
+    return market_hours.is_nse_tradeable()
+
+
 class _IntradayStub:
     """Session timing only. It does not adjust confidence."""
 
@@ -545,7 +557,7 @@ class RealtimeAdvisorService:
         # Only record actionable signals (not HOLD) and throttle to once per signal
         # change per symbol to avoid flooding the DB every 30s
         try:
-            if action != "HOLD":
+            if action != "HOLD" and market_open_for(symbol):
                 prev = getattr(self, "_last_recorded_bias", {})
                 prev_bias = prev.get(symbol, {}).get("bias")
                 prev_conf = prev.get(symbol, {}).get("conf", 0)
@@ -573,7 +585,7 @@ class RealtimeAdvisorService:
 
         # ── P3-A: Regime change Telegram alert ──────────────────────────────
         try:
-            if regime and regime != "UNKNOWN":
+            if regime and regime != "UNKNOWN" and market_open_for(symbol):
                 prev_regime = self._last_regime.get(symbol)
                 if prev_regime and prev_regime != regime:
                     from src.alerts.market_alerts import send_regime_change_alert

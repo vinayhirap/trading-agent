@@ -64,7 +64,7 @@ def test_every_page_renders(client, path):
 
 
 def test_buy_needs_a_live_price(client):
-    assert "No live price" in order(client, symbol="INFY")["error"]
+    assert "No live Angel One price" in order(client, symbol="INFY")["error"]
 
 
 def test_guard_counts_open_loss_and_total_risk():
