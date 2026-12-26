@@ -76,3 +76,15 @@ on all horizons. Entry is the next close (the backtest uses the next open). Keep
 `src/ml/delivery.py` fetches NSE `sec_bhavdata_full` for days after the snapshot into `data/ml/delivery/` and fills
 delivery % and trade counts, which closes the "newest days lack inputs" flaw once the files arrive.
 Format taken from `ancap97/NSEDATA4ME` (checked 27 Dec 2026). Not tried against a live NSE file.
+
+## Risk-rule version (27 Dec 2026)
+Top 3 by the keep rule, 10% stop (sold at the next close), 20% of capital each. Added after the other results had been
+seen, so it changes no verdict and is never auto-selected. It is tracked in `data/ml/rules.csv` from its first run.
+
+| Horizon | A year, 2012 on | Worst daily fall | NIFTY with dividends |
+|---|---|---|---|
+| 2 weeks | 10.4% | 36.8% | about 11.6% |
+| 3 months | 16.4% | 35.9% (limit 35) | about 11.6% |
+| 1 year | 3.7% | 38.6% | about 11.6% |
+
+Do not tune the stop until a horizon passes: that would fit the rule to the answer.

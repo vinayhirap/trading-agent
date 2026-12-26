@@ -60,11 +60,14 @@
     const r = h.rules;
     if (!r) return "<p class='dim'>Appears after the next update.</p>";
     const rows = Object.entries(r.variants).map(([k, v]) => [
-      ML.esc(v.label) + (k === r.chosen ? ' <span class="ml-chip">picked on early years</span>' : "") + (v.positions > 3 ? ' <span class="ml-chip">over your 3-position limit</span>' : ""),
+      ML.esc(v.label) + (k === r.chosen ? ' <span class="ml-chip">picked on early years</span>' : "") + (v.positions > 3 ? ' <span class="ml-chip">over your 3-position limit</span>' : "") + (v.later_addition ? ' <span class="ml-chip">your risk rules, added later</span>' : ""),
       pct(v.early.cagr_pct), pct(v.early.max_dd_pct), pct(v.later.cagr_pct), pct(v.later.max_dd_pct)]);
     rows.push(["NIFTY 50 with dividends", pct(r.nifty.early.cagr_pct), pct(r.nifty.early.max_dd_pct), pct(r.nifty.later.cagr_pct), pct(r.nifty.later.max_dd_pct)]);
-    return table(["Rule", "To 2019, a year", "Worst fall", "From 2020, a year", "Worst fall"], rows) +
-      "<p class='dim'>Seven rules were tried, so the best one looks better than it is. Only new data can confirm one: see the live test.</p>";
+    const safe = r.variants.safe;
+    const verdict = safe && safe.all ? `<p>With your risk rules, 2012 to now: <strong>${safe.all.cagr_pct}% a year</strong> (NIFTY ${h.top["3"].nifty_cagr_pct}%),
+      worst fall <strong class="${safe.all.max_dd_pct <= 35 ? "ml-pass" : "ml-fail"}">${safe.all.max_dd_pct}%</strong> (limit 35%). It was added after seeing the other results, so it does not change the verdict.</p>` : "";
+    return verdict + table(["Rule", "To 2019, a year", "Worst fall", "From 2020, a year", "Worst fall"], rows) +
+      "<p class='dim'>Several rules were tried, so the best one looks better than it is. Only new data can confirm one: see the live test.</p>";
   }
 
   function forward(h) {
@@ -72,7 +75,7 @@
     const rows = Object.values(h.forward);
     return table(["Rule", "Since", "Finished periods", "Result after costs", "Days left", "Now holding (move so far)"], rows.map(r => [
       ML.esc(r.label), r.since || "—", r.closed, pct(r.total_pct), r.days_left,
-      r.holdings.map(x => `${ML.esc(x.symbol)} (${pct(x.move_pct)})`).join(", ") || "—"])) +
+      r.holdings.map(x => `${ML.esc(x.symbol)} (${pct(x.move_pct)}${x.stopped ? ", stopped out" : ""})`).join(", ") || "—"])) +
       "<p class='dim'>Recorded before the result was known. A few periods prove nothing, and these are not buy advice.</p>";
   }
 

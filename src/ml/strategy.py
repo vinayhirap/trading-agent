@@ -16,6 +16,10 @@ VARIANTS = {
     "top3_all": dict(n=3, keep=True, market=True, calm=True, label="Top 3, all three rules"),
     "top10": dict(n=10, label="10 shares"),
     "top10_all": dict(n=10, keep=True, market=True, calm=True, label="10 shares, all three rules"),
+    # Added after the others had been seen. It applies the written risk rules: a stop on every position and
+    # 2% of capital at risk per trade, so 2% / 10% = 20% of capital in each share. Never picked automatically.
+    "safe": dict(n=3, keep=True, stop=0.10, weight=0.2, later_addition=True,
+                 label="Top 3, keep, 10% stop, 20% each"),
 }
 
 
@@ -33,6 +37,17 @@ def pick(day: pd.DataFrame, held: list, rule: dict) -> list:
     return (kept + fresh)[:rule["n"]]
 
 
+def apply_stop(path: np.ndarray, stop: float) -> tuple[np.ndarray, bool]:
+    """path: value per rupee put in. Once a close is `stop` below the entry, sell at the next close."""
+    hit = np.nonzero(path <= 1 - stop)[0]
+    if not len(hit):
+        return path, False
+    k = min(hit[0] + 1, len(path) - 1)
+    path = path.copy()
+    path[k:] = path[k]
+    return path, True
+
+
 def simulate(rows: pd.DataFrame, h: int, step: int, rule: dict, cost: float, closes: dict,
              calendar: pd.DatetimeIndex, offset: int = 0) -> pd.Series:
     """Daily account value. Rebalance every h market days; cash earns nothing."""
@@ -48,17 +63,21 @@ def simulate(rows: pd.DataFrame, h: int, step: int, rule: dict, cost: float, clo
         window = calendar[i + 1:i + h + 1]
         fwd = day.set_index("symbol")["fwd"]
         slots = np.ones((rule["n"], h))                      # an empty slot stays in cash
+        stopped = set()
         for slot, symbol in enumerate(chosen):
             path = closes[symbol].reindex(window, method="ffill").to_numpy(float)
             seen = path[~np.isnan(path)]
             if len(seen):
                 path = path / seen[-1] * (1 + fwd[symbol])
                 slots[slot] = np.where(np.isnan(path), 1.0, path)
+                if rule.get("stop"):
+                    slots[slot], out_early = apply_stop(slots[slot], rule["stop"])
+                    stopped |= {symbol} if out_early else set()
             slots[slot] -= cost * (symbol not in held)       # charges only on newly bought shares
-        value = level * slots.mean(axis=0)
+        value = level * (1 + rule.get("weight", 1 / rule["n"]) * (slots - 1).sum(axis=0))
         days.extend(window)
         values.extend(value)
-        level, held = float(value[-1]), chosen
+        level, held = float(value[-1]), [s for s in chosen if s not in stopped]
     return pd.Series(values, index=pd.DatetimeIndex(days), dtype=float)
 
 
@@ -79,15 +98,20 @@ def compare(oos, panel, h, step, capital, cost_of, closes, calendar, bench) -> d
     offsets = sorted({0, (h // step) // 3, 2 * (h // step) // 3})
     out = {}
     for key, rule in VARIANTS.items():
-        curves = [simulate(rows, h, step, rule, cost_of(capital / rule["n"]), closes, calendar, o)
+        size = capital * rule.get("weight", 1 / rule["n"])
+        curves = [simulate(rows, h, step, rule, cost_of(size), closes, calendar, o)
                   for o in offsets]
         parts = {}
         for name, cut in (("early", lambda c: c[c.index < SPLIT]), ("later", lambda c: c[c.index >= SPLIT])):
             s = [stats(cut(c)) for c in curves]
             parts[name] = {"cagr_pct": round(float(np.median([x["cagr_pct"] for x in s])), 1),
                            "max_dd_pct": max(x["max_dd_pct"] for x in s)}
-        out[key] = {"label": rule["label"], "positions": rule["n"], **parts}
-    eligible = {k: v for k, v in out.items() if v["positions"] <= 3}        # the owner's position limit
+        whole = [stats(c) for c in curves]
+        parts["all"] = {"cagr_pct": round(float(np.median([x["cagr_pct"] for x in whole])), 1),
+                        "max_dd_pct": max(x["max_dd_pct"] for x in whole)}
+        out[key] = {"label": rule["label"], "positions": rule["n"],
+                    "later_addition": rule.get("later_addition", False), **parts}
+    eligible = {k: v for k, v in out.items() if v["positions"] <= 3 and not v["later_addition"]}
     chosen = max(eligible, key=lambda k: eligible[k]["early"]["cagr_pct"] / max(eligible[k]["early"]["max_dd_pct"], 1))
     market = bench.reindex(calendar, method="ffill")
     market = market[market.index >= rows["date"].min()].dropna()
@@ -95,7 +119,19 @@ def compare(oos, panel, h, step, capital, cost_of, closes, calendar, bench) -> d
             "nifty": {"early": stats(market[market.index < SPLIT]), "later": stats(market[market.index >= SPLIT])}}
 
 
-LIVE_RULES = ("top3", "top3_keep")      # the rule under test, and plain replacement to compare it with
+LIVE_RULES = ("top3", "top3_keep", "safe")      # plain replacement, the keep rule, and the risk-rule version
+
+
+def _live_move(series, calendar, i: int, h: int, stop):
+    """(return since the next close, whether the stop sold it) over the period that began on day i."""
+    if series is None or i + 1 >= len(calendar):
+        return None, False
+    window = calendar[i + 1:min(i + h, len(calendar) - 1) + 1]
+    path = series.reindex(window, method="ffill").to_numpy(float)
+    if not len(path) or not path[0] > 0 or np.isnan(path).any():
+        return None, False
+    path, sold = apply_stop(path / path[0], stop) if stop else (path / path[0], False)
+    return float(path[-1] - 1), sold
 
 
 def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, closes: dict,
@@ -114,6 +150,9 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
         last = mine["asof"].max() if len(mine) else None
         if last is None or len(calendar) - 1 - calendar.searchsorted(last) >= h:
             held = list(mine.loc[mine["asof"] == last, "symbol"]) if len(mine) else []
+            if held and rule.get("stop"):
+                i = calendar.searchsorted(last)
+                held = [s for s in held if not _live_move(closes.get(s), calendar, i, h, rule["stop"])[1]]
             chosen = pick(now, held, rule)
             added = pd.DataFrame([(today, horizon, key, s, int(s not in held)) for s in chosen], columns=cols)
             book = added if book.empty else pd.concat([book, added], ignore_index=True)
@@ -125,17 +164,13 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
             done = i + h < len(calendar)
             returns, shares = [], []
             for r in g.itertuples():
-                s = closes.get(r.symbol)
-                move = None
-                if s is not None and i + 1 < len(calendar):
-                    a, b = s.asof(calendar[i + 1]), s.asof(calendar[min(i + h, len(calendar) - 1)])
-                    if a == a and b == b and a > 0:
-                        move = float(b / a - 1)
-                shares.append({"symbol": r.symbol, "move_pct": None if move is None else round(move * 100, 1)})
+                move, sold = _live_move(closes.get(r.symbol), calendar, i, h, rule.get("stop"))
+                shares.append({"symbol": r.symbol, "stopped": sold,
+                               "move_pct": None if move is None else round(move * 100, 1)})
                 if move is not None:
                     returns.append(move - cost * r.new)
             if done and returns:
-                closed.append(sum(returns) / rule["n"])          # an empty slot earns nothing
+                closed.append(sum(returns) * rule.get("weight", 1 / rule["n"]))      # the rest is cash
             elif not done:
                 holdings, left = shares, int(i + h - len(calendar) + 1)
         total = float(np.prod([1 + r for r in closed]) - 1) if closed else None
