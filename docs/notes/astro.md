@@ -29,3 +29,9 @@
   accuracy against 53.6% in its prevalence column. How those predictions were generated was not audited.
 - Stop here unless there is a new hypothesis written down first. More variants tried on the same data will produce a
   lucky one.
+
+## 26 Dec 2026, after the merge (base origin/main b9eaa75)
+- Page wiring is in `main`. The load failure was the app running outside the project `venv`.
+- Owner's Yahoo run of the ML test (3,919 walk-forward days): real planets 51.2% and 51.1%, made-up planets 51.2% and
+  50.3%, always UP 53.0%. Random split scored made-up planets up to 54.2%. **No improvement.**
+- `data/astro_report.json` added to `.gitignore` at the owner's request.

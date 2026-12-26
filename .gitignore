@@ -65,3 +65,4 @@ web/static/ml/predictions.json
 web/static/ml/status.json
 data/screener_detail.json
 data/nsp_backtest.json
+data/astro_report.json
