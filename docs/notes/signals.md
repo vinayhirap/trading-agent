@@ -36,3 +36,10 @@ Real market data, Yahoo fundamentals, a real Groww export, Windows, the `.ps1` f
 `win/swing_nse.ps1`: same rule and costs, NSE store with delisted shares, members by month. Shown
 with and without ABIRLANUVO, KPIT, IDEA, BCG (corporate actions unconfirmed). Added: exit after 20
 sessions without a price. Not yet run on the real store.
+
+## Real result, 27 Dec: swing rule on the universe FAILED
+225 trades, expectancy Rs -3; 2.96% then -2.69% a year against NIFTY 14.21% and 8.17%.
+
+## Monthly momentum (pre-registered 27 Dec)
+Settings and pass conditions are in `src/strategy/momentum.py` and `swing.judge`, fixed before any
+real run. Only the 2% risk version decides. Run `win/momentum_nse.ps1`. Do not tune it afterwards.
