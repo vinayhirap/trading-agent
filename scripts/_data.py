@@ -5,6 +5,7 @@ Deliberately not DataManager: its symbol lookup matches text inside company name
 (LT.NS returns TCS, ITC.NS returns Bitcoin).
 """
 import sys
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -24,12 +25,17 @@ def daily(symbol: str, days: int) -> pd.DataFrame:
     """Empty frame when there is no data."""
     ticker = "^NSEI" if symbol == "NIFTY50" else f"{symbol}.NS"
     today = datetime.now(IST).date()
-    try:
-        df = yf.Ticker(ticker).history(start=str(today - timedelta(days=days)),
-                                       interval="1d", auto_adjust=True)
-    except Exception as e:
-        logger.warning(f"{ticker}: {e}")
-        return pd.DataFrame()
+    df = pd.DataFrame()
+    for attempt in range(3):            # Yahoo fails now and then and works on the next try
+        try:
+            df = yf.Ticker(ticker).history(start=str(today - timedelta(days=days)),
+                                           interval="1d", auto_adjust=True)
+        except Exception as e:
+            logger.warning(f"{ticker}: {type(e).__name__}: {e}")
+        if not df.empty:
+            break
+        if attempt < 2:
+            time.sleep(2 * (attempt + 1))
     if df.empty:
         return df
     df.columns = [c.lower() for c in df.columns]

@@ -79,3 +79,22 @@ def test_scripts_download_the_exact_ticker(monkeypatch, symbol, ticker):
     monkeypatch.setattr("scripts._data.yf.Ticker", Fake)
     df = daily(symbol, 800)
     assert asked == [ticker] and list(df["close"]) == [1.0, 2.0, 3.0]
+
+
+def test_download_is_retried(monkeypatch):
+    calls = []
+
+    class Flaky:
+        def __init__(self, name):
+            pass
+
+        def history(self, **kw):
+            calls.append(1)
+            if len(calls) == 1:
+                raise TypeError("'NoneType' object is not subscriptable")
+            idx = pd.date_range("2024-01-01", periods=2, tz="Asia/Kolkata")
+            return pd.DataFrame({k: [1.0, 2.0] for k in ("Open", "High", "Low", "Close", "Volume")}, index=idx)
+
+    monkeypatch.setattr("scripts._data.yf.Ticker", Flaky)
+    monkeypatch.setattr("scripts._data.time.sleep", lambda s: None)
+    assert len(daily("NIFTY50", 800)) == 2 and len(calls) == 2
