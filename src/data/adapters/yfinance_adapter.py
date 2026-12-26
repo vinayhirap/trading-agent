@@ -199,6 +199,9 @@ class YFinanceAdapter(BaseDataAdapter):
         text = str(symbol).strip().upper()
         if text in ALL_SYMBOLS:
             return ALL_SYMBOLS[text].symbol
+        index = {"NIFTY": "^NSEI", "NIFTYBANK": "^NSEBANK", "NIFTY BANK": "^NSEBANK"}
+        if text in index:
+            return index[text]
         for info in ALL_SYMBOLS.values():
             if text in (info.symbol.upper(), info.name.upper()):
                 return info.symbol

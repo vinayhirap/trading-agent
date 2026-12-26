@@ -13,7 +13,7 @@ def resolve(symbol):
 
 
 @pytest.mark.parametrize("asked, ticker", [
-    ("ITC", "ITC.NS"), ("BAJAJ-AUTO", "BAJAJ-AUTO.NS"), ("M&M", "M&M.NS"), ("ITC.NS", "ITC.NS"), ("LT.NS", "LT.NS"), ("LT", "LT.NS"),
+    ("ITC", "ITC.NS"), ("NIFTY", "^NSEI"), ("NIFTYBANK", "^NSEBANK"), ("Nifty Bank", "^NSEBANK"), ("BAJAJ-AUTO", "BAJAJ-AUTO.NS"), ("M&M", "M&M.NS"), ("ITC.NS", "ITC.NS"), ("LT.NS", "LT.NS"), ("LT", "LT.NS"),
     ("HAL", "HAL.NS"), ("IRCTC.NS", "IRCTC.NS"), ("TATA.NS", "TATA.NS"),
     ("500325.BO", "500325.BO"), ("^NSEI", "^NSEI"), ("BTC-USD", "BTC-USD"), ("GC=F", "GC=F"),
 ])
