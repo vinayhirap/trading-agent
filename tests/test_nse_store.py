@@ -145,3 +145,34 @@ def test_combined_row_is_not_counted_twice():
 def test_price_factor_real_wording(text, factor):
     got = ns.price_factor(text)
     assert got is None if factor is None else got == pytest.approx(factor)
+
+
+@pytest.mark.parametrize("text,factor", [
+    ("AGM/FV SPLT FRM 10 TO 1", 0.1), ("BONUS2:1/FVSPLIT10TO2", 1 / 15), ("FVSPLTFRM100TO1", 0.01),
+    ("Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 5/- Per Share", 0.5),
+    ("FV SPLT FRM RS 10/- TO RS", None),
+])
+def test_price_factor_more_wording(text, factor):
+    got = ns.price_factor(text)
+    assert got is None if factor is None else got == pytest.approx(factor)
+
+
+def test_demerger_uses_the_price_gap_and_revised_date_is_not_an_issue():
+    _, log = ns.adjust(_series(660.0, 400.0), _acts("DEMERGER"))
+    assert list(log["status"]) == ["estimated"]
+    revised = pd.concat([_acts("BONUS 1:1"), _acts("BONUS 1:1").assign(ex_date=pd.Timestamp("2026-12-24"))])
+    prices = pd.concat([_series(1000.0, 500.0),
+                        _series(500.0, 500.0).assign(date=pd.to_datetime(["2026-12-24", "2026-12-28"]))])
+    _, log = ns.adjust(prices, revised)
+    assert list(log["status"]) == ["applied", "not_needed"]
+
+
+def test_nse_website_export_fills_gaps(tmp_path):
+    (tmp_path / "manual").mkdir()
+    (tmp_path / "manual" / "ca.csv").write_text(
+        '\ufeff"SYMBOL","COMPANY NAME","SERIES","PURPOSE","FACE VALUE","EX-DATE"\n'
+        '"SHRIRAMFIN","Shriram, Ltd","EQ","Face Value Split - From Rs 10/- To Rs 2/-","10","10-Jan-2025"\n',
+        encoding="utf-8")
+    got = ns.manual_actions(tmp_path)
+    assert got.values.tolist() == [["SHRIRAMFIN", pd.Timestamp("2025-01-10"),
+                                    "Face Value Split - From Rs 10/- To Rs 2/-"]]

@@ -3,8 +3,8 @@ Daily NSE equity history, including stocks that were later delisted.
 
     raw files (data/nse/raw)  ->  build()  ->  data/nse/prices.parquet + actions.csv + quality.csv
 
-Prices are adjusted for splits, consolidations and bonuses only. Dividends, rights and demergers
-are NOT adjusted. An action is applied only when the price gap on its ex-date agrees with it.
+Prices are adjusted for splits, consolidations and bonuses, and demergers are estimated from the
+price gap. Dividends and rights are NOT adjusted. An action is applied only when the price gap on its ex-date agrees with it.
 NSE restricts redistribution of this data: data/nse is ignored by git.
 """
 import io
@@ -169,8 +169,9 @@ def price_factor(purpose: str) -> float | None:
     """
     text = purpose.upper()
     factor = 1.0
-    if SPLIT_RE.search(text):
-        m = re.search(r"(?:RS|RE)\.?\s*(\d+(?:\.\d+)?)[^\d]*?TO\s*(?:RS|RE)?\.?\s*(\d+(?:\.\d+)?)", text)
+    split = SPLIT_RE.search(text)
+    if split:
+        m = re.search(r"(\d+(?:\.\d+)?)[^\d]*?TO\s*(?:RS|RE)?\.?\s*(\d+(?:\.\d+)?)", text[split.start():])
         if not m or float(m[1]) <= 0 or float(m[2]) <= 0:
             return None
         factor *= float(m[2]) / float(m[1])
@@ -180,6 +181,22 @@ def price_factor(purpose: str) -> float | None:
             return None
         factor *= int(m[2]) / (int(m[1]) + int(m[2]))
     return factor
+
+
+def manual_actions(data_dir: Path = DATA_DIR) -> pd.DataFrame:
+    """
+    Corporate actions exported from nseindia.com (or typed by hand) into data/nse/manual/*.csv.
+    They fill what the daily files cut short or leave out. Needs symbol, ex-date and purpose columns.
+    """
+    frames = [pd.DataFrame(columns=ACTION_COLUMNS)]
+    for path in sorted((data_dir / "manual").glob("*.csv")):
+        df = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
+        df.columns = [re.sub(r"[^a-z]", "", c.lower()) for c in df.columns]
+        if not {"symbol", "exdate", "purpose"} <= set(df.columns):
+            raise ValueError(f"{path.name}: needs SYMBOL, EX-DATE and PURPOSE columns")
+        df = df.assign(ex_date=df["exdate"].fillna("").map(_date)).dropna(subset=["symbol", "ex_date", "purpose"])
+        frames.append(df.assign(symbol=df["symbol"].str.strip())[ACTION_COLUMNS])
+    return pd.concat([f for f in frames if len(f)] or frames[:1], ignore_index=True)
 
 
 # ── build ───────────────────────────────────────────────────────────────────
@@ -214,7 +231,7 @@ def adjust(prices: pd.DataFrame, actions: pd.DataFrame) -> tuple[pd.DataFrame, p
     """
     Add adj_factor to prices and a status to each split or bonus:
     applied, not_needed (already covered that day), unconfirmed (gap disagrees),
-    unreadable, or no_prices.
+    unreadable, no_prices (symbol not stored), future, or estimated (demerger).
     """
     prices = prices.sort_values(["sid", "date"]).reset_index(drop=True)
     prices["adj_factor"] = 1.0
@@ -223,20 +240,24 @@ def adjust(prices: pd.DataFrame, actions: pd.DataFrame) -> tuple[pd.DataFrame, p
     by_sid = {s: g for s, g in prices.groupby("sid")}
     # actions of one company on one day move the price together
     events: dict = {}
+    demergers: set = set()
     for a in actions.sort_values("ex_date").itertuples():
         factor = price_factor(a.purpose)
-        if factor == 1.0:
-            continue
         text = a.purpose.upper()
+        if factor == 1.0:
+            if "DEMERG" in text:
+                demergers.add((a.symbol, a.ex_date))
+            continue
         key = (bool(SPLIT_RE.search(text)), bool(BONUS_RE.search(text)),
                None if factor is None else round(factor, 6))
         # each daily file repeats upcoming actions, so keep one of each
         events.setdefault((a.symbol, a.ex_date), {}).setdefault(key, (a.purpose, factor))
 
+    last_day = prices["date"].max()
     for (symbol, ex_date), found in events.items():
         rows = list(found.values())
         known = [i for i, (_, f) in enumerate(rows) if f is not None]
-        gap, used, status = np.nan, (), "no_prices"
+        gap, used, status = np.nan, (), "future" if ex_date > last_day else "no_prices"
         named = by_symbol.get(symbol)
         if named is not None and known:
             near = named[(named["date"] - ex_date).abs() <= pd.Timedelta(days=15)]
@@ -255,13 +276,40 @@ def adjust(prices: pd.DataFrame, actions: pd.DataFrame) -> tuple[pd.DataFrame, p
                         prices.loc[before.index, "adj_factor"] *= total
         for i, (purpose, factor) in enumerate(rows):
             if factor is None:
-                state = "unreadable"
+                state = "not_needed" if used else "unreadable"
             elif used:
                 state = "applied" if i in used else "not_needed"
             else:
                 state = status
             log.append((symbol, ex_date, purpose, factor, gap, state))
-    return prices, pd.DataFrame(log, columns=["symbol", "ex_date", "purpose", "factor", "gap", "status"])
+    log = pd.DataFrame(log, columns=["symbol", "ex_date", "purpose", "factor", "gap", "status"])
+
+    # NSE sometimes moves an ex-date and both dates stay in the files
+    done = log[log["status"] == "applied"]
+    for i, r in log[log["status"] == "unconfirmed"].iterrows():
+        twin = done[(done["symbol"] == r["symbol"]) & ((done["ex_date"] - r["ex_date"]).abs().dt.days <= 15)]
+        if np.isclose(twin["factor"].astype(float), r["factor"]).any():
+            log.loc[i, "status"] = "not_needed"
+
+    # A demerger has no stated ratio: the fall at the open is taken as the value that left
+    extra = []
+    for symbol, ex_date in sorted(demergers):
+        named = by_symbol.get(symbol)
+        if named is None:
+            continue
+        near = named[(named["date"] - ex_date).abs() <= pd.Timedelta(days=15)]
+        if not len(near):
+            continue
+        g = by_sid[near["sid"].iloc[-1]]
+        before, after = g[g["date"] < ex_date], g[g["date"] >= ex_date]
+        if len(before) and len(after):
+            gap = after["open"].iloc[0] / before["close"].iloc[-1]
+            if 0.2 < gap < 0.95:
+                prices.loc[before.index, "adj_factor"] *= gap
+                extra.append((symbol, ex_date, "DEMERGER", gap, gap, "estimated"))
+    if extra:
+        log = pd.concat([log, pd.DataFrame(extra, columns=log.columns)], ignore_index=True)
+    return prices, log
 
 
 def check(prices: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
@@ -273,7 +321,7 @@ def check(prices: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
     bad = prices[(prices["low"] <= 0) | (prices["high"] < prices[["open", "close", "low"]].max(axis=1))
                  | (prices["low"] > prices[["open", "close"]].min(axis=1))]
     out += [("bad_ohlc", r.symbol, r.date, "open/high/low/close disagree") for r in bad.itertuples()]
-    for r in actions[~actions["status"].isin(["applied", "not_needed"])].itertuples():
+    for r in actions[actions["status"].isin(["unconfirmed", "unreadable"])].itertuples():
         out.append((f"action_{r.status}", r.symbol, r.ex_date, r.purpose))
     days = pd.DatetimeIndex(sorted(prices["date"].unique()))
     for a, b in zip(days[:-1], days[1:]):
@@ -294,6 +342,7 @@ def build(data_dir: Path = DATA_DIR) -> dict:
             raise
     if not frames:
         raise FileNotFoundError(f"No bhavcopy files in {raw}. Run the download first.")
+    logger.info(f"Building from {len(frames)} days of prices. This takes a few minutes.")
     for path in sorted(raw.glob("pr_*.zip")):
         try:
             actions.append(parse_actions(path))
@@ -301,6 +350,7 @@ def build(data_dir: Path = DATA_DIR) -> dict:
             logger.warning(f"{path.name}: corporate actions not read ({e})")
     prices = pd.concat(frames, ignore_index=True).drop_duplicates(["date", "symbol", "series"])
     prices["sid"] = assign_ids(prices)
+    actions.append(manual_actions(data_dir))
     acts = pd.concat([a for a in actions if len(a)] or actions[:1], ignore_index=True)
     acts["ex_date"] = pd.to_datetime(acts["ex_date"])
     prices, log = adjust(prices, acts)

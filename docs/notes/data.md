@@ -3,6 +3,7 @@
 Branch `chat/data`, based on `origin/main` at c826bcf. Updated 26 Dec 2026.
 
 ## Done
+- Full download 2016 to 24 Dec 2026: 5.27 million rows, 3,710 securities. Some splits are cut short or absent in the daily files; NSE website exports in `data/nse/manual/` fill them.
 - First real download (1-24 Dec 2026) worked. Fixed: ISO ex-dates were dropped, so no action was applied.
 - NSE daily store: `src/data/nse_store.py`, `scripts/nse_sync.py`, `win/nse_sync.ps1`, data in `data/nse/` (ignored).
   Keeps delisted stocks, adjusts splits and bonuses, writes `actions.csv` and `quality.csv`.
@@ -29,7 +30,7 @@ Real NSE files (NSE was not reachable from the build machine; URLs and columns f
 `ancap97/NSEDATA4ME`, read 26 Dec 2026), Windows, live Angel One data.
 
 ## Limits
-- Dividends, rights and demergers are not adjusted.
+- Dividends and rights are not adjusted. Demergers are estimated from the opening price gap.
 - Nothing in the app reads this store yet, so signals are unchanged.
 - A download that fails is retried only if the day is within the last week or `--from` covers it.
 
