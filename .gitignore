@@ -44,3 +44,8 @@ data/paper_trades.json
 # Local logs and personal data
 pipeline_out.txt
 data/learning_v2.json
+
+# Holdings and reports built from them: never commit
+data/groww_portfolio.json
+data/portfolio_review.csv
+data/swing_report.json

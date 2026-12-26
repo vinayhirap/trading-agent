@@ -1,0 +1,47 @@
+"""
+Long-term review of shares already held. Fixed, readable rules that say what needs
+your attention. They are NOT backtested and are not a forecast.
+"""
+import pandas as pd
+
+MAX_WEIGHT = 0.25      # one share above this share of the portfolio is concentration risk
+ADD_WEIGHT = 0.15
+LAG = -0.10            # 12-month return this far behind NIFTY counts as lagging
+GOOD_SCORE, WEAK_SCORE = 7, 4   # out of 11, from scripts/screener.py
+
+
+def review(symbol: str, close: pd.Series, index_close: pd.Series, avg_price: float,
+           weight: float, score: int | None = None) -> dict:
+    """score: fundamentals score, or None when there is too little data to judge."""
+    out = {"symbol": symbol, "weight_pct": round(weight * 100, 1), "score": score}
+    close = close.dropna()
+    if len(close) < 253:
+        return {**out, "action": "NO DATA", "why": "less than one year of price history"}
+    market = index_close.reindex(close.index).ffill()
+    price = close.iloc[-1]
+    uptrend = price > close.tail(200).mean()
+    relative = (price / close.iloc[-253]) - (market.iloc[-1] / market.iloc[-253])
+    lagging = relative < LAG
+    off_high = price / close.tail(252).max() - 1
+
+    why = [f"{'above' if uptrend else 'below'} 200-day average",
+           f"{relative * 100:+.0f} points vs NIFTY over 12 months",
+           f"{off_high * 100:.0f}% from 1-year high"]
+    if score is None:
+        why.append("fundamentals not available")
+    else:
+        why.append(f"fundamentals {score}/11")
+
+    if not uptrend and lagging and score is not None and score <= WEAK_SCORE:
+        action = "EXIT REVIEW"
+    elif weight > MAX_WEIGHT:
+        action = "TRIM REVIEW"
+        why.append(f"over {MAX_WEIGHT:.0%} of the portfolio")
+    elif not uptrend or lagging:
+        action = "HOLD, DO NOT ADD"
+    elif score is not None and score >= GOOD_SCORE and weight < ADD_WEIGHT and price >= avg_price:
+        action = "ADD CANDIDATE"
+    else:
+        action = "HOLD"
+    return {**out, "action": action, "price": round(float(price), 2),
+            "pnl_pct": round(float(price / avg_price - 1) * 100, 1), "why": "; ".join(why)}
