@@ -134,7 +134,6 @@ class RealtimeAdvice:
 class RealtimeAdvisorService:
     POLL_SECONDS              = 30.0   # increased: model inference is heavier than rule-based
     BAR_CACHE_TTL_SECONDS     = 35.0
-    TELEGRAM_DEBOUNCE_SECONDS = 45.0
     CAPITAL_FOR_FO            = 100_000.0
 
     def __init__(self):
@@ -148,8 +147,6 @@ class RealtimeAdvisorService:
         self._running       = False
         self._lock          = threading.Lock()
         self._advice:       dict[str, RealtimeAdvice] = {}
-        self._last_sent:    dict[str, str]   = {}
-        self._last_sent_at: dict[str, float] = {}
         self._bar_cache:    dict[str, tuple] = {}
         self._watchlist     = set(WATCHLIST)
         self._chart_context: dict[str, dict] = {}
@@ -587,7 +584,8 @@ class RealtimeAdvisorService:
         try:
             if regime and regime != "UNKNOWN" and market_open_for(symbol):
                 prev_regime = self._last_regime.get(symbol)
-                if prev_regime and prev_regime != regime:
+                age = price_store.age_seconds(symbol)
+                if prev_regime and prev_regime != regime and age is not None and age <= 120:
                     from src.alerts.market_alerts import send_regime_change_alert
                     send_regime_change_alert(symbol, prev_regime, regime, final_conf, rsi_14)
                 self._last_regime[symbol] = regime
@@ -697,16 +695,22 @@ class RealtimeAdvisorService:
         return " | ".join(parts[:5])
 
     def _maybe_send_telegram(self, advice: RealtimeAdvice) -> None:
-        if not self._telegram or not self._telegram.is_configured:
+        """At most one message per symbol, direction and day, and only on current data."""
+        if not self._telegram or not self._telegram.is_configured or advice.action == "HOLD":
             return
-        now = time.time()
-        signature = (
-            f"{advice.recommended_instrument}|{round(advice.confidence, 2)}|"
-            f"{advice.session_label}|{advice.entry_timing}"
-        )
-        if advice.action == "HOLD": return
-        if self._last_sent.get(advice.symbol) == signature: return
-        if now - self._last_sent_at.get(advice.symbol, 0) < self.TELEGRAM_DEBOUNCE_SECONDS: return
+        from src.alerts.daily_summary import NotificationPrefs
+        if not NotificationPrefs.load().is_enabled("signal_alert") or not market_open_for(advice.symbol):
+            return
+        age = price_store.age_seconds(advice.symbol)
+        if age is None or age > 120:
+            return
+        candles, _ = self._get_live_candles(advice.symbol)
+        done = self._completed(candles) if not candles.empty else None
+        today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+        if done is None or done.empty or (today - done.index[-1].date()).days > 5:
+            return                                  # the model saw old candles
+        side = "SELL" if any(w in advice.recommended_instrument.upper() for w in ("PUT", "SELL")) else "BUY"
+        key = f"signal:{advice.symbol}:{side}:{today}"
 
         try:
             from src.alerts.signal_formatter import format_signal_telegram
@@ -744,9 +748,7 @@ class RealtimeAdvisorService:
             )
 
         try:
-            self._telegram.send_message(message)
-            self._last_sent[advice.symbol]    = signature
-            self._last_sent_at[advice.symbol] = now
+            self._telegram.send_once(key, 86400, message)
         except Exception as exc:
             logger.debug(f"RealtimeAdvisor Telegram {advice.symbol}: {exc}")
 

@@ -655,20 +655,20 @@ class NSPSignalEngine:
         if fin_b:
             logger.info(f"NSP [{symbol}] ▲ BUY  Conf={ctx['buy_sc']}% ADX={ctx['adx']} SL={ctx['b_sl']} T1={ctx['b_t1']} T2={ctx['b_t2']}")
             nsp_manager.update_last_signal(symbol, "BUY", ctx)
-            self._alert(self._build_message(symbol, "BUY", ctx, now_ist))
+            self._alert(self._build_message(symbol, "BUY", ctx, now_ist), f"nsp:{symbol}:BUY:{last_bar_time}")
         elif fin_s:
             logger.info(f"NSP [{symbol}] ▼ SELL Conf={ctx['sell_sc']}% ADX={ctx['adx']} SL={ctx['s_sl']} T1={ctx['s_t1']} T2={ctx['s_t2']}")
             nsp_manager.update_last_signal(symbol, "SELL", ctx)
-            self._alert(self._build_message(symbol, "SELL", ctx, now_ist))
+            self._alert(self._build_message(symbol, "SELL", ctx, now_ist), f"nsp:{symbol}:SELL:{last_bar_time}")
         else:
             logger.info(f"NSP [{symbol}]: no signal | buy_sc={ctx['buy_sc']} sell_sc={ctx['sell_sc']} min_conf={round(float(ind['min_conf'].iloc[-1]))} adx={ctx['adx']}")
 
-    def _alert(self, message: str) -> None:
+    def _alert(self, message: str, key: str) -> None:
         """NSP failed its backtest: no phone alerts unless NSP_ALERTS=1. The page still updates."""
         if os.getenv("NSP_ALERTS") != "1":
             logger.info("NSP alert not sent (failed backtest; set NSP_ALERTS=1 for paper testing)")
             return
-        self.telegram.send_message("PAPER ONLY: NSP failed its backtest.\n" + message)
+        self.telegram.send_once(key, 86400, "PAPER ONLY: NSP failed its backtest.\n" + message)
 
     # -- Public tick (called by scheduler) ─────────────────────────────────
 
@@ -707,9 +707,11 @@ def _run_scheduler() -> None:
 
     engine = NSPSignalEngine()
 
-    if engine.telegram.is_configured:
+    # restarts must not repeat this, and it is pointless when NSP alerts are off
+    if engine.telegram.is_configured and os.getenv("NSP_ALERTS") == "1":
         active = nsp_manager.active_symbols()
-        engine.telegram.send_system_message(
+        engine.telegram.send_once(
+            f"nsp:started:{datetime.now(IST).date()}", 86400,
             f"🚀 <b>NSP v40 engine started</b>\n"
             f"Watching: <code>{', '.join(active)}</code>\n"
             f"Session: 09:15–15:00 IST"

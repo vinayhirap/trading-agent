@@ -31,7 +31,9 @@ Dashboard Alerts page calls:
     am.delete_alert(id)   # remove one
     am.get_history()      # fired alerts
 """
+import html
 import json
+import os
 import threading
 import time
 import uuid
@@ -49,6 +51,8 @@ IST        = ZoneInfo("Asia/Kolkata")
 
 CHECK_INTERVAL = 30   # seconds between price checks
 MAX_HISTORY    = 200  # keep last N fired alerts
+MAX_PRICE_AGE  = 120  # seconds; an older price never fires an alert
+REPEAT_GAP     = 3600 # a repeating alert stays quiet at least this long
 
 
 # ── Alert types ────────────────────────────────────────────────────────────────
@@ -76,6 +80,7 @@ class PriceAlert:
     created_at:   str = ""
     last_checked: str = ""
     fire_once:    bool = True  # delete after firing?
+    armed:        bool = True  # a repeating alert fires again only after its condition has cleared
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -233,44 +238,44 @@ class PriceAlertManager:
         if not active:
             return fired_list
 
-        # Batch fetch prices for unique symbols
-        symbols = list({a.symbol for a in active})
-        prices  = {}
-        rsi_map = {}
-        for sym in symbols:
+        prices, rsi_map = {}, {}
+        for sym in {a.symbol for a in active}:
             try:
-                prices[sym]  = self._get_price(sym)
-                rsi_map[sym] = self._get_rsi(sym)
-            except Exception:
-                pass
+                prices[sym] = self._get_price(sym)
+                if any(a.symbol == sym and a.alert_type.startswith("RSI") for a in active):
+                    rsi_map[sym] = self._get_rsi(sym)
+            except Exception as e:
+                logger.debug(f"PriceAlertManager: {sym}: {e}")
 
-        to_deactivate = []
+        changed = False
         for alert in active:
-            price = prices.get(alert.symbol, 0)
-            rsi   = rsi_map.get(alert.symbol, 50)
+            price = prices.get(alert.symbol)
             if not price:
+                continue                       # no fresh price: wait, never guess
+            rsi = rsi_map.get(alert.symbol)
+            if alert.alert_type.startswith("RSI") and rsi is None:
                 continue
 
-            fired, actual_val = self._check_alert(alert, price, rsi)
+            met, actual_val = self._check_alert(alert, price, rsi)
+            if not met:
+                if not alert.armed:
+                    alert.armed, changed = True, True
+                continue
+            if not alert.armed:
+                continue
 
-            if fired:
-                fa = self._fire_alert(alert, actual_val, price)
-                fired_list.append(fa)
-                if alert.fire_once:
-                    to_deactivate.append(alert.id)
-                else:
-                    # Update last_checked to avoid re-firing every cycle
-                    alert.last_checked = datetime.now(IST).isoformat()
+            fa = self._fire_alert(alert, actual_val, price)
+            if fa is None:
+                continue                       # not delivered: stays armed and is tried again
+            fired_list.append(fa)
+            alert.armed, changed = False, True
+            alert.last_checked = datetime.now(IST).isoformat()
+            if alert.fire_once:
+                alert.active = False
 
-        # Deactivate fire_once alerts
-        if to_deactivate:
+        if changed:
             with self._lock:
-                for aid in to_deactivate:
-                    for a in self._alerts:
-                        if a.id == aid:
-                            a.active = False
                 self._save()
-
         return fired_list
 
     def _check_alert(
@@ -304,8 +309,8 @@ class PriceAlertManager:
 
     def _fire_alert(
         self, alert: PriceAlert, actual_val: float, price: float
-    ) -> FiredAlert:
-        """Build message, send to Telegram, record in history."""
+    ) -> FiredAlert | None:
+        """Send and record. None means it could not be delivered and should be retried."""
         now_str = datetime.now(IST).strftime("%d %b %Y %H:%M IST")
 
         # Build message
@@ -325,21 +330,28 @@ class PriceAlertManager:
             f"Current price: <code>₹{price:,.1f}</code>\n"
         )
         if alert.note:
-            msg += f"\n📝 <i>{alert.note}</i>"
+            msg += f"\n📝 <i>{html.escape(alert.note)}</i>"
+
+        from src.streaming.price_store import price_store
+        if price_store.source(alert.symbol) != "angel":
+            msg += "\n<i>Not from the broker feed: may be delayed</i>"
 
         # Send Telegram (respects per-category notification prefs)
         try:
             from src.alerts.daily_summary import NotificationPrefs
-            if NotificationPrefs.load().is_enabled("price_alert"):
-                from src.alerts.telegram_sender import make_telegram_sender_from_settings
-                from config.settings import settings
-                make_telegram_sender_from_settings(settings).send_message(msg)
-                logger.info(f"🔔 Alert fired: {alert.symbol} {alert.alert_type} @ {actual_val:.2f}")
-            else:
-                logger.debug(f"🔔 Alert fired (Telegram suppressed): {alert.symbol}")
+            from src.alerts.telegram_sender import make_telegram_sender_from_settings
+            from config.settings import settings
+            sender = make_telegram_sender_from_settings(settings)
+            if NotificationPrefs.load().is_enabled("price_alert") and sender.is_configured:
+                key = f"price:{alert.id}"
+                gap = 30 * 86400 if alert.fire_once else REPEAT_GAP
+                if not sender.send_once(key, gap, msg):
+                    return None
+                logger.info(f"🔔 Alert sent: {alert.symbol} {alert.alert_type} @ {actual_val:.2f}")
         except Exception as e:
-            logger.error(f"Alert Telegram send failed: {e}")
-            
+            logger.error(f"Alert Telegram send failed: {type(e).__name__}")
+            return None
+
         # Record in history
         fa = FiredAlert(
             alert_id    = alert.id,
@@ -363,44 +375,49 @@ class PriceAlertManager:
     # ── Price / RSI fetchers ───────────────────────────────────────────────────
 
     def _get_price(self, symbol: str) -> float:
-        """Get latest price from PriceStore → yfinance fallback."""
-        try:
-            from src.streaming.price_store import price_store
-            p = price_store.get(symbol)
-            if p and p > 0:
-                return float(p)
-        except Exception:
-            pass
-        try:
-            from src.data.manager import DataManager
-            from src.data.models import Interval
-            dm = DataManager()
-            df = dm.get_ohlcv(symbol, Interval.D1, days_back=3)
-            if not df.empty:
-                return float(df["close"].iloc[-1])
-        except Exception:
-            pass
-        return 0.0
+        """
+        Current price as the dashboard shows it (rupees). 0 when the market is closed or the last
+        price is older than MAX_PRICE_AGE: an alert must never fire on yesterday's close.
+        """
+        from src.analysis.realtime_advisor import market_open_for
+        from src.streaming.price_store import convert_price, price_store
 
-    def _get_rsi(self, symbol: str) -> float:
-        """Get latest RSI(14) for symbol."""
+        if not market_open_for(symbol):
+            return 0.0
+
+        def fresh(sym):
+            age = price_store.age_seconds(sym)
+            if age is None or age > MAX_PRICE_AGE:
+                return 0.0
+            return float(price_store.get(sym, fallback=False) or 0.0)
+
+        # MCX has no usable substitute for the exchange price
+        if symbol in price_store.MCX_SYMBOLS_NO_FALLBACK and price_store.source(symbol) != "angel":
+            return 0.0
+        raw = fresh(symbol)
+        if not raw:
+            return 0.0
+        if convert_price(symbol, raw, 2.0) == raw:       # already quoted as shown
+            return raw
+        rate = fresh("USDINR")
+        return convert_price(symbol, raw, rate) if rate else 0.0
+
+    def _get_rsi(self, symbol: str) -> float | None:
+        """Daily RSI(14), or None when it cannot be computed from recent candles."""
         try:
             from src.data.manager import DataManager
             from src.data.models import Interval
             from src.features.feature_engine import FeatureEngine
             if self._dm is None:
                 self._dm = DataManager()
-            dm = self._dm
-            df = dm.get_ohlcv(symbol, Interval.D1, days_back=60)
-            if df.empty or len(df) < 20:
-                return 50.0
-            fe = FeatureEngine()
-            ft = fe.build(df, drop_na=False)
-            if ft.empty or "rsi_14" not in ft.columns:
-                return 50.0
-            return float(ft["rsi_14"].iloc[-1])
+            df = self._dm.get_ohlcv(symbol, Interval.D1, days_back=60)
+            if df.empty or len(df) < 20 or (datetime.now(IST).date() - df.index[-1].date()).days > 5:
+                return None
+            ft = FeatureEngine().build(df, drop_na=False)
+            value = float(ft["rsi_14"].iloc[-1])
+            return value if value == value else None
         except Exception:
-            return 50.0
+            return None
 
     # ── Persistence ────────────────────────────────────────────────────────────
 
@@ -410,7 +427,9 @@ class PriceAlertManager:
                 "alerts":  [a.to_dict() for a in self._alerts],
                 "history": self._history,
             }
-            ALERTS_FILE.write_text(json.dumps(data, indent=2))
+            part = ALERTS_FILE.with_name(ALERTS_FILE.name + ".part")
+            part.write_text(json.dumps(data, indent=2))
+            os.replace(part, ALERTS_FILE)
         except Exception as e:
             logger.error(f"PriceAlertManager save failed: {e}")
 

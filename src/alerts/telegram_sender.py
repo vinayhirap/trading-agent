@@ -5,9 +5,12 @@ Every signal message (regardless of source) is intercepted at _send()
 and converted from old bare format to rich format with SL/Target/exits.
 """
 import re
+import time
 import requests
 from datetime import datetime, timezone
 from loguru import logger
+
+from src.alerts import dedupe
 
 TELEGRAM_API = "https://api.telegram.org/bot{token}/{method}"
 
@@ -119,7 +122,10 @@ def _enrich_if_signal(text: str) -> str:
 class TelegramSender:
     """Sends formatted alert messages to Telegram. Signals auto-enriched."""
 
+    uncertain = False      # last send timed out and may have arrived
+
     TIMEOUT = 10
+    MAX_WAIT = 30          # longest "retry after" we sit through
 
     def __init__(self, bot_token: str = None, chat_id: str = None):
         # Auto-load from settings if not provided
@@ -149,6 +155,22 @@ class TelegramSender:
         if not self._enabled:
             return False
         return self._send(text)
+
+    def send_once(self, key: str, ttl: float, text: str) -> bool:
+        """
+        Send unless `key` went out in the last `ttl` seconds. True means it is delivered (or may have
+        been), so the caller must not try again; False means try again later.
+        """
+        if not self._enabled:
+            return False
+        if not dedupe.claim(key, ttl):
+            return False
+        if self._send(text):
+            return True
+        if self.uncertain:          # timed out after sending: a retry could duplicate it
+            return True
+        dedupe.release(key)
+        return False
 
     def send_alert(self, fire) -> bool:
         if not self._enabled:
@@ -265,28 +287,38 @@ class TelegramSender:
         # ── Intercept and enrich old bare signal format ─────────────────────
         text = _enrich_if_signal(text)
 
-        try:
-            url  = TELEGRAM_API.format(token=self.bot_token, method="sendMessage")
-            data = {
-                "chat_id":                  self.chat_id,
-                "text":                     text,
-                "parse_mode":               "HTML",
-                "disable_web_page_preview": True,
-            }
-            resp   = requests.post(url, data=data, timeout=self.TIMEOUT)
-            result = resp.json()
+        self.uncertain = False
+        url  = TELEGRAM_API.format(token=self.bot_token, method="sendMessage")
+        data = {
+            "chat_id":                  self.chat_id,
+            "text":                     text,
+            "parse_mode":               "HTML",
+            "disable_web_page_preview": True,
+        }
+        for attempt in range(2):
+            try:
+                result = requests.post(url, data=data, timeout=self.TIMEOUT).json()
+            except requests.ConnectTimeout:          # never reached Telegram
+                logger.warning("Telegram: could not connect")
+                return False
+            except requests.Timeout:
+                self.uncertain = True
+                logger.warning("Telegram send timed out; it may still have arrived")
+                return False
+            except Exception as e:
+                # request errors quote the URL, which contains the bot token
+                safe = str(e).replace(self.bot_token or "<token>", "<token>")
+                logger.error(f"Telegram send error: {safe}")
+                return False
             if result.get("ok"):
                 return True
+            wait = (result.get("parameters") or {}).get("retry_after")
+            if attempt == 0 and wait and wait <= self.MAX_WAIT:
+                time.sleep(wait)                      # Telegram rejected it, so a retry is safe
+                continue
             logger.warning(f"Telegram send failed: {result.get('description')}")
             return False
-        except requests.Timeout:
-            logger.warning("Telegram send timed out")
-            return False
-        except Exception as e:
-            # request errors quote the URL, which contains the bot token
-            safe = str(e).replace(self.bot_token or "<token>", "<token>")
-            logger.error(f"Telegram send error: {safe}")
-            return False
+        return False
 
     def _format_alert(self, fire) -> str:
         if hasattr(fire, "__dataclass_fields__"):
