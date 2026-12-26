@@ -129,7 +129,7 @@ def parse_actions(path: Path) -> pd.DataFrame:
     lines = [ln.rstrip() for ln in body.decode("utf-8", errors="replace").splitlines() if ln.strip()]
     head = [h.strip() for h in lines[0].split(",")]
     i_sym, i_ex, i_why = head.index("SYMBOL"), head.index("EX_DT"), head.index("PURPOSE")
-    rows = []
+    rows, bad_dates = [], 0
     for ln in lines[1:]:
         f = ln.split(",")
         if len(f) < len(head):
@@ -140,13 +140,19 @@ def parse_actions(path: Path) -> pd.DataFrame:
                                   f[:i_why] + [",".join(f[i_why:])])
                       if pd.notna(_date(g[i_ex]))), f)
         ex = _date(f[i_ex])
+        if pd.isna(ex) and f[i_ex].strip():
+            bad_dates += 1
         if pd.notna(ex):
             rows.append((f[i_sym].strip(), ex, f[i_why].strip()))
+    if bad_dates:
+        logger.warning(f"{path.name}: {bad_dates} corporate action rows have an unknown date format")
     return pd.DataFrame(rows, columns=ACTION_COLUMNS)
 
 
 def _date(text: str):
     text = text.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):            # current files
+        return pd.to_datetime(text, format="%Y-%m-%d", errors="coerce")
     if not re.fullmatch(r"\d{1,2}[-/ ](\d{2}|[A-Za-z]{3})[-/ ]\d{2,4}", text):
         return pd.NaT
     return pd.to_datetime(text, dayfirst=True, errors="coerce")
