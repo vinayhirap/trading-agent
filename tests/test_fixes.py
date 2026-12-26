@@ -205,7 +205,7 @@ def test_tick_price_scaling(monkeypatch, token, raw, symbol, price):
     got = {}
     monkeypatch.setattr(t.price_store, "update", lambda s, p, source: got.update({s: p}))
     ticker = t.AngelOneTicker.__new__(t.AngelOneTicker)
-    ticker._token_to_symbol, ticker._tick_count = {token: symbol}, 0
+    ticker._token_to_symbol, ticker._tick_count = {(13 if symbol == "USDINR" else 5, token): symbol}, 0
     ticker._on_tick(None, {"token": token, "last_traded_price": raw,
                            "exchange_type": 13 if symbol == "USDINR" else 5})
     assert got[symbol] == pytest.approx(price)
