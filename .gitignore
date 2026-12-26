@@ -49,3 +49,5 @@ data/learning_v2.json
 data/groww_portfolio.json
 data/portfolio_review.csv
 data/swing_report.json
+# NSE downloads (redistribution restricted)
+data/nse/
