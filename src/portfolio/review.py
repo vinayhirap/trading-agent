@@ -15,8 +15,14 @@ def review(symbol: str, close: pd.Series, index_close: pd.Series, avg_price: flo
     """score: fundamentals score, or None when there is too little data to judge."""
     out = {"symbol": symbol, "weight_pct": round(weight * 100, 1), "score": score}
     close = close.dropna()
-    if len(close) < 253:
-        return {**out, "action": "NO DATA", "why": "less than one year of price history"}
+    if len(close) < 253:        # trend rules cannot run, but concentration still counts
+        why = f"only {len(close)} days of price history, so trend is not judged"
+        if len(close):
+            out.update(price=round(float(close.iloc[-1]), 2),
+                       pnl_pct=round(float(close.iloc[-1] / avg_price - 1) * 100, 1))
+        if weight > MAX_WEIGHT:
+            return {**out, "action": "TRIM REVIEW", "why": f"over {MAX_WEIGHT:.0%} of the portfolio; {why}"}
+        return {**out, "action": "NO DATA", "why": why}
     market = index_close.reindex(close.index).ffill()
     price = close.iloc[-1]
     uptrend = price > close.tail(200).mean()
