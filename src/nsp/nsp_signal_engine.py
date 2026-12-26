@@ -34,6 +34,8 @@ Scheduler:  APScheduler (every 5 min, session hours only)
 
 from __future__ import annotations
 
+import os
+
 import math
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -653,13 +655,20 @@ class NSPSignalEngine:
         if fin_b:
             logger.info(f"NSP [{symbol}] ▲ BUY  Conf={ctx['buy_sc']}% ADX={ctx['adx']} SL={ctx['b_sl']} T1={ctx['b_t1']} T2={ctx['b_t2']}")
             nsp_manager.update_last_signal(symbol, "BUY", ctx)
-            self.telegram.send_message(self._build_message(symbol, "BUY", ctx, now_ist))
+            self._alert(self._build_message(symbol, "BUY", ctx, now_ist))
         elif fin_s:
             logger.info(f"NSP [{symbol}] ▼ SELL Conf={ctx['sell_sc']}% ADX={ctx['adx']} SL={ctx['s_sl']} T1={ctx['s_t1']} T2={ctx['s_t2']}")
             nsp_manager.update_last_signal(symbol, "SELL", ctx)
-            self.telegram.send_message(self._build_message(symbol, "SELL", ctx, now_ist))
+            self._alert(self._build_message(symbol, "SELL", ctx, now_ist))
         else:
             logger.info(f"NSP [{symbol}]: no signal | buy_sc={ctx['buy_sc']} sell_sc={ctx['sell_sc']} min_conf={round(float(ind['min_conf'].iloc[-1]))} adx={ctx['adx']}")
+
+    def _alert(self, message: str) -> None:
+        """NSP failed its backtest: no phone alerts unless NSP_ALERTS=1. The page still updates."""
+        if os.getenv("NSP_ALERTS") != "1":
+            logger.info("NSP alert not sent (failed backtest; set NSP_ALERTS=1 for paper testing)")
+            return
+        self.telegram.send_message("PAPER ONLY: NSP failed its backtest.\n" + message)
 
     # -- Public tick (called by scheduler) ─────────────────────────────────
 
