@@ -54,3 +54,5 @@ data/nse/
 data/portfolio_analysis.json
 
 data/angel/
+data/screener_detail.json
+data/nsp_backtest.json

@@ -7,6 +7,7 @@ multibagger predictor: it narrows the universe so you can read annual reports.
 """
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 
@@ -38,6 +39,31 @@ def score(info: dict) -> tuple[int, int]:
     return points, known
 
 
+# Lenders borrow to lend, so debt and operating-margin rules say nothing about them
+LENDERS = {"HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK", "BAJFINANCE", "BAJAJFINSV"}
+LABELS = {"revenueGrowth": "Sales growth", "earningsGrowth": "Profit growth", "returnOnEquity": "Return on equity",
+          "operatingMargins": "Margin", "debtToEquity": "Debt/equity", "trailingPE": "P/E",
+          "above_200dma": "Above 200-day", "return_12m": "12 months"}
+PERCENT = {"revenueGrowth", "earningsGrowth", "returnOnEquity", "operatingMargins", "return_12m"}
+
+
+def detail(symbol: str, info: dict) -> dict:
+    """Each rule's value and result, scored only on the rules that apply to this company."""
+    checks, points, best = [], 0, 0
+    for field, (test, weight) in RULES.items():
+        value = info.get(field)
+        missing = value is None or value != value
+        unused = symbol in LENDERS and field in ("debtToEquity", "operatingMargins")
+        state = "na" if unused else "missing" if missing else "pass" if test(value) else "fail"
+        if not unused:
+            best += weight
+            points += weight if state == "pass" else 0
+        text = ("" if missing else "yes" if value is True else "no" if value is False
+                else f"{value * 100:.0f}%" if field in PERCENT else f"{value:.0f}")
+        checks.append({"label": LABELS[field], "value": text, "state": state})
+    return {"symbol": symbol, "points": points, "max": best, "checks": checks}
+
+
 def fetch(symbol: str) -> dict:
     import yfinance as yf
     t = yf.Ticker(f"{symbol}.NS")
@@ -59,10 +85,12 @@ def main():
         from run_pipeline_v3 import ASSET_CONFIG
         symbols = ASSET_CONFIG["equity"]["symbols"]
 
-    rows = []
+    rows, details = [], []
     for s in symbols:
         try:
-            pts, known = score(fetch(s))
+            info = fetch(s)
+            pts, known = score(info)
+            details.append(detail(s, info))
             rows.append((s, pts, known))
             print(f"  {s:<14} score {pts:>2}/11   data {known}/{len(RULES)}")
         except Exception as e:
@@ -71,6 +99,8 @@ def main():
     out = ROOT / "data" / "screener_results.csv"
     with out.open("w", newline="") as f:
         csv.writer(f).writerows([("symbol", "score", "fields_with_data"), *rows])
+    details.sort(key=lambda d: -d["points"] / d["max"])
+    (ROOT / "data" / "screener_detail.json").write_text(json.dumps({"rows": details}), encoding="utf-8")
     print(f"\nSaved {out}. Banks and NBFCs score badly on debt and margin rules: judge them separately.")
 
 

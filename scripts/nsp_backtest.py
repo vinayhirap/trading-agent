@@ -5,6 +5,7 @@ Backtest NSP on 5-minute candles.
   python scripts/nsp_backtest.py --csv candles.csv     (columns: timestamp,open,high,low,close,volume)
 """
 import argparse
+import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -55,6 +56,8 @@ def main() -> None:
     print("Net P&L by month:", monthly)
     enough = result["trades"] >= 50
     beat = result["return_pct"] > result["buy_and_hold_pct"] and result["expectancy_rs"] > 0
+    saved = Path(__file__).resolve().parents[1] / "data" / "nsp_backtest.json"
+    saved.write_text(json.dumps({**result, "passed": bool(enough and beat)}, default=float), encoding="utf-8")
     print("VERDICT:", "PASSED" if enough and beat else "FAILED" if enough else "NOT ENOUGH TRADES")
 
 
