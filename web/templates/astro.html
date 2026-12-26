@@ -44,7 +44,7 @@ function wheel(sky) {
   $("a-wheel").innerHTML = s;
 }
 
-fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "the astrology API did not load (404)" : "the astrology API returned error " + r.status); return r.json(); }).then(d => {
   const rep = d.report, nx = d.forecast[0];
   if (rep) {
     const n = rep.periods.new;
@@ -65,6 +65,6 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status); return r.j
     d.forecast.map(f => [esc(f.date) + " " + esc(f.weekday.slice(0, 3)) + (f.holidays_known ? "" : " (holidays unchecked)"),
       dir(f.direction), f.score, esc(f.nakshatra), esc(f.moon_sign), f.why.map(esc).join("<br>")]));
   $("a-hora").innerHTML = table(["From", "To", "Lord"], d.horas.map(h => [h.from, h.to, esc(h.lord)]));
-}).catch(() => { $("a-verdict").textContent = "Could not load. Check that requirements-astro.txt is installed, then restart the app."; });
+}).catch(e => { $("a-verdict").textContent = `Could not load: ${e.message}. To see the cause, run this in the project folder: python -c "from src.astro.web import astro; astro()"`; });
 </script>
 {% endblock %}
