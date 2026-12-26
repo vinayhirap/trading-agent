@@ -104,5 +104,5 @@ def test_concentration_is_flagged_without_a_year_of_history():
     idx = pd.bdate_range("2026-01-01", periods=240)
     flat = pd.Series(100.0, index=idx)
     big = review("NEW", flat, flat, avg_price=80, weight=0.6)
-    assert big["action"] == "TRIM REVIEW" and big["pnl_pct"] == 25.0 and "240 days" in big["why"]
+    assert big["action"] == "TRIM REVIEW" and big["pnl_pct"] == 25.0 and "240 days" in big["why"] and "200-day average" in big["why"]
     assert review("NEW", flat, flat, avg_price=80, weight=0.1)["action"] == "NO DATA"

@@ -57,3 +57,27 @@ def test_api_serves_cache_and_reports_errors(monkeypatch, tmp_path):
     monkeypatch.setattr(holdings_web, "refresh", lambda: (_ for _ in ()).throw(RuntimeError("no data")))
     assert client.post("/api/holdings/refresh").json() == {"ok": False, "error": "no data"}
     assert client.get("/holdings").status_code == 200
+
+
+def test_news_feed_is_parsed_newest_first():
+    xml = b"""<rss><channel>
+    <item><title>Old</title><link>https://a.example</link><pubDate>Mon, 07 Dec 2026 05:00:00 GMT</pubDate></item>
+    <item><title>New</title><link>https://b.example</link><pubDate>Tue, 22 Dec 2026 05:00:00 GMT</pubDate></item>
+    </channel></rss>"""
+    assert [(n["title"], n["date"]) for n in analysis.parse_news(xml)] == [("New", "2026-12-22"), ("Old", "2026-12-07")]
+
+
+def test_results_fall_back_to_the_summary():
+    got = analysis._quarter_from_info({"earningsQuarterlyGrowth": -0.12, "revenueGrowth": 0.08,
+                                       "mostRecentQuarter": 1790726400})
+    assert got == {"ended": "2026-09-30", "profit_yoy": -12.0, "sales_yoy": 8.0}
+    assert analysis._quarter_from_info({}) is None
+
+
+def test_lenders_are_not_scored_on_debt_rules():
+    data = facts()
+    data["info"].update(industry="Credit Services", debtToEquity=700, returnOnEquity=0.01,
+                        revenueGrowth=0, earningsGrowth=0, operatingMargins=0, trailingPE=90)
+    row = analysis.analyse(HOLD, frame(300, 100), frame(100, 110)["close"], data, 0.1, 0.0)
+    assert row["verdict"] == "HOLD, DON'T ADD"
+    assert [p for p in row["pillars"] if p["name"] == "Fundamentals"][0]["state"] == "unknown"

@@ -16,7 +16,10 @@ def review(symbol: str, close: pd.Series, index_close: pd.Series, avg_price: flo
     out = {"symbol": symbol, "weight_pct": round(weight * 100, 1), "score": score}
     close = close.dropna()
     if len(close) < 253:        # trend rules cannot run, but concentration still counts
-        why = f"only {len(close)} days of price history, so trend is not judged"
+        why = f"only {len(close)} days of price history, so the 12-month comparison is not possible"
+        if len(close) >= 200:
+            side = "above" if close.iloc[-1] > close.tail(200).mean() else "below"
+            why = f"{side} 200-day average; {why}"
         if len(close):
             out.update(price=round(float(close.iloc[-1]), 2),
                        pnl_pct=round(float(close.iloc[-1] / avg_price - 1) * 100, 1))
