@@ -247,6 +247,10 @@ def predict_latest(panel, calendar, h):
 def update_ledger(new: pd.DataFrame, closes: dict, calendar, cost, path: Path = LEDGER) -> dict:
     """Keep every live top-20 call and score it once its window closes."""
     old = pd.read_csv(path, parse_dates=["asof"]) if path.exists() else pd.DataFrame()
+    if len(old):    # the update runs daily; record one set of calls a week, or the record repeats itself
+        latest = old.groupby("horizon")["asof"].max()
+        due = [row.horizon not in latest or (row.asof - latest[row.horizon]).days >= 7 for row in new.itertuples()]
+        new = new[np.array(due, dtype=bool)]
     both = pd.concat([old, new], ignore_index=True).drop_duplicates(["asof", "horizon", "symbol"], keep="first")
     path.parent.mkdir(parents=True, exist_ok=True)
     both.to_csv(path, index=False)

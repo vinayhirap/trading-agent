@@ -17,6 +17,10 @@ Branch `chat/ml`. 26 Dec 2026.
 
 Scores can differ very slightly between runs; returns moved by up to 0.4 points.
 
+## Automation
+`win/setup_auto.ps1` (run once) adds a weekday 20:00 task for `scripts/auto_ml.py` and a Startup shortcut for the
+dashboard. Failures show on the ML panels. Live calls are recorded at most once a week.
+
 ## Open
 | Severity | Flaw |
 |---|---|
@@ -26,6 +30,7 @@ Scores can differ very slightly between runs; returns moved by up to 0.4 points.
 | Medium | The daily-fall check was added after the first results were seen. It is stricter, not looser |
 | Medium | A delisted share exits at its last close, which is optimistic. Dividends are not adjusted |
 | Medium | No fundamentals, news or intraday inputs |
+| Low | Shares listed after the snapshot (26 Oct 2026) are not covered until it is fetched again |
 | Low | Indices, MCX, crypto, currencies and less traded shares have no model |
 | Low | Live record uses the next close as entry; the backtest uses the next open |
 

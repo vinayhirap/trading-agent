@@ -8,14 +8,18 @@
   async function load() {
     const res = await fetch("/static/ml/predictions.json", {cache: "no-store"});
     if (!res.ok) throw new Error("none");
-    return res.json();
+    const rep = await res.json();
+    const st = await fetch("/static/ml/status.json", {cache: "no-store"});
+    rep.auto = st.ok ? await st.json() : null;
+    return rep;
   }
 
   function warnings(rep) {
     const out = [];
     const age = Math.floor((Date.now() - new Date(rep.asof + "T15:30:00+05:30")) / 864e5);
-    if (age > 4) out.push(`Predictions use prices up to ${rep.asof}, ${age} days old. Run win\\ml.ps1 again.`);
+    if (age > 4) out.push(`Predictions use prices up to ${rep.asof}, ${age} days old. The automatic update has not brought newer data.`);
     if (rep.missing_inputs.length) out.push(`The newest day lacks ${rep.missing_inputs.join(", ")}; accuracy figures assume they are present.`);
+    if (rep.auto && rep.auto.failed.length) out.push(`Automatic update on ${rep.auto.ran_at.slice(0, 10)} failed at: ${rep.auto.failed.join(", ")}. Details are in data\\ml\\auto.log.`);
     return out.map(w => `<p class="ml-fail">${esc(w)}</p>`).join("");
   }
 

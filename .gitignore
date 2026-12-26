@@ -62,3 +62,4 @@ data/dashboard_auth.json
 data/nse_full
 data/ml/
 web/static/ml/predictions.json
+web/static/ml/status.json

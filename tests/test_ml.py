@@ -77,3 +77,20 @@ def test_walk_forward_trains_only_on_finished_windows(monkeypatch):
 
 def test_costs_bite_harder_on_small_trades():
     assert engine.cost_fraction(3000) > engine.cost_fraction(30000) > 0
+
+
+def test_ledger_records_one_set_of_calls_a_week(tmp_path):
+    cal = pd.DatetimeIndex(pd.bdate_range("2026-01-05", periods=30))
+    path = tmp_path / "ledger.csv"
+    for day in cal[:11]:
+        new = pd.DataFrame([(day, "swing", "A", 1)], columns=["asof", "horizon", "symbol", "rank"])
+        engine.update_ledger(new, {}, cal, 0.01, path)
+    assert len(pd.read_csv(path)) == 3          # days 0, 5 and 10
+
+
+def test_auto_update_carries_on_and_records_a_failed_step(tmp_path):
+    from scripts import auto_ml
+    steps = (("bad", ["-c", "raise SystemExit(1)"], 30), ("good", ["-c", "print('ran')"], 30))
+    result = auto_ml.run(steps, tmp_path / "status.json", tmp_path / "auto.log")
+    assert result["failed"] == ["bad"]
+    assert "ran" in (tmp_path / "auto.log").read_text()

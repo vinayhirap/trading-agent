@@ -56,7 +56,8 @@ def splice(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
     for c in ("open", "high", "low", "close"):
         old[c] = old[c] * k
     old["volume"] = old["volume"] / k
-    return pd.concat([old, later.reindex(columns=old.columns)], ignore_index=True)
+    later = later.reindex(columns=old.columns).dropna(axis=1, how="all")    # absent columns become NaN anyway
+    return pd.concat([old, later], ignore_index=True)
 
 
 def stocks(snapshot: Path = SNAPSHOT, store_dir: Path = nse_store.DATA_DIR):
