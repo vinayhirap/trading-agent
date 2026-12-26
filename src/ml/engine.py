@@ -317,6 +317,9 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         res["rules"] = strategy.compare(oos, panel, h, STEP, trade_value * 3, cost_fraction, closes, calendar, bench)
         report["horizons"][key] = res
         now = predict_latest(panel, calendar, h)
+        res["forward"] = strategy.live_update(
+            ledger.with_name("rules.csv"), now[now["in_universe"]].rename(columns={"vol21": "vol"}),
+            key, h, cost_fraction(trade_value), closes, calendar)
         for r in now.itertuples():
             s = stocks.setdefault(r.symbol, {"close": round(float(r.raw_close), 2), "tested": bool(r.in_universe)})
             if r.in_universe:       # accuracy was measured on these shares only
@@ -324,7 +327,7 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
                 if r.rank <= 20:
                     ledger_rows.append((calendar[-1], key, r.symbol, int(r.rank)))
     new = pd.DataFrame(ledger_rows, columns=["asof", "horizon", "symbol", "rank"])
-    report["live"] = update_ledger(new, closes, calendar, cost)
+    report["live"] = update_ledger(new, closes, calendar, cost, ledger)
     report["stocks"] = stocks
     out.mkdir(parents=True, exist_ok=True)
     (out / "predictions.json").write_text(json.dumps(report, separators=(",", ":")))

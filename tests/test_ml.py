@@ -132,3 +132,26 @@ def test_demerger_adjustment_changes_only_the_missed_move():
     assert data.adjust_demergers(df, events) == 1
     assert np.allclose(df["close"], [60, 60, 60, 61])
     assert data.adjust_demergers(df, events) == 0          # already corrected: not applied twice
+
+
+def test_live_rule_record_waits_for_the_period_keeps_winners_and_never_rewrites(tmp_path):
+    from src.ml import strategy
+    cal = pd.DatetimeIndex(pd.bdate_range("2026-01-05", periods=40))
+    names = [f"S{i}" for i in range(60)]
+    now = pd.DataFrame({"symbol": names, "score": np.arange(60, 0, -1.0), "vol": 0.1, "breadth": 0.7})
+    closes = {n: pd.Series(np.linspace(100, 140, 40), index=cal) for n in names}
+    path = tmp_path / "rules.csv"
+    first = strategy.live_update(path, now, "swing", 10, 0.01, closes, cal[:20])
+    assert first["top3_keep"]["closed"] == 0 and len(first["top3_keep"]["holdings"]) == 3
+    written = pd.read_csv(path)
+    strategy.live_update(path, now, "swing", 10, 0.01, closes, cal[:25])           # not due yet
+    assert len(pd.read_csv(path)) == len(written)
+
+    later = now.assign(score=now["score"].where(~now["symbol"].isin(["S0"]), 56.5))   # S0 slips to 4th or 5th
+    out = strategy.live_update(path, later, "swing", 10, 0.01, closes, cal[:30])
+    assert out["top3_keep"]["closed"] == 1 and out["top3"]["closed"] == 1
+    held = lambda k: {x["symbol"] for x in out[k]["holdings"]}
+    assert "S0" in held("top3_keep") and "S0" not in held("top3")
+    expected = closes["S0"].iloc[29] / closes["S0"].iloc[20] - 1 - 0.01
+    assert np.isclose(out["top3"]["total_pct"], expected * 100, atol=0.06)
+    pd.testing.assert_frame_equal(pd.read_csv(path).iloc[:len(written)], written)

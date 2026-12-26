@@ -93,3 +93,56 @@ def compare(oos, panel, h, step, capital, cost_of, closes, calendar, bench) -> d
     market = market[market.index >= rows["date"].min()].dropna()
     return {"chosen": chosen, "variants": out, "split": str(SPLIT.date()),
             "nifty": {"early": stats(market[market.index < SPLIT]), "later": stats(market[market.index >= SPLIT])}}
+
+
+LIVE_RULES = ("top3", "top3_keep")      # the rule under test, and plain replacement to compare it with
+
+
+def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, closes: dict,
+                calendar: pd.DatetimeIndex) -> dict:
+    """Forward test: decide holdings when a period is over, record them, and score the finished ones.
+
+    Nothing already written is changed, so a later model cannot rewrite its own history.
+    now: today's universe rows with symbol, score, vol and breadth.
+    """
+    cols = ["asof", "horizon", "rule", "symbol", "new"]
+    book = pd.read_csv(path, parse_dates=["asof"]) if path.exists() else pd.DataFrame(columns=cols)
+    today, out = calendar[-1], {}
+    for key in LIVE_RULES:
+        rule = VARIANTS[key]
+        mine = book[(book["horizon"] == horizon) & (book["rule"] == key)]
+        last = mine["asof"].max() if len(mine) else None
+        if last is None or len(calendar) - 1 - calendar.searchsorted(last) >= h:
+            held = list(mine.loc[mine["asof"] == last, "symbol"]) if len(mine) else []
+            chosen = pick(now, held, rule)
+            added = pd.DataFrame([(today, horizon, key, s, int(s not in held)) for s in chosen], columns=cols)
+            book = added if book.empty else pd.concat([book, added], ignore_index=True)
+            mine = book[(book["horizon"] == horizon) & (book["rule"] == key)]
+
+        closed, holdings, left = [], [], 0
+        for asof, g in mine.groupby("asof"):
+            i = calendar.searchsorted(asof)
+            done = i + h < len(calendar)
+            returns, shares = [], []
+            for r in g.itertuples():
+                s = closes.get(r.symbol)
+                move = None
+                if s is not None and i + 1 < len(calendar):
+                    a, b = s.asof(calendar[i + 1]), s.asof(calendar[min(i + h, len(calendar) - 1)])
+                    if a == a and b == b and a > 0:
+                        move = float(b / a - 1)
+                shares.append({"symbol": r.symbol, "move_pct": None if move is None else round(move * 100, 1)})
+                if move is not None:
+                    returns.append(move - cost * r.new)
+            if done and returns:
+                closed.append(sum(returns) / rule["n"])          # an empty slot earns nothing
+            elif not done:
+                holdings, left = shares, int(i + h - len(calendar) + 1)
+        total = float(np.prod([1 + r for r in closed]) - 1) if closed else None
+        out[key] = {"label": rule["label"], "closed": len(closed),
+                    "total_pct": None if total is None else round(total * 100, 1),
+                    "since": str(mine["asof"].min().date()) if len(mine) else None,
+                    "holdings": holdings, "days_left": left}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    book.to_csv(path, index=False)
+    return out

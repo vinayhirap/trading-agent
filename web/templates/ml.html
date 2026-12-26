@@ -64,7 +64,16 @@
       pct(v.early.cagr_pct), pct(v.early.max_dd_pct), pct(v.later.cagr_pct), pct(v.later.max_dd_pct)]);
     rows.push(["NIFTY 50 with dividends", pct(r.nifty.early.cagr_pct), pct(r.nifty.early.max_dd_pct), pct(r.nifty.later.cagr_pct), pct(r.nifty.later.max_dd_pct)]);
     return table(["Rule", "To 2019, a year", "Worst fall", "From 2020, a year", "Worst fall"], rows) +
-      "<p class='dim'>Seven rules were tried, so the best one looks better than it is. The live record does not track these rules; only paper trading can confirm one.</p>";
+      "<p class='dim'>Seven rules were tried, so the best one looks better than it is. Only new data can confirm one: see the live test.</p>";
+  }
+
+  function forward(h) {
+    if (!h.forward) return "<p class='dim'>Appears after the next update.</p>";
+    const rows = Object.values(h.forward);
+    return table(["Rule", "Since", "Finished periods", "Result after costs", "Days left", "Now holding (move so far)"], rows.map(r => [
+      ML.esc(r.label), r.since || "—", r.closed, pct(r.total_pct), r.days_left,
+      r.holdings.map(x => `${ML.esc(x.symbol)} (${pct(x.move_pct)})`).join(", ") || "—"])) +
+      "<p class='dim'>Recorded before the result was known. A few periods prove nothing, and these are not buy advice.</p>";
   }
 
   function show(key) {
@@ -87,6 +96,7 @@
       </div>
       ${card('Year by year, top 3 (<span style="color:var(--blue)">model</span> and NIFTY 50)', bars(t3.yearly))}
       ${card("Holding rules compared", rules(h))}
+      ${card("Live test of the keep rule", forward(h))}
       <p class="dim">${h.label}: ${h.periods} separate periods, ${h.from} to ${h.to}. Cost ${h.cost_pct}% a round trip. Backtests are past results and do not promise returns.</p>`;
   }
 
