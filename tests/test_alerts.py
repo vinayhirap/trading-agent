@@ -170,3 +170,22 @@ def test_stop_hit_sends_one_note(phone, tmp_path, monkeypatch):
     broker.check_exits({"AAA": 90})
     broker.check_exits({"AAA": 90})
     assert len(phone) == 1 and "stop-loss" in phone[0]
+
+
+@pytest.mark.parametrize("failures,delivered,tries", [(1, True, 2), (9, False, 3)])
+def test_tradingview_message_is_retried(phone, monkeypatch, failures, delivered, tries):
+    from src.integrations import tradingview
+    calls = []
+    def post(url, data=None, **k):
+        calls.append(1)
+        if len(calls) <= failures:
+            raise requests.ConnectTimeout()
+        return Reply({"ok": True})
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(tradingview.time, "sleep", lambda s: None)
+    assert tradingview.send_with_retry("x") is delivered and len(calls) == tries
+
+
+def test_today_page_is_in_the_menu():
+    from pathlib import Path
+    assert '"/static/today/index.html"' in Path("web/templates/base.html").read_text(encoding="utf-8")

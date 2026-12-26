@@ -20,3 +20,6 @@ Untested rule signals are no longer in the daily summary. `$env:SUMMARY_SIGNALS=
 
 Not changed: the manual test button and your own trade confirmations always send. Two copies of the
 project on two PCs keep separate histories.
+
+TradingView messages are tried 3 times (0, 5, 30 s) unless the send timed out.
+Removed the unused `RiskHandler` and `AlertHandler` from `event_bus.py`; the latter sent to Telegram with no history.

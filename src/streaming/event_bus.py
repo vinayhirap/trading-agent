@@ -14,8 +14,8 @@ Architecture:
   │                    EVENT BUS                        │
   │  Producers          Queue           Consumers       │
   │  PriceFeed ──────→ [events] ──────→ SignalHandler   │
-  │  NewsFeed  ──────→ [events] ──────→ RiskHandler     │
-  │  Timer     ──────→ [events] ──────→ AlertHandler    │
+  │  NewsFeed  ──────→ [events] ──────→ (subscribers)   │
+  │  Timer     ──────→ [events] ──────→ (subscribers)   │
   │  WebSocket ──────→ [events] ──────→ RegimeHandler   │
   └─────────────────────────────────────────────────────┘
 
@@ -453,116 +453,6 @@ class SignalHandler:
             }
         except Exception:
             return None
-
-
-class RiskHandler:
-    """
-    Handles SIGNAL_GENERATED and TRADE_EXECUTED events.
-    Enforces risk rules before signals proceed to execution.
-    """
-
-    def __init__(self, bus: EventBus, capital: float = 10_000):
-        self.bus     = bus
-        self.capital = capital
-        bus.register(EventType.SIGNAL_GENERATED, self.on_signal)
-        bus.register(EventType.TRADE_EXECUTED,   self.on_trade)
-
-    async def on_signal(self, event: Event):
-        """Gate signals through risk manager."""
-        try:
-            from src.risk.risk_manager import RiskManager
-            rm = RiskManager(capital=self.capital)
-
-            symbol     = event.data.get("symbol", "")
-            confidence = float(event.data.get("confidence", 0))
-
-            ok, reason = rm.approve(
-                symbol=symbol, signal=event.data.get("bias","HOLD"),
-                confidence=confidence, stop_loss=0,
-                entry_price=event.data.get("price", 0),
-                quantity=1, open_positions={},
-            ), ""
-
-            if not ok:
-                await self.bus.emit(Event(
-                    EventType.RISK_BREACH,
-                    {"symbol": symbol, "reason": reason},
-                    source="risk_handler",
-                ))
-        except Exception as e:
-            logger.debug(f"Risk handler error: {e}")
-
-    async def on_trade(self, event: Event):
-        """Record trade in risk manager."""
-        pnl       = float(event.data.get("pnl", 0))
-        is_winner = pnl > 0
-        try:
-            from src.risk.risk_manager import RiskManager
-            rm = RiskManager(capital=self.capital)
-            rm.record_trade_result(pnl, is_winner)
-        except Exception:
-            pass
-
-
-class AlertHandler:
-    """
-    Handles ALERT_TRIGGERED and RISK_BREACH events.
-    Sends Telegram notifications.
-    """
-
-    def __init__(self, bus: EventBus):
-        self.bus = bus
-        bus.register(EventType.ALERT_TRIGGERED, self.on_alert)
-        bus.register(EventType.RISK_BREACH,     self.on_risk_breach)
-        bus.register(EventType.SIGNAL_GENERATED,self.on_strong_signal)
-
-    async def on_alert(self, event: Event):
-        """Price alert triggered — send Telegram."""
-        symbol  = event.data.get("symbol","")
-        price   = event.data.get("price", 0)
-        message = event.data.get("message", f"{symbol} alert at ₹{price:,.2f}")
-        await self._send_telegram(message)
-
-    async def on_risk_breach(self, event: Event):
-        """Risk breach — send urgent Telegram."""
-        reason  = event.data.get("reason","")
-        symbol  = event.data.get("symbol","")
-        message = f"🚨 RISK BREACH: {symbol} — {reason}"
-        await self._send_telegram(message)
-
-    async def on_strong_signal(self, event: Event):
-        """Strong signal (>70% conf) — notify."""
-        conf   = float(event.data.get("confidence", 0))
-        if conf < 0.70:
-            return
-        symbol = event.data.get("symbol","")
-        bias   = event.data.get("bias","")
-        price  = event.data.get("price", 0)
-        regime = event.data.get("regime","")
-        message = (
-            f"🎯 SIGNAL: {bias} {symbol} @ ₹{price:,.2f}\n"
-            f"Confidence: {conf:.0%} | Regime: {regime}"
-        )
-        await self._send_telegram(message)
-
-    async def _send_telegram(self, message: str):
-        """Send Telegram message asynchronously."""
-        try:
-            from config.settings import settings
-            token   = getattr(settings, "TELEGRAM_BOT_TOKEN","")
-            chat_id = getattr(settings, "TELEGRAM_CHAT_ID","")
-            if not token or not chat_id:
-                return
-            import aiohttp
-            url  = f"https://api.telegram.org/bot{token}/sendMessage"
-            async with aiohttp.ClientSession() as session:
-                await session.post(url, json={
-                    "chat_id": chat_id,
-                    "text":    message,
-                    "parse_mode": "Markdown",
-                }, timeout=aiohttp.ClientTimeout(total=5))
-        except Exception as e:
-            logger.debug(f"Telegram send failed: {type(e).__name__}")  # never log the URL
 
 
 class MarketSessionHandler:

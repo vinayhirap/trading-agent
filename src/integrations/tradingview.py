@@ -69,13 +69,24 @@ def notify(alert: dict, data_dir: Path, nse_dir: Path, limits, send) -> None:
         logger.warning("Alert stored, but no Telegram message was sent.")
 
 
+def send_with_retry(text: str) -> bool:
+    """A rejected or unreachable send is tried again. A timeout is not: it may have arrived."""
+    from src.alerts.telegram_sender import TelegramSender
+    sender = TelegramSender()
+    if not sender.is_configured:
+        return False
+    for wait in (0, 5, 30):
+        time.sleep(wait)
+        if sender.send_message(text) or sender.uncertain:
+            return True
+    return False
+
+
 def create_app(secret: str | None = None, data_dir: Path = store.DATA_DIR, nse_dir: Path = forward.NSE_DIR,
                limits=None, send=None, check_ip: bool | None = None) -> FastAPI:
     secret = secret or store.load_secret(data_dir)
     limits = limits or forward.limits_from_settings()
-    if send is None:
-        from src.alerts.telegram_sender import TelegramSender
-        send = TelegramSender().send_message
+    send = send or send_with_retry
     if check_ip is None:
         check_ip = os.environ.get("TV_IP_CHECK") == "1"
 
