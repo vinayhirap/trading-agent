@@ -1,0 +1,9 @@
+.ml-box{border:1px solid var(--border,#333350);border-radius:8px;padding:12px 14px;margin:0 0 14px;font-size:13px}
+.ml-box h4{margin:0 0 6px;font-size:13px}
+.ml-scroll{overflow-x:auto}
+.ml-box table,.ml-table{width:100%;border-collapse:collapse;font-size:12px}
+.ml-box td,.ml-box th,.ml-table td,.ml-table th{padding:5px 8px;text-align:left;border-bottom:1px solid var(--border,#333350);white-space:nowrap}
+.ml-pass{color:var(--green,#00e87a);font-weight:700}
+.ml-fail{color:var(--gold,#ffaa00);font-weight:700}
+.ml-chip{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--border,#333350);border-radius:9px;font-size:10px;opacity:.85}
+.ml-dim{opacity:.7}

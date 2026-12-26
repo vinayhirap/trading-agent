@@ -1,0 +1,79 @@
+import numpy as np
+import pandas as pd
+
+from src.ml import data, engine
+from src.ml.features import STOCK, forward_returns, stock_features
+
+
+def frame(n=600, seed=1, start="2018-01-01"):
+    rng = np.random.default_rng(seed)
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, n)))
+    vol = rng.integers(1000, 5000, n).astype(float)
+    return pd.DataFrame({"date": pd.bdate_range(start, periods=n), "series": "EQ", "open": close * 0.999,
+                         "high": close * 1.01, "low": close * 0.99, "close": close, "raw_close": close,
+                         "volume": vol, "turnover": vol * close, "trades": vol / 10, "deliv_pct": 50.0})
+
+
+def test_features_do_not_see_the_future():
+    df = frame()
+    full, cut = stock_features(df).iloc[:400], stock_features(df.iloc[:400].copy())
+    pd.testing.assert_frame_equal(full[STOCK], cut[STOCK])
+
+
+def test_forward_return_enters_next_open_and_leaves_unfinished_windows_empty():
+    df = frame(30)
+    cal = pd.DatetimeIndex(df["date"])
+    f = forward_returns(df, cal, [10])
+    assert np.isclose(f["fwd10"].iloc[0], df["close"].iloc[10] / df["open"].iloc[1] - 1)
+    assert f["fwd10"].iloc[-10:].isna().all()
+
+
+def test_delisted_stock_exits_at_its_last_close():
+    cal = pd.DatetimeIndex(pd.bdate_range("2018-01-01", periods=40))
+    df = frame(15)
+    f = forward_returns(df, cal, [10])
+    assert np.isclose(f["fwd10"].iloc[10], df["close"].iloc[-1] / df["open"].iloc[11] - 1)
+
+
+def test_splice_leaves_no_gap_after_a_later_split():
+    old = frame(10).drop(columns=["series"])
+    new = frame(12).drop(columns=["series"])
+    new[["open", "high", "low", "close"]] /= 2       # the newer source has applied a 1:1 bonus
+    new["adj_factor"] = 1.0
+    joined = data.splice(old, new)
+    assert len(joined) == 12
+    assert np.allclose(joined["close"], new["close"])
+
+
+def test_splice_refuses_without_a_shared_day():
+    old = frame(10)
+    assert data.splice(old, frame(5, start="2020-01-01").assign(adj_factor=1.0)) is old
+
+
+def test_walk_forward_trains_only_on_finished_windows(monkeypatch):
+    cal = pd.DatetimeIndex(pd.bdate_range("2006-01-02", "2013-12-31"))
+    dates = cal[::5]
+    panel = pd.DataFrame({"date": np.repeat(dates, 60), "symbol": np.tile(np.arange(60), len(dates))})
+    rng = np.random.default_rng(0)
+    for c in engine.FEATURES:
+        panel[c] = rng.random(len(panel))
+    panel["in_universe"] = True
+    panel["fwd65"] = rng.normal(0, 0.1, len(panel))
+    seen = []
+
+    class Spy:
+        def fit(self, X, y):
+            seen.append(panel.loc[X.index, "date"].max())
+            return self
+
+        def predict(self, X):
+            return np.zeros(len(X))
+
+    monkeypatch.setattr(engine, "make_model", Spy)
+    engine.walk_forward(panel, cal, 65, first_year=2012)
+    for year, last in zip((2012, 2013), seen):
+        assert cal[cal.searchsorted(last) + 65] < pd.Timestamp(f"{year}-01-01")
+
+
+def test_costs_bite_harder_on_small_trades():
+    assert engine.cost_fraction(3000) > engine.cost_fraction(30000) > 0

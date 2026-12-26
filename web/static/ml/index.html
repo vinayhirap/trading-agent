@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML accuracy report</title><link rel="stylesheet" href="/static/ml/ml.css">
+<style>:root{color-scheme:dark;--border:#333350}body{margin:0 auto;max-width:980px;padding:18px;background:#06060c;color:#e2e2f0;font:14px system-ui,sans-serif}
+a{color:#4488ff}input{width:100%;box-sizing:border-box;padding:10px;background:#12121f;color:inherit;border:1px solid var(--border);border-radius:6px}</style></head>
+<body><a href="/">Back to dashboard</a><h1>ML accuracy report</h1><div id="out" aria-live="polite">Loading…</div>
+<script src="/static/ml/common.js"></script>
+<script>
+(async () => {
+  const out = document.getElementById("out");
+  let rep;
+  try { rep = await ML.load(); } catch (e) { out.textContent = "No predictions yet. Run win\\ml.ps1, then reload."; return; }
+  const table = (head, rows) => `<div class="ml-scroll"><table class="ml-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const section = k => {
+    const h = rep.horizons[k], live = rep.live[k], t3 = h.top["3"], t20 = h.top["20"];
+    const top = Object.entries(rep.stocks).filter(([, s]) => s[k]).sort((a, b) => a[1][k][1] - b[1][k][1]).slice(0, 20);
+    return `<div class="ml-box"><h2>${h.label} ${ML.verdict(h)}</h2>
+      ${table(["Check", "Result"], Object.entries(h.checks).map(([n, ok]) => [n, ok ? '<span class="ml-pass">Yes</span>' : '<span class="ml-fail">No</span>']))}
+      <p>Ranking skill ${h.ic} (0 is none; simple momentum ${h.momentum_ic}), t ${h.ic_t}, ${h.periods} separate periods, ${h.from} to ${h.to}. Cost ${h.cost_pct}% a round trip.</p>
+      ${table(["Backtest, per year", "Top 3", "Top 20"], [
+        ["Model, after costs", t3.model_cagr_pct + "%", t20.model_cagr_pct + "%"],
+        ["NIFTY 50 with dividends", t3.nifty_cagr_pct + "%", t20.nifty_cagr_pct + "%"],
+        ["Momentum rule", t3.momentum_cagr_pct + "%", t20.momentum_cagr_pct + "%"],
+        ["Worst fall, day by day", t3.daily_max_dd_pct + "%", t20.daily_max_dd_pct + "%"],
+        ["Periods that ended higher", t3.periods_up_pct + "%", t20.periods_up_pct + "%"]])}
+      <details><summary>Year by year (top 3)</summary>${table(["Year", "Model", "NIFTY 50"], t3.yearly.map(y => [y.year, y.model_pct + "%", y.nifty_pct + "%"]))}</details>
+      <p><strong>Live record</strong> since ${live.since}: ${live.closed ? `${live.closed} closed, ${live.up_pct}% rose, average ${live.avg_pct}%` : "nothing has finished yet"}; ${live.open} open.</p>
+      <details><summary>Top 20 on ${rep.asof}${h.passed ? "" : " (research only)"}</summary>${table(["Rank", "Share", "Last close"], top.map(([n, s]) => [s[k][1], ML.esc(n), "₹" + s.close]))}</details></div>`;
+  };
+  out.innerHTML = `${ML.warnings(rep)}<p>Prices to ${rep.asof}. Backtests are past results and do not promise returns.</p>
+    <input id="q" placeholder="Type an NSE symbol, for example RELIANCE" aria-label="NSE symbol"><div id="one"></div>${ML.KEYS.map(section).join("")}`;
+  document.getElementById("q").addEventListener("input", e => {
+    document.getElementById("one").innerHTML = e.target.value.trim() ? ML.symbolTable(rep, e.target.value) : "";
+  });
+})();
+</script></body></html>

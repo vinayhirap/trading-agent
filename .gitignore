@@ -57,3 +57,8 @@ data/angel/
 
 # Dashboard password hash and cookie key
 data/dashboard_auth.json
+
+# ML: third-party history, caches, predictions and the live record
+data/nse_full
+data/ml/
+web/static/ml/predictions.json
