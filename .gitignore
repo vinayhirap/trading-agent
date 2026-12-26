@@ -68,3 +68,6 @@ data/nsp_backtest.json
 data/astro_report.json
 data/swing_nse_report.json
 data/momentum_nse_report.json
+data/price_alerts.json
+data/notification_prefs.json
+data/alert_history.json

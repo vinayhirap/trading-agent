@@ -3,6 +3,7 @@
 **Change any leaked password, TOTP secret and API key first: purging does not make them safe again.**
 
 This rewrites every commit hash. Make the GitHub repo private first, then merge and push all work.
+Stop `run.py` and `run_nsp.py` first, and close other chats' unmerged work.
 Old copies (forks, clones, GitHub caches) can still hold the data; ask GitHub Support to purge caches.
 
 ```powershell
@@ -32,11 +33,13 @@ git push --force clean --tags
 cd D:\Project\trading-agent
 Rename-Item trading-agent trading-agent-old
 git clone https://github.com/vinayhirap/trading-agent
-Copy-Item $HOME\trading-backup\.env trading-agent\
-Copy-Item $HOME\trading-backup\*.json trading-agent\data\
+# Everything git does not hold: .env, holdings, ledger, downloads, models, alert history.
+# /XC /XN /XO copy only files the new clone does not have. Old logs are left behind: they held passwords.
+robocopy trading-agent-old trading-agent /E /XC /XN /XO /XD .git venv .venv __pycache__ .pytest_cache logs
 ```
 
-Then recreate the virtual environment, and delete `trading-agent-old` once all works:
+Then recreate the virtual environment, and delete `trading-agent-old`, `$HOME\trading-backup` and
+`$HOME\trading-agent-purge.git` once all works:
 
 ```powershell
 cd trading-agent
