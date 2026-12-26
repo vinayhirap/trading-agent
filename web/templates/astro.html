@@ -17,6 +17,7 @@
   <div class="page-sub">NIFTY 50 readings from the sidereal sky. Research only; no orders use this.</div></div></div>
 <div class="a-verdict" id="a-verdict" role="status">Loading…</div>
 <h3>Signals by time frame</h3><div class="a-scroll" id="a-sig">Run <code>python scripts/astro_backtest.py</code> to make them.</div>
+<h3>Hour by hour, next 5 sessions</h3><div class="a-scroll" id="a-hourly"></div>
 <h3>Using overnight US markets</h3><div class="a-scroll" id="a-us">Appears after the next update.</div>
 <h3>Past signals and what happened</h3><div class="a-scroll" id="a-prior"></div>
 <div class="a-grid"><svg class="a-wheel" id="a-wheel" viewBox="-110 -110 220 220" role="img" aria-label="Sidereal planet positions"></svg>
@@ -65,6 +66,13 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "t
     $("a-verdict").innerHTML = "<strong>Not tested on this machine.</strong> Run <code>python scripts/astro_backtest.py</code>.";
   }
   wheel(d.sky);
+  const h = d.hourly;
+  if (h) {
+    const fw = rep && rep.hourly_forward;
+    $("a-hourly").innerHTML = `<p><strong>${h.test.hit > h.test.usual + 1 ? "Paper trade only." : "No edge: do not trade these."}</strong> On unseen years: ${h.test.hit}% right over ${h.test.calls} calls; the usual direction of each hour scored ${h.test.usual}%.
+      Since ${esc(h.trained_to)} (live): ${fw && fw.calls ? fw.hit + "% of " + fw.calls + " calls" : "no finished hours yet"}. The % beside a call is the model's own estimate, not its record.</p>` +
+      table(["Time (IST)", ...h.days.map(x => x.date)], h.days[0].calls.map((c, i) => [esc(c.slot), ...h.days.map(x => `${dir(x.calls[i].said)} ${x.calls[i].chance}%`)]));
+  }
   const u = rep && rep.drivers;
   if (u) {
     $("a-us").innerHTML = table(["What is predicted", "Hit rate", "Always UP", "Days tested", "Return a year after costs"],

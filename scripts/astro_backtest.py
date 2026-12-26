@@ -12,7 +12,7 @@ if sys.stdout is None:  # started by the scheduled task (pythonw has no console)
     (ROOT / "logs").mkdir(exist_ok=True)
     sys.stdout = sys.stderr = open(ROOT / "logs" / "astro.log", "w", encoding="utf-8", buffering=1)
 sys.path.insert(0, str(ROOT))
-from src.astro import backtest, drivers, ml, outlook  # noqa: E402
+from src.astro import backtest, drivers, ml, outlook, slots  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--minute-dir")
@@ -66,6 +66,18 @@ if not us.empty:
         print(f"{r['what']:45} hit {r['hit']}% (always UP {r['always_up']}%)  net a year {r['net_a_year']}")
 elif "drivers" in saved:
     report["drivers"] = saved["drivers"]  # keep the record if the download fails
+model = slots.load()
+if model:
+    hourly = yfinance.download("^NSEI", period="700d", interval="60m", auto_adjust=False, progress=False)
+    if not hourly.empty:
+        if isinstance(hourly.columns, pd.MultiIndex):
+            hourly.columns = hourly.columns.get_level_values(0)
+        hourly.columns = hourly.columns.str.lower()
+        hourly.index = hourly.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        hourly = hourly[hourly.index + pd.Timedelta(hours=1) <= now.tz_localize(None)]  # finished hours only
+        report["hourly_forward"] = slots.forward(model, hourly)
+    elif "hourly_forward" in saved:
+        report["hourly_forward"] = saved["hourly_forward"]
 tmp = path.with_suffix(".tmp")
 tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
 tmp.replace(path)  # an interrupted run cannot leave half a record

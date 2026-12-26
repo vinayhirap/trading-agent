@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from src.astro import engine
+from src.astro import engine, slots
 from src.utils.market_hours import CALENDAR_YEARS, NSE_HOLIDAYS
 from web.safety import SafeJSONResponse
 
@@ -43,7 +43,10 @@ def astro():
         report = json.loads(REPORT.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         report = None
-    return {"ok": True, "forecast": [reading(d) for d in days], "report": report,
+    model = slots.load()
+    hourly = model and {"test": model["test"], "trained_to": model["trained_to"],
+                       "days": [{"date": d.isoformat(), "calls": slots.calls(model, d)} for d in days[:5]]}
+    return {"ok": True, "hourly": hourly, "forecast": [reading(d) for d in days], "report": report,
             "sky": [{"planet": k, "lon": round(v["lon"], 2), "sign": engine.SIGNS[int(v["lon"] // 30)],
                      "degree": round(v["lon"] % 30, 1), "retro": v["retro"]} for k, v in sky.items()],
             "rahu_kaal": [hm(t) for t in hours["rahu_kaal"]],
