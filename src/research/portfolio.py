@@ -20,10 +20,12 @@ MIN_TRADES = 50
 
 
 def simulate(prices: dict, market: pd.Series, rule: str, params: dict, eligible=None,
-             capital: float = 25000, risk_pct: float = 0.01, max_positions: int = 3):
+             capital: float = 25000, risk_pct: float = 0.01, max_positions: int = 3,
+             audit: dict = None):
     """
     prices: {key: daily OHLCV}. eligible(day) -> keys allowed on a signal day (None = all).
     Returns (daily equity, closed trades, average share of the account invested).
+    Pass a dict as `audit` to get the account at start and end and every day it moved 5% or more.
     """
     days = market.index
     keys = list(prices)
@@ -48,7 +50,9 @@ def simulate(prices: dict, market: pd.Series, rule: str, params: dict, eligible=
         trades.append({"symbol": k, "date": str(days[i].date()), "entry_date": pos["date"],
                        "pnl": (fill - pos["entry"]) * pos["qty"] - fee - pos["fee"], "reason": reason})
 
+    jumps = []
     for i, day in enumerate(days):
+        at_open = set(held)
         if i:
             for k in list(held):
                 b, stop = bars[k], held[k]["stop"]
@@ -96,7 +100,22 @@ def simulate(prices: dict, market: pd.Series, rule: str, params: dict, eligible=
         stock = sum(p["qty"] * last[k] for k, p in held.items())
         equity[i] = cash + stock
         invested.append(stock / equity[i])
+        if audit is not None and i > WARMUP and abs(equity[i] / equity[i - 1] - 1) >= 0.05:
+            jumps.append({"date": str(day.date()), "change_pct": round((equity[i] / equity[i - 1] - 1) * 100, 1),
+                          "shares": [{"symbol": k, "previous_close": _num(bars[k]["close"][i - 1]),
+                                      "open": _num(bars[k]["open"][i]), "close": _num(bars[k]["close"][i])}
+                                     for k in sorted(at_open | set(held), key=str)]})
+    if audit is not None and len(days) > WARMUP:
+        closed_pnl = sum(t["pnl"] for t in trades)
+        audit.update(start=round(float(equity[WARMUP]), 2), end=round(float(equity[-1]), 2),
+                     peak=round(float(equity[WARMUP:].max()), 2), closed_pnl=round(closed_pnl, 2),
+                     open_pnl=round(float(equity[-1]) - capital - closed_pnl, 2),
+                     jumps=sorted(jumps, key=lambda j: -abs(j["change_pct"]))[:5])
     return pd.Series(equity, index=days), trades, float(np.mean(invested[WARMUP:] or [0]))
+
+
+def _num(x) -> float | None:
+    return None if np.isnan(x) else round(float(x), 2)
 
 
 def stats(curve: pd.Series) -> dict:
@@ -125,9 +144,10 @@ def rank_ic(prices: dict, market: pd.Series, rule: str, params: dict, eligible=N
 def evaluate(prices: dict, market: pd.Series, benchmark: pd.Series, rule: str, eligible=None,
              capital: float = 25000, survivor_free: bool = False) -> dict:
     """Default setting plus neighbours. `benchmark` is a total-return series."""
-    runs = []
+    runs, audit = [], {}
     for params in GRID[rule]:
-        equity, trades, exposure = simulate(prices, market, rule, params, eligible, capital)
+        equity, trades, exposure = simulate(prices, market, rule, params, eligible, capital,
+                                            audit=None if runs else audit)
         traded = equity.iloc[WARMUP:]
         bench = benchmark.reindex(traded.index).ffill()
         half = len(traded) // 2
@@ -157,4 +177,4 @@ def evaluate(prices: dict, market: pd.Series, benchmark: pd.Series, rule: str, e
         reasons.append("data holds only today's companies, so no pass is possible")
     return {"rule": rule, "passed": not reasons, "reasons": reasons,
             "rank_ic": rank_ic(prices, market, rule, GRID[rule][0], eligible),
-            "default": main, "neighbours": runs[1:]}
+            "default": main, "neighbours": runs[1:], "audit": audit}

@@ -52,6 +52,10 @@ def main():
     report = {"run_at": now, "source": args.source, "capital": args.capital, "benchmark": bench_name,
               "data_to": str(d["market"].index[-1].date()), "settings_ever_tried": len(seen),
               "results": results}
+    for r in results:
+        for jump in r["audit"].get("jumps", []):
+            for share in jump["shares"]:
+                share["symbol"] = d["names"][share["symbol"]]
     (OUT / "baselines.json").write_text(json.dumps(report, indent=2))
 
     print(f"\n{'rule':<10}{'CAGR':>8}{'NIFTY':>8}{'maxDD':>8}{'trades':>8}{'exp Rs':>9}{'IC':>7}{'invested':>10}")
@@ -59,6 +63,15 @@ def main():
         m = r["default"]
         print(f"{r['rule']:<10}{m['cagr_pct']:>7}%{m['nifty']['cagr_pct']:>7}%{m['max_drawdown_pct']:>7}%"
               f"{m['trades']:>8}{m['expectancy_rs']:>9}{str(r['rank_ic']):>7}{m['invested_pct']:>9}%")
+    print("\nAccount check (rupees). Days moving 5% or more often mean a bad price: check them.")
+    for r in results:
+        a = r["audit"]
+        print(f"\n{r['rule']}: start {a['start']:,.0f}, peak {a['peak']:,.0f}, end {a['end']:,.0f}, "
+              f"closed trades {a['closed_pnl']:+,.0f}, still open {a['open_pnl']:+,.0f}")
+        for j in a["jumps"]:
+            moved = "; ".join(f"{s['symbol']} {s['previous_close']} -> open {s['open']}, close {s['close']}"
+                              for s in j["shares"])
+            print(f"  {j['date']} {j['change_pct']:+}%  {moved}")
     for r in results:
         print(f"\n{r['rule']}: " + ("PASSED. Paper trade it for 3 months." if r["passed"]
                                     else "FAILED: " + "; ".join(r["reasons"])))

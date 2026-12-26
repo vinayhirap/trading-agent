@@ -26,7 +26,8 @@ Branch `chat/robust`, from `origin/main` at 2c35447. 26 Dec 2026. Linux, Python 
 ## Open
 | Severity | Flaw |
 |---|---|
-| High | Baselines have NOT been run on real data. No rule is known to work |
+| High | Owner's real run (26 Dec, 495 shares): all three rules FAILED. Do not trade them |
+| High | That run's account falls far more than its closed trades explain. Cause not yet found; check the audit and `quality.csv` (817 price jumps) |
 | Medium | A previously saved model stays in use until `train.ps1` is run again |
 | Medium | Dividends and rights not adjusted; a share that stops trading is sold 20% below its last price (assumption) |
 | Medium | The drawdown lock counts realised results only and is not simulated in the backtest |
