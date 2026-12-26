@@ -3,6 +3,7 @@
 Branch `chat/data`, based on `origin/main` at c826bcf. Updated 26 Dec 2026.
 
 ## Done
+- First real download (1-24 Dec 2026) worked. Fixed: ISO ex-dates were dropped, so no action was applied.
 - NSE daily store: `src/data/nse_store.py`, `scripts/nse_sync.py`, `win/nse_sync.ps1`, data in `data/nse/` (ignored).
   Keeps delisted stocks, adjusts splits and bonuses, writes `actions.csv` and `quality.csv`.
 - The cache fix, its test and the research doc are already on `main`.

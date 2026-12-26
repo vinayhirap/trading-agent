@@ -103,3 +103,13 @@ def test_download_resumes_and_remembers_holidays(tmp_path):
 def test_download_stops_when_refused(tmp_path):
     with pytest.raises(ns.Blocked):
         ns.download(date(2024, 1, 1), date(2024, 1, 3), tmp_path, _Session(403), pause=0)
+
+
+def test_reads_real_nse_action_rows_with_iso_dates(tmp_path):
+    # layout copied from PR241226.zip
+    _zip(tmp_path / "pr.zip", "bc24122026.csv",
+         "SERIES,SYMBOL,SECURITY,RECORD_DT,BC_STRT_DT,BC_END_DT,EX_DT,ND_STRT_DT,ND_END_DT,PURPOSE\n"
+         "EQ,ABC,Abc Ltd,2026-12-10,,,2026-12-10,,,BONUS 4:1\n"
+         "EQ,XYZ,Xyz Ltd,11/12/2026,,,11/12/2026,,,BONUS 1:1\n")
+    got = ns.parse_actions(tmp_path / "pr.zip")
+    assert list(got["ex_date"]) == [pd.Timestamp("2026-12-10"), pd.Timestamp("2026-12-11")]
