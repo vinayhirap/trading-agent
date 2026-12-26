@@ -62,3 +62,9 @@ Current state: `/astro` is live, `win/astro_auto.ps1` is installed, tests were 3
 No method tested has a tradable edge. The wiring patch was removed: `web/main.py` and `base.html` already have it.
 
 Next: after 50 or more finished live signals, compare them with always UP after costs. No further tuning on the same data.
+
+## 27 Dec 2026, hour-by-hour calls
+- `src/astro/slots.py`: six hourly slots, logistic regression on hora, nakshatra, tithi, Moon sign, weekday, Rahu Kaal and
+  Moon aspects. Method fixed before testing. Frozen model in `slots_model.json` (rebuild: `scripts/astro_slots.py`).
+- Walk-forward, 10,332 calls: 50.4% right against 51.4% for each hour's usual direction. **No edge.**
+- Calls after 24 Dec 2026 are scored by the daily script from Yahoo hourly bars.

@@ -104,3 +104,13 @@ def test_us_inputs_come_only_from_earlier_dates():
     now = datetime.combine(pd.bdate_range(idx[-1], periods=2)[1].date(), datetime.min.time()).replace(hour=8)
     got = drivers.run(bars, us, now=now)
     assert got["rows"][0]["hit"] > 90 and len(got["log"]) == 1
+
+
+def test_hourly_calls_use_only_the_clock_and_score_only_new_sessions():
+    from src.astro import slots
+
+    model = {"intercept": 1.0, "weights": {}, "trained_to": "2026-12-24"}
+    assert [c["said"] for c in slots.calls(model, date(2026, 12, 28))] == ["UP"] * 6
+    idx = pd.DatetimeIndex(["2026-12-24 09:15", "2026-12-28 09:15", "2026-12-28 10:15"])
+    bars = pd.DataFrame({"open": [1, 1, 1], "close": [2, 2, 0]}, index=idx)
+    assert slots.forward(model, bars) == {"calls": 2, "hit": 50.0}
