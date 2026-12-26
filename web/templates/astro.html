@@ -66,7 +66,7 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "t
   const o = rep && rep.outlook;
   if (o) {
     const right = (said, move) => said === "NO VIEW" ? "—" : (said === "UP") === (move > 0) ? "right" : "wrong";
-    $("a-sig").innerHTML = `<p>From the NIFTY close of ${esc(o.close)} on ${esc(o.asof)}. Hit rates are since 2023.</p>` +
+    $("a-sig").innerHTML = `<p>From the NIFTY close of ${esc(o.close)} on ${esc(o.asof)}. Hit rates are since 2023. Updated ${esc(rep.updated || "by hand")}.</p>` +
       table(["Time frame", "Method", "Signal", "Covers", "Hit rate", "Always UP", "Return a year", "Buy and hold", "Use it?"],
         o.rows.map(r => [esc(r.horizon), esc(r.method), dir(r.signal), esc(r.from) + " to " + esc(r.to), r.recent.hit + "%", r.recent.always_up + "%",
           r.recent.cagr + "%", r.recent.buy_hold + "%", r.edge ? "Paper trade only" : "No: no proven edge"]));

@@ -75,3 +75,12 @@ def test_outlook_uses_no_later_prices_and_keeps_its_record():
     kept = later["log"][:len(first["log"])]
     assert [x["signal"] for x in kept] == [x["signal"] for x in first["log"]]
     assert all(x["move"] is not None for x in kept if x["horizon"] == "1 day")
+
+
+def test_nothing_is_recorded_live_after_its_session_opened():
+    from src.astro import outlook
+
+    idx = pd.bdate_range(end="2026-12-24", periods=300)
+    bars = pd.DataFrame({"close": np.linspace(100, 160, 300) + np.sin(np.arange(300)) * 5}, index=idx)
+    assert outlook.run(bars, now=datetime(2026, 12, 28, 9, 0))["log"]
+    assert outlook.run(bars, now=datetime(2026, 12, 28, 9, 30))["log"] == []

@@ -40,3 +40,8 @@
 - `src/astro/outlook.py`: 1 day, 1 week, 1 month; 200-day trend, momentum, astrology; live record in `data/astro_report.json`.
 - On 2017 to 24 Dec 2026 data no method beat both always-UP and buy-and-hold in both periods. **No proven edge.**
 - Owner asked for 90%+ accuracy. Not achieved and not promised; the best hit rate since 2023 was 58.7% (1-month momentum, 46 windows, against 63.0% for always UP).
+
+## 26 Dec 2026, automation (base 3145ffa)
+- `win/astro_auto.ps1` schedules `scripts/astro_backtest.py` on weekdays at 16:00 and 08:00. Log: `logs/astro.log`.
+- A run made after the covered session opened no longer records that signal as live.
+- The PowerShell script has not been run on Windows.

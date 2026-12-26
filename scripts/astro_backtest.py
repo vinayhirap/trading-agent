@@ -8,6 +8,9 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+if sys.stdout is None:  # started by the scheduled task (pythonw has no console)
+    (ROOT / "logs").mkdir(exist_ok=True)
+    sys.stdout = sys.stderr = open(ROOT / "logs" / "astro.log", "w", encoding="utf-8", buffering=1)
 sys.path.insert(0, str(ROOT))
 from src.astro import backtest, ml, outlook  # noqa: E402
 
@@ -45,12 +48,15 @@ try:  # the live record carries over from earlier runs; a damaged file stops the
     log = json.loads(path.read_text(encoding="utf-8")).get("outlook", {}).get("log", [])
 except FileNotFoundError:
     log = []
-report["outlook"] = outlook.run(bars, log)
+report["outlook"] = outlook.run(bars, log, now.tz_localize(None))
+report["updated"] = now.strftime("%d %b %Y %H:%M")
 report["source"] = source
 report["ml"] = ml.run(bars)
 if minutes is not None:
     report["windows"] = backtest.intraday_windows(minutes)
-path.write_text(json.dumps(report, indent=1), encoding="utf-8")
+tmp = path.with_suffix(".tmp")
+tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
+tmp.replace(path)  # an interrupted run cannot leave half a record
 for r in report["outlook"]["rows"]:
     print(f"{r['horizon']:8} {r['method']:14} {r['signal']:8} {r['from']} to {r['to']}  "
           f"hit {r['recent']['hit']}% (always UP {r['recent']['always_up']}%)  edge={r['edge']}")

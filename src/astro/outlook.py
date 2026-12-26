@@ -1,6 +1,6 @@
 """Dated NIFTY direction signals for 1 day, 1 week and 1 month, with what really happened.
 The three methods were fixed before testing. A signal made at a close covers the next N sessions."""
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
@@ -50,7 +50,8 @@ def measure(close: pd.Series, signal: np.ndarray, n: int, since: str) -> dict:
             "buy_hold": backtest.long_flat(ret, np.ones(len(ret), bool))["cagr"]}
 
 
-def run(bars: pd.DataFrame, log: list | None = None) -> dict:
+def run(bars: pd.DataFrame, log: list | None = None, now: datetime | None = None) -> dict:
+    """now (IST): a signal is recorded as live only before its first session opens."""
     close = bars["close"]
     scores = np.array([engine.score(engine.features(d.date()))[0] for d in close.index])
     asof = close.index[-1].date()
@@ -70,7 +71,8 @@ def run(bars: pd.DataFrame, log: list | None = None) -> dict:
             row = {"horizon": horizon, "method": method, "signal": word, "from": str(days[0]),
                    "to": str(days[-1]), "all": old, "recent": new, "edge": edge, "prior": prior}
             out["rows"].append(row)
-            if (str(asof), horizon, method) not in seen and word != "NO VIEW":
+            if (str(asof), horizon, method) not in seen and word != "NO VIEW" and (
+                    now is None or now < datetime.combine(days[0], time(9, 15))):
                 log.append({"asof": str(asof), "horizon": horizon, "method": method, "signal": word,
                             "to": str(days[-1]), "start": out["close"], "move": None})
     levels = {str(d.date()): float(v) for d, v in close.items()}
