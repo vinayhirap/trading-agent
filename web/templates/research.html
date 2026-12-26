@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Research — AI Trading Agent{% endblock %}
+{% block extra_css %}
+.r-card{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:14px;font-size:13px}
+.r-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.r-head h3{font-size:14px;margin:0;flex:1}
+.r-scroll{overflow-x:auto}
+.r-card table{width:100%;border-collapse:collapse}
+.r-card th,.r-card td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
+.r-pass{color:var(--green)}.r-fail{color:var(--red)}.r-na,.r-missing{color:var(--txt-2)}
+.r-log{white-space:pre-wrap;font-size:11px;color:var(--txt-2);margin-top:8px}
+{% endblock %}
+{% block content %}
+<div class="page-hd"><div><div class="page-title">Research</div>
+  <div class="page-sub">Shortlists and strategy tests. Nothing here places an order or is advice.</div></div></div>
+<div id="r-job" role="status" aria-live="polite"></div>
+<div class="r-card"><div class="r-head"><h3>Long-term screen</h3><span class="dim" id="t-screener"></span>
+  <button class="btn btn-primary btn-sm r-run" data-job="screener">Run screen</button></div>
+  <p class="dim">Rules are not backtested. Today's large companies only. ✓ passed, ✗ failed, ? no data, – not used for lenders.</p>
+  <div class="r-scroll" id="b-screener"></div></div>
+<div class="r-card"><div class="r-head"><h3>Swing rule test</h3><span class="dim" id="t-swing"></span>
+  <button class="btn btn-primary btn-sm r-run" data-job="swing">Run test</button></div><div class="r-scroll" id="b-swing"></div></div>
+<div class="r-card"><div class="r-head"><h3>NSP test (NIFTY 50, 5-minute, one year)</h3><span class="dim" id="t-nsp"></span>
+  <button class="btn btn-primary btn-sm r-run" data-job="nsp">Run test</button></div><div class="r-scroll" id="b-nsp"></div></div>
+<div class="r-card"><div class="r-head"><h3>Angel One and Yahoo price check</h3><span class="dim" id="t-compare"></span>
+  <button class="btn btn-primary btn-sm r-run" data-job="compare">Run check</button></div><div class="r-scroll" id="b-compare"></div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const table = (head, rows) => `<table><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${rows.join("")}</table>`;
+const row = cells => `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`;
+const verdict = ok => `<strong class="${ok ? "r-pass" : "r-fail"}">${ok ? "PASSED: paper trade before real money" : "FAILED: do not trade it"}</strong>`;
+const MARK = {pass: "✓", fail: "✗", missing: "?", na: "–"};
+
+const show = {
+  screener(d) {
+    const names = d.rows.length ? d.rows[0].checks.map(c => c.label) : [];
+    return table(["Share", "Score", ...names], d.rows.map(r => row([`<strong>${esc(r.symbol)}</strong>`, `${esc(r.points)}/${esc(r.max)}`,
+      ...r.checks.map(c => `<span class="r-${esc(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : esc(c.value)}</span>`)])));
+  },
+  swing(d) {
+    const half = (name, h) => row([name, `${esc(h.rule.return_pct)}%`, `${esc(h.nifty.return_pct)}%`, `${esc(h.rule.max_drawdown_pct)}%`]);
+    return `<p>${verdict(d.passed)} — ${esc(d.trades)} trades, ${esc(d.win_rate_pct)}% won, average ₹${esc(d.expectancy_rs)} per trade. ${esc((d.reasons || []).join("; "))}</p>`
+      + table(["Period", "Rule", "NIFTY 50", "Rule's worst fall"], [half("First half", d.first_half), half("Second half", d.second_half)]);
+  },
+  nsp(d) {
+    return `<p>${verdict(d.passed)}</p>` + table(["Measure", "Value"], [["From", d.from], ["To", d.to], ["Trades", d.trades], ["Won %", d.win_rate_pct],
+      ["Average per trade ₹", d.expectancy_rs], ["Net result ₹", d.net_pnl_rs], ["Charges ₹", d.charges_rs], ["Return %", d.return_pct],
+      ["Buy and hold %", d.buy_and_hold_pct]].map(([k, v]) => row([esc(k), esc(v)])));
+  },
+  compare(d) {
+    const wrong = Object.keys(d.wrong_tokens || {});
+    return (wrong.length ? `<p class="r-fail">Wrong Angel codes: ${esc(wrong.join(", "))}</p>` : "")
+      + table(["Symbol", "Result", "Days", "Days differing", "Missing", "Split-like"], Object.entries(d.symbols).map(([s, r]) => row([esc(s),
+        `<span class="${r.verdict === "MATCH" ? "r-pass" : "r-fail"}">${esc(r.verdict)}</span>`, esc(r.common_days), esc(r.days_differing),
+        esc(r.missing_in_angel), esc((r.split_like || []).join(", ") || "none")])));
+  },
+};
+
+let timer;
+async function load() {
+  const data = await api("/api/research");
+  if (!data.ok) return;
+  for (const [name, report] of Object.entries(data.reports)) {
+    const body = document.getElementById("b-" + name);
+    document.getElementById("t-" + name).textContent = report ? "Saved " + report.saved : "";
+    try { body.innerHTML = report ? show[name](report.data) : "<p class='dim'>Not run yet.</p>"; }
+    catch (e) { body.innerHTML = "<p class='dim'>This saved report is in an old format. Run it again.</p>"; }
+  }
+  const job = data.job;
+  document.querySelectorAll(".r-run").forEach(b => b.disabled = job.running);
+  document.getElementById("r-job").innerHTML = job.running ? `<div class="r-card">Running ${esc(job.name)} since ${esc(job.started)}. This can take a few minutes.</div>`
+    : job.ok === false ? `<div class="r-card r-fail">${esc(job.name)} failed.<div class="r-log">${esc(job.output)}</div></div>` : "";
+  clearTimeout(timer);
+  if (job.running) timer = setTimeout(load, 3000);
+}
+
+document.querySelectorAll(".r-run").forEach(b => b.addEventListener("click", async () => {
+  const reply = await api("/api/research/run/" + b.dataset.job, "POST");
+  if (!reply.ok) toast(reply.error || "Could not start", "err");
+  load();
+}));
+window.addEventListener("load", load);
+</script>
+{% endblock %}
