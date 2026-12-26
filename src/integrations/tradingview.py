@@ -59,7 +59,8 @@ def notify(alert: dict, data_dir: Path, nse_dir: Path, limits, send) -> None:
                                                limits.risk_pct)
                     if qty:
                         held[a["symbol"]] = {"quantity": qty, "entry_price": a["price"], "stop_loss": a["stop"]}
-            check = forward.check_alert(alert, history.get(alert["symbol"]), limits, held)
+            check = forward.check_alert(alert, history.get(alert["symbol"]), limits, held,
+                                        forward.closed_record(book["trades"]))
         text = message(alert, check)
     except Exception as e:
         logger.error(f"Alert check failed: {type(e).__name__}: {e}")

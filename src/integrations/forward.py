@@ -2,7 +2,7 @@
 Forward test: what would each TradingView strategy have earned on YOUR capital?
 
 Rebuilt from the alert log and the local NSE daily store on every run, so there is no state to
-corrupt. NSE cash shares, long only, one portfolio per strategy, the same risk gate as paper trades.
+corrupt. NSE cash shares, long only, one portfolio per strategy, the same risk gate and entry blocks as paper trades.
 
 Fill rules (daily bars, deliberately pessimistic):
   entry   next trading day's open after the alert, plus slippage
@@ -18,6 +18,7 @@ import pandas as pd
 from src.data.nse_store import DATA_DIR as NSE_DIR
 from src.risk.costs import round_trip
 from src.risk.guard import check_order, max_quantity
+from src.risk.protections import entry_block
 
 SLIPPAGE = 0.0005
 MAX_DAYS = 20
@@ -82,7 +83,15 @@ def in_terms_of(bars: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
 
 
 # ── the trade check sent to the phone ───────────────────────────────────────
-def check_alert(alert: dict, bars: pd.DataFrame | None, limits: Limits, held: dict) -> dict:
+def closed_record(trades: list, before=None) -> list:
+    """Closed trades, oldest first, in the form the entry blocks read."""
+    done = [t for t in trades if t["exit_date"] is not None and (before is None or t["exit_date"] < before)]
+    return [{"symbol": t["symbol"], "pnl": t["net"], "date": t["exit_date"].date().isoformat()}
+            for t in sorted(done, key=lambda t: t["exit_date"])]
+
+
+def check_alert(alert: dict, bars: pd.DataFrame | None, limits: Limits, held: dict,
+                closed: list | None = None) -> dict:
     """Size a buy alert and list reasons for care. `held` is this strategy's open positions."""
     reject, warn = [], []
     qty, price, stop = 0, alert["price"], alert["stop"]
@@ -104,6 +113,10 @@ def check_alert(alert: dict, bars: pd.DataFrame | None, limits: Limits, held: di
         if abs(price / last["close"] - 1) > 0.2:
             warn.append(f"Price is far from the stored close {last['close']:,.2f} "
                         f"({last['date']:%d %b %Y}). Check the symbol.")
+    blocked = entry_block(closed or [], limits.capital, alert["symbol"],
+                          pd.Timestamp(alert["day"]).date())
+    if blocked:
+        reject.append(blocked.split(" Review")[0])
     if alert["symbol"] in held:
         reject.append("This strategy already holds it. No adding.")
     if not reject:
@@ -212,6 +225,10 @@ def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dic
         cash = limits.capital + sum(t["net"] for t in closed) - sum(t["entry"] * t["qty"] for t in open_now.values())
         held = {s: {"quantity": t["qty"], "entry_price": t["entry"], "stop_loss": t["stop"]}
                 for s, t in open_now.items()}
+        blocked = entry_block(closed_record(book["trades"], date), limits.capital, a["symbol"], date.date())
+        if blocked:
+            skip((a, blocked.split(":")[0] if ":" in blocked else "pause after 3 losses in a row"))
+            continue
         # only what was known on the alert day: exits later on the entry day have not happened yet
         today = sum(t["net"] for t in book["trades"] if t["exit_date"] == day)
         marks = {s: _close_before(t, date) for s, t in open_now.items()}

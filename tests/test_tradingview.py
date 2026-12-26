@@ -181,3 +181,12 @@ def test_report_and_phone_message_from_a_real_store(tmp_path):
                      send=lambda t: sent.append(t) or True)
     TestClient(app).post("/tv", content=body(sent=now))
     assert "Paper candidate" in sent[0] and "Up to" in sent[0]
+
+
+def test_cooldown_after_a_loss_applies_to_replay_and_phone_check():
+    later = NOW + timedelta(days=3)
+    again = store.parse(body(sent=later.isoformat()), SECRET, later)
+    book = run([FLAT, FLAT, (100, 100, 90, 91), FLAT, FLAT, FLAT], extra=[again])
+    assert len(book["trades"]) == 1 and book["skipped"][0][1] == "Cooldown"
+    check = forward.check_alert(again, bars([FLAT]), LIMITS, {}, forward.closed_record(book["trades"]))
+    assert check["qty"] == 0 and check["reject"][0].startswith("Cooldown")

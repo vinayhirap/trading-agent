@@ -1,9 +1,11 @@
 # Integrations notes
 
-Branch `chat/integrations`, from `origin/main` at 2c35447. 26 Dec 2026. Linux, Python 3.12.
+Branch `chat/integrations`, rebased onto `origin/main` at 3565149. 26 Dec 2026. Linux, Python 3.12.
 
 ## TradingView bridge
 Alert -> size, charges and warnings on Telegram -> forward test on your capital. No orders.
+Uses the same risk gate and entry blocks (`src/risk/protections.py`) as paper trades. This is
+change list item 10, which `docs/notes/robust.md` lists as not done.
 
     .\win\tv_bridge.ps1 setup     writes data\integrations\alert_message.json
     .\win\tv_bridge.ps1 serve     receiver on 127.0.0.1:8011 (leave running)
