@@ -212,6 +212,12 @@ def _find_near_month(
     if not candidates:
         return None
 
+    # Weekly currency futures trade thinly and can show odd prices: prefer the monthly contract
+    monthly = [c for c in candidates
+               if re.fullmatch(rf"{commodity}\d{{2}}[A-Z]{{3}}FUT", c["symbol"].upper())]
+    if seg == "CDS" and monthly:
+        candidates = monthly
+
     # Pick nearest expiry
     return min(candidates, key=lambda x: x["expiry"])
 

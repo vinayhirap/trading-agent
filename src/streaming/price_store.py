@@ -190,6 +190,7 @@ class PriceStore:
     MAX_HISTORY              = 500
     STALE_SECONDS            = 300
     FALLBACK_REFRESH_SECONDS = 300
+    PLAUSIBLE_RATE = {"USDINR": (60, 150), "EURINR": (70, 180), "GBPINR": (80, 210)}
 
     def __init__(self):
         self._prices:     dict[str, float]    = {}
@@ -197,6 +198,7 @@ class PriceStore:
         self._history:    dict[str, deque]    = {}
         self._lock        = threading.Lock()
         self._tick_count  = 0
+        self._rejected: set[str] = set()
         self._bg_started  = False
         self._sources: dict[str, str] = {}
 
@@ -211,6 +213,13 @@ class PriceStore:
     def update(self, symbol: str, price: float, source: str = "other"):
         """Store RAW price — no conversion."""
         sym = symbol.upper()
+        low, high = self.PLAUSIBLE_RATE.get(sym, (None, None))
+        if low and not low <= price <= high:
+            # a wrong exchange rate would also corrupt every rupee conversion made from it
+            if sym not in self._rejected:
+                self._rejected.add(sym)
+                logger.warning(f"PriceStore: ignoring impossible {sym} rate {price} from {source}")
+            return
         now = datetime.now(timezone.utc)
         with self._lock:
             if (source != "angel" and self._sources.get(sym) == "angel"
