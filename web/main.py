@@ -572,6 +572,7 @@ PAGES = [
     ("regime",        "/regime",        "🌐", "Market Regime",   "HMM regime detection"),
     ("holdings",      "/holdings",      "💼", "My Holdings",     "Long-term review of Groww holdings"),
     ("research",      "/research",      "🔬", "Research",        "Screens and strategy tests"),
+    ("astro",         "/astro",         "🔭", "Astrology",       "Sky readings and their backtest"),
     ("system_health", "/system-health", "💊", "System Health",   "Phase roadmap and module status"),
 ]
 
@@ -627,6 +628,12 @@ app.add_route("/holdings",  page_view("holdings"),   methods=["GET"])
 app.add_route("/research",  page_view("research"),   methods=["GET"])
 app.add_route("/accuracy",  page_view("accuracy"),   methods=["GET"])
 app.add_route("/backtest",  page_view("backtest"),   methods=["GET"])
+try:
+    from src.astro.web import router as astro_router
+    app.include_router(astro_router)
+except ImportError:
+    logger.warning("Astrology needs: pip install -r requirements-astro.txt")
+app.add_route("/astro",     page_view("astro"),      methods=["GET"])
 app.add_route("/status",    page_view("status"),     methods=["GET"])
 app.add_route("/nerve-center",  page_view("nerve_center"),  methods=["GET"])
 app.add_route("/fii-dii",       page_view("fii_dii"),       methods=["GET"])
