@@ -7,6 +7,7 @@ Test the model honestly. Save it for the dashboard ONLY if it passes.
 import argparse
 import json
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -31,6 +32,17 @@ def make_model():
                               colsample_bytree=0.7, reg_lambda=5.0, random_state=42, verbosity=-1)
 
 
+def fetch(dm, symbol: str, days: int) -> pd.DataFrame:
+    """Yahoo fails now and then and works on the next try."""
+    for attempt in range(3):
+        df = dm.get_ohlcv(symbol, Interval.D1, days_back=days, force_refresh=True)
+        if not df.empty:
+            break
+        if attempt < 2:
+            time.sleep(5 * (attempt + 1))
+    return df
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=2500)
@@ -39,13 +51,13 @@ def main():
     args = ap.parse_args()
 
     dm = DataManager()
-    market = dm.get_ohlcv("NIFTY50", Interval.D1, days_back=args.days, force_refresh=True)
+    market = fetch(dm, "NIFTY50", args.days)
     if market.empty:
         sys.exit("Could not download NIFTY50 data. Check your internet connection.")
 
     frames, features = [], None
     for sym in ASSET_CONFIG["equity"]["symbols"]:
-        df = dm.get_ohlcv(sym, Interval.D1, days_back=args.days, force_refresh=True)
+        df = fetch(dm, sym, args.days)
         # never learn from a candle that is still forming
         if not df.empty:
             df = df[df.index.tz_convert("Asia/Kolkata").date < datetime.now().date()]

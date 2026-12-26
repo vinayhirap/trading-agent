@@ -183,3 +183,25 @@ def test_today_candidates_are_limited_sized_and_journalled(broker):
     assert all(c["loss_at_stop_rs"] <= 250 and c["stop"] < c["close"] for c in found)
     j = view.journal(broker.portfolio, date(2026, 12, 26), rule_passed=True)
     assert not j["ready"] and j["closed"] == 0
+
+
+def test_audit_reconciles_and_names_a_false_price_jump():
+    prices = {f"S{i}": walk(700, i, drift=0.002) for i in range(3)}
+    market = walk(700, 99, drift=0.002)["close"]
+    _, trades, _ = simulate(prices, market, "momentum", GRID["momentum"][0])
+    held_from = next(t for t in trades if t["entry_date"] > str(market.index[300].date()) and t["date"] > t["entry_date"])
+    df = prices[held_from["symbol"]]
+    after = df.index > pd.Timestamp(held_from["entry_date"])
+    df.loc[after, ["open", "high", "low", "close"]] *= 10          # an unadjusted consolidation
+    audit = {}
+    equity, trades, _ = simulate(prices, market, "momentum", GRID["momentum"][0], audit=audit)
+    assert audit["closed_pnl"] + audit["open_pnl"] == pytest.approx(equity.iloc[-1] - 25000, abs=0.05)
+    assert any(s["symbol"] == held_from["symbol"] for j in audit["jumps"] for s in j["shares"])
+
+
+def test_training_download_retries(monkeypatch):
+    from scripts import train_validated as tv
+    monkeypatch.setattr(tv.time, "sleep", lambda s: None)
+    answers = [pd.DataFrame(), walk(5)]
+    dm = type("DM", (), {"get_ohlcv": lambda self, *a, **k: answers.pop(0)})()
+    assert len(tv.fetch(dm, "NIFTY50", 10)) == 5
