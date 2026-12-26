@@ -51,3 +51,14 @@
 - Fixed before any real-data run: inputs, model, three targets (opening gap, open to close, close to close).
 - **Not yet run on real data** (no Yahoo access in the build machine). Only checked on made-up series.
 - An accurate opening-gap call would not be a tradable edge for cash equity: the move happens at the open.
+
+## 27 Dec 2026, final results and handover
+Owner's Yahoo run of the US-markets test (hit rate against always UP):
+- Opening gap: 71.8% against 64.6%. Real skill, not tradable for cash equity.
+- Open to close: 51.4% against 46.9% (always DOWN would score 53.1%); -25.4% a year after costs.
+- Close to close: 52.5% against 53.0%. No skill.
+
+Current state: `/astro` is live, `win/astro_auto.ps1` is installed, tests were 316 passed, 6 skipped on the owner's PC.
+No method tested has a tradable edge. The wiring patch was removed: `web/main.py` and `base.html` already have it.
+
+Next: after 50 or more finished live signals, compare them with always UP after costs. No further tuning on the same data.
