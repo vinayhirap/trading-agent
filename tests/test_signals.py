@@ -1,7 +1,9 @@
 """Swing rule and holdings review. Synthetic prices only."""
 import numpy as np
 import pandas as pd
+import pytest
 
+from scripts._data import daily
 from src.portfolio.review import review
 from src.strategy.swing import backtest, judge, signals
 
@@ -60,3 +62,20 @@ def test_review_actions():
     assert act(down, score=2) == "EXIT REVIEW"
     assert act(down, score=None) == "HOLD, DO NOT ADD"      # missing data never forces a sale
     assert act(up.iloc[:100]) == "NO DATA"
+
+
+@pytest.mark.parametrize("symbol,ticker", [("LT", "LT.NS"), ("ITC", "ITC.NS"), ("NIFTY50", "^NSEI")])
+def test_scripts_download_the_exact_ticker(monkeypatch, symbol, ticker):
+    asked = []
+
+    class Fake:
+        def __init__(self, name):
+            asked.append(name)
+
+        def history(self, **kw):
+            idx = pd.date_range("2024-01-01", periods=3, tz="Asia/Kolkata")
+            return pd.DataFrame({k: [1.0, 2.0, 3.0] for k in ("Open", "High", "Low", "Close", "Volume")}, index=idx)
+
+    monkeypatch.setattr("scripts._data.yf.Ticker", Fake)
+    df = daily(symbol, 800)
+    assert asked == [ticker] and list(df["close"]) == [1.0, 2.0, 3.0]

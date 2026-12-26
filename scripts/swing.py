@@ -14,8 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from config.settings import settings
 from run_pipeline_v3 import ASSET_CONFIG
-from scripts._data import daily
-from src.data.manager import DataManager
+from scripts._data import daily, quiet
 from src.risk.guard import max_quantity
 from src.strategy.swing import STOP_ATR, backtest, judge, signals
 
@@ -26,16 +25,17 @@ def main():
     ap.add_argument("--days", type=int, default=2500)
     ap.add_argument("--capital", type=float, default=settings.INITIAL_CAPITAL)
     args = ap.parse_args()
+    quiet()
     symbols = ([s.strip().upper() for s in Path(args.file).read_text().splitlines() if s.strip()]
                if args.file else ASSET_CONFIG["equity"]["symbols"])
 
-    manager = DataManager()
-    market = daily(manager, "NIFTY50", args.days)
+    print("Downloading daily prices...")
+    market = daily("NIFTY50", args.days)
     if len(market) < 500:
         sys.exit("Could not get enough NIFTY 50 history. Check your connection.")
     prices = {}
     for s in symbols:
-        df = daily(manager, s, args.days)
+        df = daily(s, args.days)
         if len(df) >= 260:
             prices[s] = df
         else:

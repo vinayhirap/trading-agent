@@ -14,9 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts._data import daily
+from scripts._data import daily, quiet
 from scripts.screener import RULES, fetch, score
-from src.data.manager import DataManager
 from src.portfolio.groww_connector import GrowwConnector
 from src.portfolio.review import review
 
@@ -24,6 +23,8 @@ ORDER = ["EXIT REVIEW", "TRIM REVIEW", "HOLD, DO NOT ADD", "ADD CANDIDATE", "HOL
 
 
 def import_csv(connector: GrowwConnector, path: Path) -> None:
+    if not path.is_file():
+        sys.exit(f"File not found: {path}\nCreate it with the first line: Symbol,Quantity,Average Buy Price")
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     old = list(connector._holdings)
     connector._holdings = []
@@ -40,6 +41,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--import-csv")
     args = ap.parse_args()
+    quiet()
     connector = GrowwConnector()
     if args.import_csv:
         import_csv(connector, Path(args.import_csv))
@@ -47,14 +49,13 @@ def main():
     if not holdings:
         sys.exit("No holdings saved. Run with --import-csv first.")
 
-    manager = DataManager()
-    market = daily(manager, "NIFTY50", 800)
+    market = daily("NIFTY50", 800)
     if market.empty:
         sys.exit("Could not get NIFTY 50 data. Check your connection.")
 
     data = []
     for h in holdings:
-        df = daily(manager, h["symbol"], 800)
+        df = daily(h["symbol"], 800)
         try:
             points, known = score(fetch(h["symbol"]))
         except Exception:

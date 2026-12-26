@@ -8,10 +8,14 @@ Branch `chat/signals`. 26 Dec 2026.
 - `scripts/review_portfolio.py`: imports a holdings CSV and prints an action per share.
 - `data/groww_portfolio.json` and the new reports are now in `.gitignore`.
 
+First real run (owner, data to 24 Dec 2026): swing rule FAILED. 122 trades, expectancy
+Rs -15.74, behind NIFTY in both halves. That run used TCS data for LT (bug below); rerun.
+
 ## Open
 | Severity | Flaw |
 |---|---|
-| High | No result on real data yet: accuracy of the swing rule is unknown |
+| Critical | Data area: `_resolve_symbol` in `yfinance_adapter.py` substring-matches names (LT.NS gives TCS, ITC.NS gives BTC). Affects dashboard, backtest and training; cached `LT_NS` files are wrong. These scripts bypass it |
+| High | The swing rule has no edge on the one real run: do not trade it |
 | High | Universe is today's large caps (survivorship bias) |
 | Medium | Benchmark is the NIFTY 50 price index, not total return |
 | Medium | Holdings review rules are not backtested; fundamentals come from Yahoo and are unverified |
