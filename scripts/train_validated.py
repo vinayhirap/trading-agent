@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT))
 
 import joblib
 import lightgbm as lgb
-import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -23,7 +22,7 @@ from run_pipeline_v3 import ASSET_CONFIG
 from src.data.manager import DataManager
 from src.data.models import Interval
 from src.features.model_features import FEATURE_SCHEMA, build_model_features
-from src.research.validation import HORIZON, judge, trade_table, walk_forward
+from src.research.validation import HORIZON, buy_threshold, judge, trade_table, walk_forward
 
 
 def make_model():
@@ -56,7 +55,7 @@ def main():
         f = build_model_features(df, market_df=market)
         atr = pd.concat([df["high"] - df["low"], (df["high"] - df["close"].shift()).abs(),
                          (df["low"] - df["close"].shift()).abs()], axis=1).max(axis=1).rolling(14).mean()
-        t = trade_table(df, atr, args.trade_value)
+        t = trade_table(df, atr, args.trade_value, market)
         features = features or list(f.columns)
         frames.append(t.join(f.iloc[200:], on="date", how="inner"))
 
@@ -77,7 +76,7 @@ def main():
         return
 
     model = make_model().fit(data[features], data["hit"])
-    threshold = float(np.quantile(model.predict_proba(data[features])[:, 1], 0.90))
+    threshold = buy_threshold(model, data, features)
     joblib.dump({"buy_model": model, "threshold": threshold,
                  "feature_cols": features, "feature_schema": FEATURE_SCHEMA}, path)
     print("\nPASSED the historical test. Next step is 2 to 3 months of PAPER trading, not real money.")
