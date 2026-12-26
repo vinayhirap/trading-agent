@@ -71,3 +71,8 @@ Skipped as unconfirmed (no scheme listed): GATECH 2017-01-10, HEGAM 2026-09-07, 
 ## Live test of the keep rule (27 Dec 2026)
 `data/ml/rules.csv` records holdings for "top 3" and "top 3, keep while in best tenth" each time a period ends,
 on all horizons. Entry is the next close (the backtest uses the next open). Keep this file; it is not on GitHub.
+
+## Delivery data for recent days (27 Dec 2026)
+`src/ml/delivery.py` fetches NSE `sec_bhavdata_full` for days after the snapshot into `data/ml/delivery/` and fills
+delivery % and trade counts, which closes the "newest days lack inputs" flaw once the files arrive.
+Format taken from `ancap97/NSEDATA4ME` (checked 27 Dec 2026). Not tried against a live NSE file.

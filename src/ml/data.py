@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.data import nse_store
+from src.ml import delivery
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / "data" / "nse_full"
@@ -101,12 +102,14 @@ def splice(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([old, later], ignore_index=True)
 
 
-def stocks(snapshot: Path = SNAPSHOT, store_dir: Path = nse_store.DATA_DIR):
+def stocks(snapshot: Path = SNAPSHOT, store_dir: Path = nse_store.DATA_DIR,
+           delivery_dir: Path = delivery.DELIVERY):
     """Yield (symbol, status, adjusted daily frame) for every main-board security."""
     master = pd.read_parquet(snapshot / "symbol_master.parquet")
     master = master[~master["is_sme"].astype(bool)]
     recent = _recent(store_dir)
     missed = demergers(snapshot, store_dir)
+    extra = delivery.load(delivery_dir)
     by_symbol = dict(tuple(recent.groupby("symbol"))) if len(recent) else {}
     files = {p.stem.lower(): p for p in (snapshot / "store").glob("*.parquet")}
     for row in master.itertuples():
@@ -125,6 +128,8 @@ def stocks(snapshot: Path = SNAPSHOT, store_dir: Path = nse_store.DATA_DIR):
             applied = df.attrs["demergers"]
             df = splice(df, new.sort_values("date"))
             df.attrs["demergers"] = applied
+        if row.symbol in extra:
+            df = delivery.fill(df, extra[row.symbol])
         yield row.symbol, row.status, df
 
 

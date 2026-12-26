@@ -155,3 +155,34 @@ def test_live_rule_record_waits_for_the_period_keeps_winners_and_never_rewrites(
     expected = closes["S0"].iloc[29] / closes["S0"].iloc[20] - 1 - 0.01
     assert np.isclose(out["top3"]["total_pct"], expected * 100, atol=0.06)
     pd.testing.assert_frame_equal(pd.read_csv(path).iloc[:len(written)], written)
+
+
+SAMPLE = """SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER
+AAA, EQ, 28-Oct-2026, 10, 10, 11, 9, 10, 10, 10, 1000, 0.1, 50, 600, 60.00
+BBB, BE, 28-Oct-2026, 10, 10, 11, 9, 10, 10, 10, 1000, 0.1, 7, -, -
+"""
+
+
+def test_delivery_files_fill_only_the_empty_days(tmp_path):
+    from src.ml import delivery
+
+    class Session:
+        def __init__(self):
+            self.asked = 0
+
+        def get(self, url, timeout):
+            self.asked += 1
+            ok = url.endswith("sec_bhavdata_full_28102026.csv")
+            return type("R", (), {"status_code": 200, "text": SAMPLE if ok else "<html>busy</html>"})()
+
+    days = [pd.Timestamp("2026-10-28"), pd.Timestamp("2026-10-29")]
+    session = Session()
+    got = delivery.update(days, tmp_path, session, pause=0, log=lambda _: None)
+    assert got == {"downloaded": 1, "failed": 1} and not (tmp_path / "20261029.csv").exists()
+    delivery.update(days[:1], tmp_path, session, pause=0)
+    assert session.asked == 2                                     # a saved day is not fetched again
+
+    df = pd.DataFrame({"date": pd.to_datetime(["2026-10-27", "2026-10-28"]), "series": "EQ",
+                       "trades": [10.0, np.nan], "deliv_pct": [40.0, np.nan]})
+    out = delivery.fill(df, delivery.load(tmp_path)["AAA"])
+    assert list(out["trades"]) == [10, 50] and list(out["deliv_pct"]) == [40, 60]

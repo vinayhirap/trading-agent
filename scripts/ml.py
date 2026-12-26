@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.ml import data, engine
+from src.ml import data, delivery, engine
 
 
 def main():
@@ -23,6 +23,8 @@ def main():
     args = ap.parse_args()
     if args.fetch or not (data.SNAPSHOT / "symbol_master.parquet").exists():
         data.fetch()
+    got = delivery.update(delivery.days_needed(data.SNAPSHOT))
+    print(f"Delivery files: {got['downloaded']} new, {got['failed']} failed")
     cache = ROOT / "data" / "ml" / "cache"
     if not args.resume:
         shutil.rmtree(cache, ignore_errors=True)
