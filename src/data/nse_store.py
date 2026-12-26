@@ -304,7 +304,7 @@ def adjust(prices: pd.DataFrame, actions: pd.DataFrame) -> tuple[pd.DataFrame, p
         before, after = g[g["date"] < ex_date], g[g["date"] >= ex_date]
         if len(before) and len(after):
             gap = after["open"].iloc[0] / before["close"].iloc[-1]
-            if 0.2 < gap < 0.95:
+            if 0.1 < gap < 0.95:
                 prices.loc[before.index, "adj_factor"] *= gap
                 extra.append((symbol, ex_date, "DEMERGER", gap, gap, "estimated"))
     if extra:

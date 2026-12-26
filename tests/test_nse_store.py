@@ -176,3 +176,9 @@ def test_nse_website_export_fills_gaps(tmp_path):
     got = ns.manual_actions(tmp_path)
     assert got.values.tolist() == [["SHRIRAMFIN", pd.Timestamp("2025-01-10"),
                                     "Face Value Split - From Rs 10/- To Rs 2/-"]]
+
+
+def test_deep_demerger_is_estimated():          # SINTEX, 25 May 2017: opened at 0.17 of the last close
+    prices, log = ns.adjust(_series(104.10, 17.90), _acts("DEMERGER"))
+    assert list(log["status"]) == ["estimated"]
+    assert prices["adj_factor"].iat[0] == pytest.approx(17.90 / 104.10)
