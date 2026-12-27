@@ -37,9 +37,9 @@
     <p id="result" role="status" style="margin-top:10px"></p>
   </div>
   <div class="gap">
-    <div class="card"><div class="card-hd">Signal for <span id="sig-sym"></span></div><div id="sig" class="dim">Waiting for signals…</div></div>
+    <div class="card"><div class="card-hd"><span>Signal for <span id="sig-sym"></span></span></div><div id="sig" class="dim">Waiting for signals…</div></div>
     <div class="card"><div class="card-hd">Limits the server enforces</div>
-      <p class="dim">Risk per trade up to 2% of capital, charges included. Daily loss limit 2%. At most 3 open positions.
+      <p class="dim">Risk per trade is capped, charges included. Daily loss limit <span id="lim-day">—</span>. At most <span id="lim-pos">—</span> open positions.
       No averaging down and no short selling. Stops and targets close paper positions automatically while the dashboard runs in NSE hours.</p></div>
     <div class="card"><div class="card-hd">Recent paper orders</div><div class="tbl-wrap" id="orders"><div class="empty">Loading…</div></div></div>
   </div>
@@ -163,6 +163,9 @@ $("size").onclick = async () => {
 window.addEventListener("prices", onPrice);
 setInterval(onPrice, 1000);
 onSignals(paintSignal);
+api("/api/risk").then(r => {   // show the limits the server is using, not a copy of them
+  if (r.ok) { $("lim-day").textContent = rupees(r.daily_loss_limit); $("lim-pos").textContent = r.max_positions; }
+});
 setInterval(paintSignal, 5000);   // levels need a live price, which may arrive after the signal
 
 /* A link from the scanner: ?sym=&side=&sl=&target=. The price always comes from the live feed. */

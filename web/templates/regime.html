@@ -15,7 +15,7 @@ async function load() {
   $("out").innerHTML = `<div class="card empty"><span class="spin"></span> Reading ${esc(sym)}…</div>`;
   const d = await api("/api/regime?symbol=" + sym);
   if (sym !== asked) return;   // an older reply must not overwrite a newer choice
-  if (!d.ok) { $("out").innerHTML = `<div class="card empty">No regime for ${esc(sym)}: ${esc(d.error)}</div>`; return; }
+  if (!d.ok) { $("out").innerHTML = `<div class="card empty">No reading for ${esc(sym)}: not enough daily price history was returned. Try again when the data source responds.</div>`; return; }
   const r = d.regime, f = r.features;
   const list = (title, items, cls) => `<div class="card"><div class="card-hd">${title}</div>${items.length ? items.map(i => `<div class="${cls}">${esc(i)}</div>`).join("") : `<span class="dim">None</span>`}</div>`;
   $("out").innerHTML = `<div class="card" style="margin-bottom:14px"><div style="font-size:24px;font-weight:700">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div></div>

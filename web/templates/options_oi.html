@@ -14,7 +14,7 @@
 {% block content %}
 <div class="page-hd">
   <div>
-    <div class="page-title">📊 Options OI</div>
+    <div class="page-title">Options OI</div>
     <div class="page-sub">NSE option chain · Put-call ratio, max pain and open interest. Context only, not a signal.</div>
   </div>
   <div class="page-actions">
@@ -28,7 +28,7 @@
 </div>
 
 <!-- Key metrics -->
-<div class="kpi-row" style="grid-template-columns:repeat(7,1fr);margin-bottom:18px">
+<div class="kpi-row" style="margin-bottom:18px">
   <div class="kpi"><div class="kpi-lbl">Spot Price</div><div class="kpi-val" id="k-spot">—</div></div>
   <div class="kpi"><div class="kpi-lbl">ATM Strike</div><div class="kpi-val" id="k-atm">—</div></div>
   <div class="kpi"><div class="kpi-lbl">PCR (OI)</div><div class="kpi-val" id="k-pcr">—</div></div>
@@ -47,7 +47,7 @@
         <span>0</span><span>0.75</span><span>1.5 or more</span>
       </div>
       <div class="pcr-gauge">
-        <div class="pcr-fill" id="pcr-fill" style="width:50%;background:var(--blue)"></div>
+        <div class="pcr-fill" id="pcr-fill" style="width:0;background:var(--blue)"></div>
       </div>
       <div style="font-size:10px;color:var(--txt-3);margin-top:4px">
         PCR is put open interest divided by call open interest.

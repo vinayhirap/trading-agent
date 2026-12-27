@@ -120,7 +120,7 @@ function render(r) {
 
 const today = new Date(), back = new Date();
 back.setFullYear(back.getFullYear() - 2);
-el("bt-end").value = today.toISOString().slice(0, 10);
+el("bt-end").value = todayIST();
 el("bt-start").value = back.toISOString().slice(0, 10);
 </script>
 {% endblock %}

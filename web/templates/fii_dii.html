@@ -21,7 +21,7 @@
 {% block content %}
 <div class="page-hd">
   <div>
-    <div class="page-title">📡 FII/DII Tracker</div>
+    <div class="page-title">FII and DII flows</div>
     <div class="page-sub">Daily institutional buying and selling. Context only, not a signal.</div>
   </div>
   <div class="page-actions">
@@ -75,22 +75,6 @@
       Left = Selling · Right = Buying · Center = Zero
     </div>
 
-    <div class="divider"></div>
-
-    <div class="card-hd" style="margin-bottom:10px">Interpretation Guide</div>
-    <div style="display:flex;flex-direction:column;gap:6px">
-      {% for sig, desc, col in [
-        ("FII ↑ + DII ↑","Both buying","var(--green)"),
-        ("FII ↑ + DII ↓","MILD BULL — FII leading, DII hedging","#00a855"),
-        ("FII ↓ + DII ↑","NEUTRAL — DII supporting, FII cautious","var(--txt-2)"),
-        ("FII ↓ + DII ↓","STRONG BEAR — institutional exit, avoid longs","var(--red)"),
-      ] %}
-      <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--bg-3);border-radius:5px">
-        <span style="font-size:10px;font-weight:700;color:{{ col }};min-width:90px">{{ sig }}</span>
-        <span style="font-size:10px;color:var(--txt-2)">{{ desc }}</span>
-      </div>
-      {% endfor %}
-    </div>
   </div>
 
   <!-- 30-day history -->
@@ -285,7 +269,7 @@ async function submitManual() {
   const fiiSell = parseFloat(document.getElementById("m-fii-sell").value) || 0;
   const diiBuy  = parseFloat(document.getElementById("m-dii-buy").value)  || 0;
   const diiSell = parseFloat(document.getElementById("m-dii-sell").value) || 0;
-  const date    = document.getElementById("m-date").value || new Date().toISOString().split("T")[0];
+  const date    = document.getElementById("m-date").value || todayIST();
 
   if (!fiiBuy && !fiiSell) { toast("Enter at least FII data","err"); return; }
 
@@ -302,7 +286,7 @@ async function submitManual() {
 }
 
 // Set today's date as default
-document.getElementById("m-date").value = new Date().toISOString().split("T")[0];
+document.getElementById("m-date").value = todayIST();
 
 loadData();
 setInterval(loadData, 300000); // 5 min

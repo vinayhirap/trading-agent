@@ -22,6 +22,9 @@ function fmtDisplay(sym, v, label) {
   return "₹" + v.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + (label || "");
 }
 
+const daysOld = d => Math.floor((Date.now() - Date.parse(d)) / 86400000);
+const todayIST = () => new Date().toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"});
+
 /* ── API ─────────────────────────────────────────────────────── */
 async function api(url, method = "GET", body = null) {
   try {
@@ -111,7 +114,7 @@ function mergeSignals(data) {
 
 /* What a signal says. No price means there is no signal to show. */
 function verdict(s) {
-  if (!s || !s.price) return {text: "No data", side: "none", score: null};
+  if (!s || !s.price) return {text: "No signal", side: "none", score: null};
   const text = String(s.recommended_instrument || s.action || "HOLD").toUpperCase();
   const side = /BUY|CALL/.test(text) ? "buy" : /SELL|PUT/.test(text) ? "sell" : "hold";
   return {text, side, score: Math.round((s.confidence || 0) * 100)};
@@ -151,7 +154,7 @@ function paintFeed() {
   else if (!syms.length) cell("rk-feed", "none received", "bad");
   else if (stale === syms.length) cell("rk-feed", "all stale", "bad");
   else if (stale) cell("rk-feed", `${stale} of ${syms.length} stale`, "warn");
-  else cell("rk-feed", `${syms.length} live`, "good");
+  else cell("rk-feed", `${syms.length} up to date`, "good");
   paintPrices();
 }
 

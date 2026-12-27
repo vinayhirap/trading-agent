@@ -35,3 +35,13 @@ def test_pages_do_not_invent_data():
     assert "1.03" not in PAGES["crude"]                 # Brent was WTI times 1.03
     assert "dampen" not in PAGES["events"].lower()      # no such feature exists
     assert "40% of weeks" not in PAGES["options_oi"]
+
+
+def test_no_unresolved_merge_markers():
+    # markers in a template are drawn on screen with both versions of the page
+    root = WEB.parent
+    marked = re.compile(r"^(<{7}|>{7})( |$)", re.M)
+    files = [p for d in ("web", "src", "config", "scripts", "tests") for p in (root / d).rglob("*")
+             if p.suffix in {".py", ".html", ".js", ".css", ".ps1"}]
+    bad = [str(p.relative_to(root)) for p in files if marked.search(p.read_text(encoding="utf-8", errors="ignore"))]
+    assert not bad, f"unresolved merge markers in {bad}"

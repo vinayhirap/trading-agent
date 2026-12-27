@@ -86,7 +86,7 @@ async function loadContext() {
     : "Not available.";
   const t = f.ok && f.data.today;
   $("fii").innerHTML = t && (t.fii_net || t.dii_net)
-    ? `FII <b class="${tone(t.fii_net)}">${num(t.fii_net, 0)}</b> · DII <b class="${tone(t.dii_net)}">${num(t.dii_net, 0)}</b><br>For ${esc(t.date)}`
+    ? `FII <b class="${tone(t.fii_net)}">${num(t.fii_net, 0)}</b> · DII <b class="${tone(t.dii_net)}">${num(t.dii_net, 0)}</b><br>For ${esc(t.date)}${daysOld(t.date) > 4 ? `<br><b class="dn">Old figures: ${daysOld(t.date)} days</b>` : ""}`
     : "No figures yet.";
 }
 

@@ -46,3 +46,11 @@ Open, needs `web/main.py` (shared, not edited):
 Open elsewhere: signals for gold, silver and crude are computed on US dollar candles (signal engine).
 
 Not tested: Windows, live Angel One feed, TradingView widget loading, news with real articles, `.ps1` scripts.
+
+## 27 Dec 2026: layout pass (branch `chat/ui`, base aab5d34)
+The owner's screen showed `<<<<<<< HEAD` markers and both old and new layouts. They are not on GitHub, so
+they are in the local copy. `tests/test_ui_front.py` now fails on unresolved markers.
+Fixed: header price cut in half, holes in wrapped number rows, heading spacing, split "Signal for" title,
+ticket showing hard-coded limits, old FII/DII figures shown without a warning, unsupported FII/DII advice,
+UTC dates before 05:30, "live" and "No data" wording. Checked at 1280x660 with synthetic data.
+Not tested: the TradingView chart, real news, options chain, astrology data.
