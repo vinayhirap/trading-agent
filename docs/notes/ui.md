@@ -54,3 +54,13 @@ Fixed: header price cut in half, holes in wrapped number rows, heading spacing, 
 ticket showing hard-coded limits, old FII/DII figures shown without a warning, unsupported FII/DII advice,
 UTC dates before 05:30, "live" and "No data" wording. Checked at 1280x660 with synthetic data.
 Not tested: the TradingView chart, real news, options chain, astrology data.
+
+## 27 Dec 2026: web/main.py (approved by the owner)
+- High, fixed: news, FII/DII, events and regime ran network calls on the event loop. With each call slowed
+  to 3 s, `/api/prices` waited 2.7 to 5.7 s before and 0.00 s after. Groww and the Telegram test now run
+  in a thread too.
+- Added `/api/candles` (`web/candles.py`): Angel One through the live feed's session, Yahoo as a labelled
+  fallback, never Yahoo for MCX. Charts page draws these with lightweight-charts 4.2.3 (vendored,
+  Apache-2.0, `web/static/vendor/`). The TradingView embed is now a link.
+- Tested with a stand-in for the Angel session only. Real candle requests are not tested.
+Left for other areas: MCX signals use US dollar candles; the Today page has no side menu.

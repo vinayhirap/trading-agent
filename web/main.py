@@ -728,7 +728,7 @@ async def api_portfolio(source: str = "paper"):
         try:
             from src.portfolio.groww_connector import GrowwConnector
             gc      = GrowwConnector()
-            gp      = gc.get_portfolio_with_live_prices()
+            gp      = await asyncio.to_thread(gc.get_portfolio_with_live_prices)
             result["groww"] = {
                 "total_invested":  gp.total_invested,
                 "total_value":     gp.total_value,
@@ -793,7 +793,7 @@ async def api_risk():
 
 
 @api.get("/news")
-async def api_news(limit: int = 20):
+def api_news(limit: int = 20):
     try:
         from src.news.news_intelligence import NewsIntelligence
         ni = NewsIntelligence()
@@ -1086,7 +1086,7 @@ async def api_mcx_tokens():
 
 # ── API: FII/DII ──────────────────────────────────────────────────────────────
 @api.get("/fii-dii")
-async def api_fii_dii():
+def api_fii_dii():
     try:
         from src.analysis.fii_dii_tracker import FIIDIITracker
         tracker = FIIDIITracker()
@@ -1187,7 +1187,7 @@ async def api_options_oi(symbol: str = "NIFTY50"):
 
 # ── API: REGIME ───────────────────────────────────────────────────────────────
 @api.get("/regime")
-async def api_regime(symbol: str = "NIFTY50"):
+def api_regime(symbol: str = "NIFTY50"):
     try:
         from src.analysis.regime_detector import RegimeDetector
         from src.data.manager import DataManager
@@ -1198,9 +1198,7 @@ async def api_regime(symbol: str = "NIFTY50"):
         fe = FeatureEngine()
         rd = RegimeDetector()
 
-        df = await asyncio.get_event_loop().run_in_executor(
-            None, lambda: dm.get_ohlcv(symbol, Interval.D1, days_back=120)
-        )
+        df = dm.get_ohlcv(symbol, Interval.D1, days_back=120)
         feats  = fe.build(df, drop_na=False)
         result = rd.detect(feats.iloc[-1])   # detect() takes pd.Series
 
@@ -1508,7 +1506,7 @@ async def api_notif_test(request: Request):
         IST = ZoneInfo("Asia/Kolkata")
         now = datetime.now(IST).strftime("%H:%M IST")
         sender = TelegramSender()
-        ok = sender.send_message(
+        ok = await asyncio.to_thread(sender.send_message,
             f"✅ <b>Test Message</b>\n"
             f"<i>AI Trading Agent — Telegram is working</i>\n"
             f"<code>{now}</code>"
@@ -1576,7 +1574,7 @@ async def api_optuna_run(request: Request):
 
 # ── API: ECONOMIC CALENDAR ───────────────────────────────────────────────────
 @api.get("/events")
-async def api_events():
+def api_events():
     """
     Returns upcoming economic events:
     1. NSE F&O expiry dates (calculated, always accurate)
@@ -1700,6 +1698,13 @@ async def api_event_bus():
         }
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+# ── Candles for the Charts page ──────────────────────────────────────────────
+@api.get("/candles")
+def api_candles(symbol: str = "NIFTY50", interval: str = "1d"):
+    from web import candles
+    return candles.load(symbol.upper(), interval)
 
 
 # ── Charges preview (same cost model the paper broker uses) ──────────────────

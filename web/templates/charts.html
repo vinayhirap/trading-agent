@@ -3,59 +3,111 @@
 {% block content %}
 <div class="page-hd">
   <div><div class="page-title">Charts</div>
-    <div class="page-sub">The chart is TradingView's free embed: exchange data in it can be delayed or withheld. The price below is from your own feed.</div></div>
+    <div class="page-sub">Candles from your own data, with the 20 and 50 period averages. Lines mark your paper position and the current signal's levels.</div></div>
   <div class="page-actions">
     <select class="sel" id="sym-sel" aria-label="Symbol"></select>
-    <select class="sel" id="tf-sel" aria-label="Interval"><option value="5">5 min</option><option value="15">15 min</option><option value="60">1 hour</option><option value="D" selected>1 day</option><option value="W">1 week</option></select>
+    <select class="sel" id="tf-sel" aria-label="Interval"><option value="5m">5 min</option><option value="15m">15 min</option><option value="1h">1 hour</option><option value="1d" selected>1 day</option><option value="1wk">1 week</option></select>
     <a class="btn btn-ghost" id="tv-link" target="_blank" rel="noopener">Open in TradingView</a>
   </div>
 </div>
 <div class="card" style="display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;margin-bottom:12px">
-  <strong style="font-size:22px" id="px">—</strong><span id="sig" class="dim">Waiting for signals…</span>
+  <strong style="font-size:22px" data-px="NIFTY50" id="px">—</strong><span id="sig" class="dim">Waiting for signals…</span>
 </div>
-<div class="card" style="padding:0;height:max(420px,62vh);overflow:hidden" id="tv"></div>
+<div class="card" style="padding:8px">
+  <div class="dim" id="src" role="status" style="padding:2px 6px 6px;font-size:12px">Loading candles…</div>
+  <div id="chart" style="height:max(360px,56vh)"></div>
+</div>
 {% endblock %}
 {% block extra_js %}
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>
-const SYMBOLS = [["NIFTY50","NSE:NIFTY"],["BANKNIFTY","NSE:BANKNIFTY"],["NIFTYIT","NSE:CNXIT"],["SENSEX","BSE:SENSEX"],
-  ...PAPER_SYMS.map(s => [s, "NSE:" + s]),
-  ["GOLD","MCX:GOLD1!"],["SILVER","MCX:SILVER1!"],["CRUDEOIL","MCX:CRUDEOIL1!"],["NATURALGAS","MCX:NATURALGAS1!"],
-  ["USDINR","FX_IDC:USDINR"],["BTC","BINANCE:BTCUSDT"],["ETH","BINANCE:ETHUSDT"]];
-const TV = Object.fromEntries(SYMBOLS);
-$("sym-sel").innerHTML = SYMBOLS.map(([s]) => `<option>${s}</option>`).join("");
+const SYMBOLS = ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX",...PAPER_SYMS,"GOLD","SILVER","CRUDEOIL","NATURALGAS","USDINR","BTC","ETH"];
+const TV = {NIFTY50: "NSE:NIFTY", BANKNIFTY: "NSE:BANKNIFTY", NIFTYIT: "NSE:CNXIT", SENSEX: "BSE:SENSEX", GOLD: "MCX:GOLD1!", SILVER: "MCX:SILVER1!",
+  CRUDEOIL: "MCX:CRUDEOIL1!", NATURALGAS: "MCX:NATURALGAS1!", USDINR: "FX_IDC:USDINR", BTC: "BINANCE:BTCUSDT", ETH: "BINANCE:ETHUSDT"};
+const SECONDS = {"5m": 300, "15m": 900, "1h": 3600};
+$("sym-sel").innerHTML = SYMBOLS.map(s => `<option>${s}</option>`).join("");
 const wanted = new URLSearchParams(location.search).get("sym");
-if (TV[wanted]) $("sym-sel").value = wanted;
+if (SYMBOLS.includes(wanted)) $("sym-sel").value = wanted;
 
-function paintQuote() {
-  const sym = $("sym-sel").value, p = Market.prices[sym], s = Signals.data[sym], v = verdict(s);
-  $("px").textContent = p ? fmtDisplay(sym, p.display, p.label) : "No price";
-  $("px").style.opacity = feedAge(sym) > STALE_AFTER ? .5 : 1;
+const chart = LightweightCharts.createChart($("chart"), {
+  autoSize: true,
+  layout: {background: {color: "transparent"}, textColor: "#b3bdca"},
+  grid: {vertLines: {color: "#252d37"}, horzLines: {color: "#252d37"}},
+  rightPriceScale: {borderColor: "#343e4b"}, timeScale: {borderColor: "#343e4b"},
+});
+const quiet = {lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false};
+const bars = chart.addCandlestickSeries({upColor: "#35c795", downColor: "#f2707a", borderVisible: false, wickUpColor: "#35c795", wickDownColor: "#f2707a"});
+const volume = chart.addHistogramSeries({priceScaleId: "vol", priceFormat: {type: "volume"}, lastValueVisible: false, priceLineVisible: false});
+chart.priceScale("vol").applyOptions({scaleMargins: {top: .82, bottom: 0}});
+const ema20 = chart.addLineSeries({...quiet, color: "#6aa5ff"}), ema50 = chart.addLineSeries({...quiet, color: "#e8b04b"});
+
+let rows = [], source = "", asked = "", lines = [], positions = [];
+
+function ema(n) {
+  const k = 2 / (n + 1); let v = null;
+  return rows.map((r, i) => { v = v == null ? r.close : r.close * k + v * (1 - k); return i < n - 1 ? null : {time: r.time, value: v}; }).filter(Boolean);
+}
+
+function drawLines() {
+  lines.forEach(l => bars.removePriceLine(l)); lines = [];
+  const sym = $("sym-sel").value;
+  const add = (price, color, title) => { if (price) lines.push(bars.createPriceLine({price, color, title, lineWidth: 1, lineStyle: 2, axisLabelVisible: true})); };
+  if (!rows.length) return;
+  const held = positions.find(p => p.symbol === sym);
+  if (held) { add(held.entry, "#e9edf2", "Paper entry"); add(held.stop_loss, "#f2707a", "Paper stop"); add(held.target, "#35c795", "Paper target"); }
+  const s = Signals.data[sym], v = verdict(s), l = levels(sym, s);
+  if (!held && l && (v.side === "buy" || v.side === "sell")) { add(l.stop, "#f2707a", "Signal stop"); add(l.target, "#35c795", "Signal target"); }
+}
+
+async function load(fit) {
+  const sym = $("sym-sel").value, tf = $("tf-sel").value, key = asked = sym + tf;
+  const d = await api(`/api/candles?symbol=${sym}&interval=${tf}`);
+  if (key !== asked) return;                       // a newer choice is loading
+  rows = d.ok ? d.candles : [];
+  source = d.ok ? d.source : "";
+  $("src").textContent = d.ok ? `Source: ${d.source}. Prices in ${d.unit}. ${d.note || ""}` : d.error || "No candles.";
+  $("src").className = d.ok ? "dim" : "dn";
+  bars.setData(rows);
+  volume.setData(rows.map(r => ({time: r.time, value: r.volume, color: r.close >= r.open ? "rgba(53,199,149,.35)" : "rgba(242,112,122,.35)"})));
+  ema20.setData(ema(20)); ema50.setData(ema(50));
+  chart.timeScale().applyOptions({timeVisible: tf in SECONDS});
+  if (fit) chart.timeScale().fitContent();
+  drawLines();
+}
+
+/* Move the newest candle with the live price, only when both come from Angel One. */
+function tick() {
+  const tf = $("tf-sel").value, p = Market.prices[$("sym-sel").value], last = rows[rows.length - 1];
+  if (!last || !p || source !== "Angel One" || p.raw !== p.display || feedAge($("sym-sel").value) > 10) return;
+  const current = tf === "1d" ? last.time === todayIST()
+    : tf in SECONDS && Date.now() / 1000 + 19800 - last.time < SECONDS[tf];
+  if (!current) return;
+  Object.assign(last, {close: p.display, high: Math.max(last.high, p.display), low: Math.min(last.low, p.display)});
+  bars.update(last);
+}
+
+function paintSignal() {
+  const sym = $("sym-sel").value, s = Signals.data[sym], v = verdict(s);
   if (!Signals.at) return;
   $("sig").innerHTML = v.side === "none" ? "No signal for this symbol."
     : `${chip(v)} score ${v.score} of 100 · RSI ${num(s.rsi, 1)} · ADX ${num(s.adx, 1)} · ${esc((s.regime || "").replace(/_/g, " "))}`;
+  drawLines();
 }
 
-function loadChart() {
-  const sym = TV[$("sym-sel").value];
-  $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(sym);
-  const wrap = document.createElement("div");
-  wrap.className = "tradingview-widget-container";
-  wrap.style.cssText = "width:100%;height:100%";
-  const script = document.createElement("script");
-  script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-  script.async = true;
-  script.onerror = () => $("tv").innerHTML = `<div class="empty">The chart could not load. Check your internet connection, or use Open in TradingView.</div>`;
-  script.textContent = JSON.stringify({autosize: true, symbol: sym, interval: $("tf-sel").value, timezone: "Asia/Kolkata",
-    theme: "dark", style: "1", locale: "en", allow_symbol_change: false, studies: ["STD;RSI"]});
-  wrap.appendChild(script);
-  $("tv").replaceChildren(wrap);
-  paintQuote();
+function change() {
+  const sym = $("sym-sel").value;
+  $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(TV[sym] || "NSE:" + sym);
+  $("px").dataset.px = sym; $("px").textContent = "—"; paintPrices();
+  rows = []; bars.setData([]); volume.setData([]); ema20.setData([]); ema50.setData([]);
+  $("src").textContent = "Loading candles…"; $("src").className = "dim";
+  paintSignal(); load(true);
 }
-
-$("sym-sel").addEventListener("change", loadChart);
-$("tf-sel").onchange = loadChart;
-window.addEventListener("prices", paintQuote);
-onSignals(paintQuote);
-loadChart();
+$("sym-sel").addEventListener("change", change);
+$("tf-sel").onchange = change;
+window.addEventListener("prices", tick);
+onSignals(paintSignal);
+api("/api/portfolio").then(d => { positions = d.ok && d.portfolio.positions || []; drawLines(); });
+change();
+every(30000, async () => { if (rows.length) await load(false); });
 </script>
 {% endblock %}

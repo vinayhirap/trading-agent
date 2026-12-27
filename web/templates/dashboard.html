@@ -19,7 +19,7 @@
       <thead><tr><th>Symbol</th><th class="r">Price</th><th class="r">Updated</th><th>Signal</th><th>Score</th></tr></thead>
       <tbody>
       {% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","RELIANCE","HDFCBANK","ICICIBANK","INFY","TCS","SBIN","GOLD","SILVER","CRUDEOIL","USDINR","BTC","ETH"] %}
-        <tr data-row="{{ s }}"><td class="ui">{{ s }}</td><td class="r"><span data-px="{{ s }}">—</span></td><td class="r dim" data-age="{{ s }}">—</td><td data-sig="{{ s }}">—</td><td data-score="{{ s }}">—</td></tr>
+        <tr data-row="{{ s }}"><td class="ui"><a href="/charts?sym={{ s }}">{{ s }}</a></td><td class="r"><span data-px="{{ s }}">—</span></td><td class="r dim" data-age="{{ s }}">—</td><td data-sig="{{ s }}">—</td><td data-score="{{ s }}">—</td></tr>
       {% endfor %}
       </tbody>
     </table></div>
