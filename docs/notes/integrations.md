@@ -61,8 +61,16 @@ Shared files touched with the owner's approval: `web/main.py`, `web/templates/ba
 | Medium | The secret travels in the alert body. It can only add alerts |
 | Medium | Limits are per strategy and product, separate from each other and from the dashboard's paper account |
 | Low | Surveillance ESM and BSE lists are not read |
-| Low | `extensions/tradingview-watcher` posts to port 8502, which nothing serves |
+
+## Verified on the owner's PC (27 Dec 2026)
+347 tests passed, 6 skipped. `test` alert reached Telegram. `lists`: ASM 157, GSM 76, results 52.
+The Cloudflare quick tunnel connected (its address changes on every start).
+
+## Removed
+`extensions/tradingview-watcher`: it posted to port 8502 and no route received it. Recoverable from git.
+`docs/PROJECT_OVERVIEW.md` (shared) still lists it.
 
 ## Not tested
-Live NSE feeds, live Angel One (holdings, funds, candles), a real TradingView alert, Windows, the page in a
-real browser, the Pine snippet. Add `","product":"intraday` to the Pine message for intraday use.
+A real TradingView alert, Angel One holdings, funds and candles, the NIFTY 50 download, the dashboard page
+in a real browser on the owner's PC, the Pine snippet. Add `","product":"intraday` to the Pine message
+for intraday use.
