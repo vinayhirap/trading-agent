@@ -4,3 +4,26 @@
 - `/research` runs the screen, swing test, NSP test and price check with buttons, and shows saved reports.
 - Lenders are not scored on debt/equity or margin here. The holdings review still uses the old 11-point score.
 - Shared files touched with the owner's request: `web/main.py`, `web/templates/base.html`, `.gitignore`.
+
+## 28 Dec 2026 (branch chat/research-ui, base origin/main 7fb39b5)
+Fixed, each reproduced first:
+- High: the page showed only the survivor-list swing test; the point-in-time swing, momentum and factor reports were not shown.
+- High: an offline or empty screen run overwrote the last good report.
+- High: NSP on about 55 days of fallback data could show PASSED under a one-year heading.
+- High: the swing test gave a verdict with 1 of 25 shares loaded.
+- Medium: a text P/E dropped the share; failed shares were not listed; a failed run left old results unmarked;
+  polling stopped for good after one failed request; a half-written report read as "Not run yet".
+- Low: the screen used today's forming candle.
+
+Added: verdict table, three test cards, swing profit factor, exit reasons and curve, screen search and sort, report age.
+
+Edited outside this area (signals, nsp, data): `scripts/screener.py`, `swing.py`, `nsp_backtest.py`,
+`swing_nse.py`, `momentum_nse.py`. No rule or pass condition was loosened. Shared files: none.
+
+Not tested: real Yahoo, Angel One or NSE data, the factor download, Windows.
+
+Open:
+- Medium: the price check opens its own Angel One session; effect on the live price stream not checked.
+- Medium: NSP does not report holes inside the year if one download chunk fails.
+- Medium: screen rules are not backtested and there is no record of past shortlists to judge them by.
+- Low: the job status is lost when the server restarts.

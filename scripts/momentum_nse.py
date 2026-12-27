@@ -47,6 +47,7 @@ def main():
                           ("full", "Fully invested, breaks your risk limit (information only)")):
         equity, trades = backtest(prices, close, args.capital, members, sizing)
         r = results[sizing] = judge(equity, close, trades)
+        r["data_to"] = str(close.index[-1].date())
         print(f"\n{title}: {'PASSED' if r['passed'] else 'FAILED'}")
         print(f"  {r['trades']} trades, win rate {r['win_rate_pct']}%, expectancy Rs {r['expectancy_rs']}")
         for half in ("first_half", "second_half"):

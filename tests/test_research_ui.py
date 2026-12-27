@@ -1,9 +1,13 @@
 """Research page: run jobs and read results without a terminal."""
+import json
+import sys
 import time
 
+import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
-from scripts import screener
+from scripts import nsp_backtest, screener, swing
 from src import research_ui
 from web.main import app
 
@@ -44,3 +48,68 @@ def test_only_listed_jobs_run_one_at_a_time(monkeypatch):
 def test_another_website_cannot_start_a_job():
     reply = TestClient(app).post("/api/research/run/screener", headers={"origin": "http://evil.example"})
     assert reply.status_code == 403
+
+
+def test_offline_screen_keeps_the_last_good_report(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir()
+    saved = tmp_path / "data" / "screener_detail.json"
+    saved.write_text("old")
+    monkeypatch.setattr(screener, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["screener"])
+    for fetch in (lambda s: {}, lambda s: (_ for _ in ()).throw(ConnectionError())):
+        monkeypatch.setattr(screener, "fetch", fetch)
+        with pytest.raises(SystemExit):
+            screener.main()
+        assert saved.read_text() == "old"
+
+
+def test_text_or_infinite_numbers_count_as_missing():
+    assert screener.detail("LT", {"trailingPE": "Infinity"})["checks"][5]["state"] == "missing"
+    assert screener.score({"trailingPE": "n/a", "returnOnEquity": "0.2"}) == (2, 1)
+
+
+@pytest.mark.parametrize("start, kept, passed", [("2026-10-30", True, False), ("2025-12-26", False, True)])
+def test_nsp_needs_a_year_and_a_short_run_keeps_a_full_report(tmp_path, monkeypatch, start, kept, passed):
+    (tmp_path / "data").mkdir()
+    saved = tmp_path / "data" / "nsp_backtest.json"
+    result = {"from": start, "to": "2026-12-24", "trades": 60, "return_pct": 3, "buy_and_hold_pct": 1,
+              "expectancy_rs": 5, "trade_list": [], "monthly_net_rs": {}}
+    monkeypatch.setattr(nsp_backtest, "__file__", str(tmp_path / "scripts" / "x.py"))
+    monkeypatch.setattr(nsp_backtest, "download", lambda *a: None)
+    monkeypatch.setattr(nsp_backtest, "prepare", lambda raw: raw)
+    monkeypatch.setattr(nsp_backtest, "signals", lambda df: [])
+    monkeypatch.setattr(nsp_backtest, "simulate", lambda *a: dict(result))
+    monkeypatch.setattr(sys, "argv", ["nsp"])
+    nsp_backtest.main()
+    assert json.loads(saved.read_text())["passed"] is passed
+    if kept:        # no full report yet: the short one is saved, marked as such
+        assert json.loads(saved.read_text())["enough_history"] is False
+        saved.write_text(json.dumps({"from": "2025-12-26", "to": "2026-12-24"}))
+        with pytest.raises(SystemExit):
+            nsp_backtest.main()
+        assert "passed" not in json.loads(saved.read_text())
+
+
+def test_swing_gives_no_verdict_when_most_shares_are_missing(monkeypatch):
+    days = pd.bdate_range("2022-01-03", periods=600)
+    frame = pd.DataFrame(1.0, index=days, columns=["open", "high", "low", "close", "volume"])
+    monkeypatch.setattr(swing, "daily", lambda s, d: frame if s in ("NIFTY50", "RELIANCE") else frame.iloc[:0])
+    monkeypatch.setattr(sys, "argv", ["swing"])
+    monkeypatch.setattr(swing, "quiet", lambda: None)
+    with pytest.raises(SystemExit, match="shares loaded"):
+        swing.main()
+
+
+def test_swing_extras():
+    days = pd.bdate_range("2022-01-03", periods=300)
+    flat = pd.Series(100.0, index=days)
+    out = swing.extras(flat, flat, [{"pnl": 30, "reason": "stop"}, {"pnl": -10, "reason": "stop"}])
+    assert out["profit_factor"] == 3 and out["exits"] == {"stop": 2} and out["curve"]["rule"][-1] == 100
+    assert swing.extras(flat, flat, [])["profit_factor"] is None
+
+
+def test_unreadable_report_is_not_called_never_run(tmp_path):
+    bad = tmp_path / "x.json"
+    bad.write_text("{half")
+    assert research_ui._report(bad) == {"error": True}
+    assert research_ui._report(tmp_path / "none.json") is None
