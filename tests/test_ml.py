@@ -186,3 +186,17 @@ def test_delivery_files_fill_only_the_empty_days(tmp_path):
                        "trades": [10.0, np.nan], "deliv_pct": [40.0, np.nan]})
     out = delivery.fill(df, delivery.load(tmp_path)["AAA"])
     assert list(out["trades"]) == [10, 50] and list(out["deliv_pct"]) == [40, 60]
+
+
+def test_stop_sells_at_the_next_close_and_stays_out():
+    from src.ml import strategy
+    path, sold = strategy.apply_stop(np.array([1.0, 0.95, 0.89, 0.85, 1.2]), 0.10)
+    assert sold and list(path) == [1.0, 0.95, 0.89, 0.85, 0.85]
+    same, sold = strategy.apply_stop(np.array([1.0, 0.95]), 0.10)
+    assert not sold and list(same) == [1.0, 0.95]
+
+
+def test_risk_rule_variant_is_reported_but_never_chosen():
+    from src.ml import strategy
+    safe = strategy.VARIANTS["safe"]
+    assert safe["later_addition"] and np.isclose(safe["weight"] * safe["stop"], 0.02)      # 2% at risk
