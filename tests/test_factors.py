@@ -11,6 +11,14 @@ def market(n=900, shares=30, seed=1):
     return {"open": close.shift().fillna(100), "low": close * 0.99, "close": close}
 
 
+def quiet_market(n=900, shares=30):
+    """Prices wobble around 100 without drifting; each share has its own size of wobble."""
+    days = pd.bdate_range("2020-01-01", periods=n)
+    wobble = np.where(np.arange(n)[:, None] % 2, 1.0, -1.0) * np.linspace(0.0005, 0.002, shares)
+    close = pd.DataFrame(100 * (1 + wobble), index=days, columns=range(shares))
+    return {"open": close.shift().fillna(100), "low": close * 0.995, "close": close}
+
+
 def run(bars, sizing="limits", rule="low_vol"):
     days = bars["close"].index
     members = {d: list(bars["close"].columns) for d in factors.quarter_ends(days)}
@@ -31,18 +39,15 @@ def test_limits_keep_most_money_out_and_charges_are_paid():
     _, _, invested = run(bars, "limits")
     _, _, full = run(bars, "full")
     assert invested < 0.5 < full
-    flat = {k: v * 0 + 100 for k, v in bars.items()}
-    flat["low"] = flat["low"] * 0.999
-    equity, _, _ = run(flat, "full")
-    assert equity.iloc[-1] < 25000
+    flat = quiet_market()
+    equity, trades, _ = run(flat, "full")
+    assert equity.iloc[-1] < 25000          # prices go nowhere: charges and slippage show
 
 
 def test_stop_sells_at_the_stop_or_the_gap():
-    bars = market()
-    for k in bars:
-        bars[k] = bars[k] * 0 + 100
+    bars = quiet_market()
     day = bars["close"].index[500]
     for k in bars:
-        bars[k].loc[day:] = 50.0
+        bars[k].loc[day:] = bars[k].loc[day:] * 0.5
     _, trades, _ = run(bars, "full")
     assert [t for t in trades if t["reason"] == "stop" and t["pnl"] < 0]
