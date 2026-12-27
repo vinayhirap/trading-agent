@@ -39,23 +39,30 @@ For a stop that changes per signal, in your own Pine script (not compiled here):
 
 Then create the alert with condition "Any alert() function call". Never publish a script with the secret in it.
 
+## Added 27 Dec 2026
+- NSE ASM and GSM lists refuse an alert; results due within 10 days warn. `serve` refreshes every 6 hours, or
+  `.\win\tv_bridge.ps1 lists`. If NSE refuses, save its CSVs in `data\integrations\nse_manual\` as
+  `asm*.csv`, `gsm*.csv`, `events*.csv`. A list that is missing or over 3 days old shows NOT CHECKED.
+- `account`: Angel One holdings, cash and open positions. Read calls only.
+- Dashboard page `/bridge` (TradingView test).
+- Intraday: set `"product": "intraday"` in the buy and exit messages, then `candles` after 15:45 on that day
+  or later, then `report`. 5-minute candles, square off at 15:15, intraday charges, no leverage.
+
+Shared files touched with the owner's approval: `web/main.py`, `web/templates/base.html`.
+
 ## Open
 | Severity | Flaw |
 |---|---|
-| High | Alerts sent while the PC or bridge is off are lost, so the record can be incomplete |
-| High | Forward test uses daily bars: intraday strategies are not scored |
+| High | Alerts sent while the PC or bridge is off are lost |
+| High | The NSE feeds are unofficial and were not reached from the build machine; their field names are from third-party sources |
 | Medium | Not compared with NIFTY 50, so it can never say a strategy passed |
-| Medium | Dividends are ignored; a stop on the entry day is assumed to work |
-| Medium | The secret travels in the alert body (TradingView cannot add headers). It can only add alerts |
-| Medium | Position limits are per strategy, and separate from the dashboard's paper account |
-| Low | `extensions/tradingview-watcher` posts to port 8502, which nothing in the app serves |
+| Medium | Daily test ignores dividends; a stop on the entry day is assumed to work |
+| Medium | Intraday results assume 5-minute bars fill as described; spread and queue are only the 0.05% slippage |
+| Medium | The secret travels in the alert body. It can only add alerts |
+| Medium | Limits are per strategy and product, separate from each other and from the dashboard's paper account |
+| Low | Surveillance ESM and BSE lists are not read |
+| Low | `extensions/tradingview-watcher` posts to port 8502, which nothing serves |
 
 ## Not tested
-A real TradingView alert, Tailscale Funnel, Telegram delivery, the real NSE store, Windows, the `.ps1`
-file, the Pine snippet.
-
-## Next (needs owner approval where shared)
-1. Dashboard page for the forward test (`web/main.py`).
-2. Angel One read-only holdings and funds (today only Groww syncs).
-3. NSE results dates and surveillance (ASM/GSM) lists as trade-check warnings.
-4. Intraday scoring with Angel One candles.
+Live NSE feeds, live Angel One (holdings, funds, candles), a real TradingView alert, Windows, the page in a
+real browser, the Pine snippet. Add `","product":"intraday` to the Pine message for intraday use.

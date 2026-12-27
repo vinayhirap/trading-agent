@@ -93,7 +93,9 @@ def closed_record(trades: list, before=None) -> list:
 def check_alert(alert: dict, bars: pd.DataFrame | None, limits: Limits, held: dict,
                 closed: list | None = None) -> dict:
     """Size a buy alert and list reasons for care. `held` is this strategy's open positions."""
-    reject, warn = [], []
+    known = alert.get("surveillance") or {}
+    reject, warn = list(known.get("reject", [])), list(known.get("warn", []))
+    product = alert.get("product", "delivery")
     qty, price, stop = 0, alert["price"], alert["stop"]
     if alert["exchange"] != "NSE":
         reject.append("Only NSE shares are checked.")
@@ -120,15 +122,20 @@ def check_alert(alert: dict, bars: pd.DataFrame | None, limits: Limits, held: di
     if alert["symbol"] in held:
         reject.append("This strategy already holds it. No adding.")
     if not reject:
-        qty = _size(alert["symbol"], price, stop, limits, held, limits.capital, 0.0)
+        if product == "intraday":
+            if len(held) < limits.positions:
+                qty = max_quantity(price, stop * (1 - SLIPPAGE), limits.capital, limits.capital,
+                                   limits.risk_pct, product=product)
+        else:
+            qty = _size(alert["symbol"], price, stop, limits, held, limits.capital, 0.0)
         if not qty:
             reject.append("Even 1 share breaks a risk, cash or position limit.")
     result = {"qty": qty, "reject": reject, "warn": warn}
     if qty:
         fill = stop * (1 - SLIPPAGE)
-        charges = round_trip(price, fill, qty)
+        charges = round_trip(price, fill, qty, product)
         result.update(cost=price * qty, loss_at_stop=(price - fill) * qty + charges,
-                      charges=charges, breakeven=round_trip(price, price, qty) / qty)
+                      charges=charges, breakeven=round_trip(price, price, qty, product) / qty)
     return result
 
 
@@ -182,7 +189,8 @@ def _walk(bars: pd.DataFrame, i: int, stop: float, target: float | None, exit_da
 def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dict:
     """{strategy: {"trades": [...], "skipped": [(alert, reason)]}}"""
     books: dict = {}
-    alerts = sorted(alerts, key=lambda a: a["received"])
+    # intraday alerts are scored on 5-minute candles, in intraday.py
+    alerts = sorted((a for a in alerts if a.get("product") != "intraday"), key=lambda a: a["received"])
     for n, a in enumerate(alerts):
         book = books.setdefault(a["strategy"], {"trades": [], "skipped": []})
         if a["action"] != "buy":
@@ -194,6 +202,9 @@ def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dic
             continue
         if a["stop"] is None or a["stop"] >= a["price"]:
             skip((a, "no valid stop"))
+            continue
+        if a.get("surveillance", {}).get("reject"):
+            skip((a, "under NSE surveillance"))
             continue
         day = pd.Timestamp(a["day"])
         bars = in_terms_of(bars, day)
@@ -269,14 +280,26 @@ def summary(book: dict, capital: float) -> dict:
             "charges": sum(t["charges"] for t in closed), "max_drawdown": drawdown, "verdict": verdict}
 
 
-def report(alerts: list[dict], limits: Limits, nse_dir: Path = NSE_DIR) -> str:
+def all_books(alerts: list[dict], limits: Limits, nse_dir: Path = NSE_DIR, data_dir: Path | None = None):
+    """(books by name, last day in the daily store or None). Intraday books are named apart."""
+    from src.integrations import intraday
+    data_dir = data_dir or intraday.DATA_DIR
+    swing = [a for a in alerts if not intraday.is_intraday(a)]
+    history, days = load_history({a["symbol"] for a in swing}, nse_dir)
+    books = replay(swing, history, days, limits) if days else {}
+    books.update({f"{k} (intraday)": v for k, v in intraday.replay(alerts, limits, data_dir).items()})
+    return books, (pd.Timestamp(days[-1]) if days else None)
+
+
+def report(alerts: list[dict], limits: Limits, nse_dir: Path = NSE_DIR, data_dir: Path | None = None) -> str:
     if not alerts:
         return "No alerts received yet."
-    history, days = load_history({a["symbol"] for a in alerts}, nse_dir)
-    if not days:
+    books, as_of = all_books(alerts, limits, nse_dir, data_dir)
+    if as_of is None and not books:
         return "No NSE daily store. Run win\\nse_sync.ps1 first."
-    lines = [f"Forward test, prices to {pd.Timestamp(days[-1]):%d %b %Y}, capital Rs {limits.capital:,.0f}"]
-    for name, book in sorted(replay(alerts, history, days, limits).items()):
+    daily = f"daily prices to {as_of:%d %b %Y}" if as_of is not None else "no NSE daily store"
+    lines = [f"Forward test, {daily}, capital Rs {limits.capital:,.0f}"]
+    for name, book in sorted(books.items()):
         s = summary(book, limits.capital)
         lines += ["", name, f"  {s['verdict']}",
                   f"  closed {s['closed']}, open {s['open']}, skipped {s['skipped']}",

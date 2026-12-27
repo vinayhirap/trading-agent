@@ -18,6 +18,8 @@ from loguru import logger
 
 from src.integrations import alerts as store
 from src.integrations import forward
+from src.integrations import intraday
+from src.integrations import surveillance
 
 # Published by TradingView (support article 43000529348), checked 26 Dec 2026
 TRADINGVIEW_IPS = {"52.89.214.238", "34.212.75.30", "54.218.53.128", "52.32.178.7"}
@@ -59,8 +61,19 @@ def notify(alert: dict, data_dir: Path, nse_dir: Path, limits, send) -> None:
                                                limits.risk_pct)
                     if qty:
                         held[a["symbol"]] = {"quantity": qty, "entry_price": a["price"], "stop_loss": a["stop"]}
-            check = forward.check_alert(alert, history.get(alert["symbol"]), limits, held,
-                                        forward.closed_record(book["trades"]))
+            if intraday.is_intraday(alert):
+                # today's intraday buys with no exit alert yet; swing positions do not count here
+                held, closed = {}, forward.closed_record(intraday.replay(past, limits, data_dir).get(
+                    alert["strategy"], {"trades": []})["trades"])
+                for a in sorted(past, key=lambda a: a["received"]):
+                    if a["strategy"] == alert["strategy"] and a["day"] == alert["day"] and intraday.is_intraday(a):
+                        if a["action"] == "buy" and not a.get("surveillance", {}).get("reject"):
+                            held[a["symbol"]] = {}
+                        elif a["action"] == "exit":
+                            held.pop(a["symbol"], None)
+            else:
+                closed = forward.closed_record(book["trades"])
+            check = forward.check_alert(alert, history.get(alert["symbol"]), limits, held, closed)
         text = message(alert, check)
     except Exception as e:
         logger.error(f"Alert check failed: {type(e).__name__}: {e}")
@@ -83,12 +96,23 @@ def send_with_retry(text: str) -> bool:
 
 
 def create_app(secret: str | None = None, data_dir: Path = store.DATA_DIR, nse_dir: Path = forward.NSE_DIR,
-               limits=None, send=None, check_ip: bool | None = None) -> FastAPI:
+               limits=None, send=None, check_ip: bool | None = None, refresh_lists: bool = False) -> FastAPI:
     secret = secret or store.load_secret(data_dir)
     limits = limits or forward.limits_from_settings()
     send = send or send_with_retry
     if check_ip is None:
         check_ip = os.environ.get("TV_IP_CHECK") == "1"
+
+    if refresh_lists:
+        def keep_fresh():
+            while True:
+                try:
+                    status = surveillance.refresh(data_dir)
+                    logger.info(f"NSE lists: {status}")
+                except Exception as e:
+                    logger.warning(f"NSE lists not refreshed: {type(e).__name__}")
+                time.sleep(6 * 3600)
+        threading.Thread(target=keep_fresh, daemon=True).start()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     recent: deque = deque()
@@ -120,6 +144,13 @@ def create_app(secret: str | None = None, data_dir: Path = store.DATA_DIR, nse_d
         except store.Rejected as e:
             logger.warning(f"Alert rejected: {e}")
             return reply(e.status, "rejected")
+        if alert["action"] == "buy" and alert["exchange"] == "NSE":
+            # stored with the alert: the forward test must use what was known on the day, not later
+            try:
+                alert["surveillance"] = surveillance.check(alert["symbol"], alert["day"], data_dir)
+            except Exception as e:
+                logger.warning(f"Surveillance check failed: {type(e).__name__}")
+                alert["surveillance"] = {"reject": [], "warn": ["NOT CHECKED: NSE lists."]}
         with lock:
             now = time.monotonic()
             while recent and now - recent[0] > 60:

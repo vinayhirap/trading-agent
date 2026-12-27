@@ -88,6 +88,9 @@ def parse(body: bytes, secret: str, now: datetime | None = None) -> dict:
     if abs(now - sent) > MAX_AGE:
         raise Rejected("alert is stale or from the future (check the PC clock)", 409)
 
+    product = str(data.get("product", "") or "delivery").strip().lower()
+    if product not in ("delivery", "intraday"):
+        raise Rejected("'product' must be delivery or intraday")
     buy = action == "buy"
     price = _number(data, "price", required=buy)
     stop = _number(data, "stop", required=False) if buy else None
@@ -97,11 +100,11 @@ def parse(body: bytes, secret: str, now: datetime | None = None) -> dict:
 
     tf = str(data.get("tf", ""))[:8]
     bar = str(data.get("bar_time", "") or sent.isoformat())[:32]
-    key = "|".join((strategy, symbol, action, tf, bar))
+    key = "|".join((strategy, symbol, action, tf, bar, *(["intraday"] if product == "intraday" else [])))
     return {"id": hashlib.sha256(key.encode()).hexdigest()[:16],
             "strategy": strategy, "symbol": symbol,
             "exchange": str(data.get("exchange", "NSE")).upper()[:10],
-            "action": action, "price": price, "stop": stop, "target": target, "tf": tf,
+            "action": action, "product": product, "price": price, "stop": stop, "target": target, "tf": tf,
             "received": now.isoformat(),
             "day": sent.astimezone(IST).date().isoformat()}
 

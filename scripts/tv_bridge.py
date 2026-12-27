@@ -5,6 +5,9 @@ TradingView bridge.
     python scripts/tv_bridge.py serve             receive alerts on 127.0.0.1:8011
     python scripts/tv_bridge.py test              send one sample alert to the running receiver
     python scripts/tv_bridge.py report [--telegram]
+    python scripts/tv_bridge.py lists             download NSE ASM, GSM and results dates
+    python scripts/tv_bridge.py account           read Angel One holdings and funds (read only)
+    python scripts/tv_bridge.py candles           5-minute candles for intraday alerts
 """
 import argparse
 import json
@@ -21,14 +24,14 @@ PORT = 8011
 
 def template(secret: str) -> str:
     return json.dumps({"secret": secret, "strategy": "my_strategy", "action": "buy",
-                       "symbol": "{{ticker}}", "exchange": "{{exchange}}", "price": "{{close}}",
+                       "product": "delivery", "symbol": "{{ticker}}", "exchange": "{{exchange}}", "price": "{{close}}",
                        "stop": "REPLACE_WITH_STOP_PRICE", "tf": "{{interval}}",
                        "bar_time": "{{time}}", "sent": "{{timenow}}"}, indent=2)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["setup", "serve", "test", "report"])
+    ap.add_argument("command", choices=["setup", "serve", "test", "report", "lists", "account", "candles"])
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--telegram", action="store_true")
     a = ap.parse_args()
@@ -41,7 +44,7 @@ def main():
     elif a.command == "serve":
         import uvicorn
         from src.integrations.tradingview import create_app
-        uvicorn.run(create_app(), host="127.0.0.1", port=a.port, access_log=False)
+        uvicorn.run(create_app(refresh_lists=True), host="127.0.0.1", port=a.port, access_log=False)
     elif a.command == "test":
         import requests
         body = {"secret": store.load_secret(), "strategy": "bridge_test", "action": "buy",
@@ -50,6 +53,21 @@ def main():
         r = requests.post(f"http://127.0.0.1:{a.port}/tv", json=body, timeout=5)
         print(r.status_code, r.text)
         print("Telegram should show a 'DO NOT TAKE ... Only NSE shares' message.")
+    elif a.command == "lists":
+        from src.integrations import surveillance
+        for name, status in surveillance.refresh().items():
+            print(f"{name:7} {status}")
+    elif a.command in ("account", "candles"):
+        from src.integrations import angel_account, intraday
+        try:
+            if a.command == "account":
+                acc = angel_account.sync()
+                print(f"Cash Rs {acc['cash']:,.0f}, {len(acc['holdings'])} holdings, "
+                      f"{acc['open_positions']} open positions. See the TradingView test page.")
+            else:
+                print(intraday.fetch_missing(store.read_alerts()))
+        except angel_account.AccountError as e:
+            sys.exit(str(e))
     else:
         from src.integrations.forward import limits_from_settings, report
         rows = [r for r in store.read_alerts() if r["strategy"] != "bridge_test"]
