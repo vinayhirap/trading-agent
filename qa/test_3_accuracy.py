@@ -196,6 +196,7 @@ def test_paper_account_reconciles(tmp_path, monkeypatch):
     from qa.test_2_storage import order
     from src.execution.paper_broker import PaperBroker
     monkeypatch.setattr(PaperBroker, "LOG_PATH", tmp_path / "p.json")
+    monkeypatch.setattr("src.execution.paper_broker.entry_block", lambda *a, **k: None)   # tested below
     broker, rng = PaperBroker(initial_capital=1e6), random.Random(3)
     for _ in range(200):
         symbol = rng.choice(["SBIN", "ITC", "TCS"])
@@ -210,6 +211,48 @@ def test_paper_account_reconciles(tmp_path, monkeypatch):
     invested = sum(x["quantity"] * x["entry_price"] + x["entry_charges"] for x in p.positions.values())
     realised = sum(t["pnl"] for t in p.closed_trades)
     assert p.cash + invested == pytest.approx(1e6 + realised, abs=2)
+
+
+@pytest.mark.severity("Critical")
+def test_losses_block_new_buys_but_never_exits(tmp_path, monkeypatch):
+    """After a loss the same share cannot be bought again at once, and selling is never blocked"""
+    from qa.test_2_storage import order
+    from src.execution.paper_broker import PaperBroker
+    monkeypatch.setattr(PaperBroker, "LOG_PATH", tmp_path / "p.json")
+    broker = PaperBroker(initial_capital=100000)
+    broker.execute(order("BUY", 10, 500), current_price=500)
+    broker.execute(order("BUY", 2, 100, "ITC"), current_price=100)
+    broker.execute(order("SELL", 10, 450), current_price=450)
+    with pytest.raises(ValueError, match="Cooldown"):
+        broker.execute(order("BUY", 10, 450), current_price=450)
+    broker.execute(order("SELL", 2, 90, "ITC"), current_price=90)
+    assert "ITC" not in broker.portfolio.positions, "an exit was blocked"
+
+
+@pytest.mark.severity("High")
+def test_every_script_and_module_imports():
+    """Every Python file in src and scripts loads, and every .ps1 points at a script that exists"""
+    import importlib.util
+    import re
+    import subprocess
+    import sys
+    from qa.sandbox import PROJECT
+    missing = [f"{ps.name} -> {name}" for ps in (PROJECT / "win").glob("*.ps1")
+               for name in re.findall(r"scripts[\\/](\w+\.py)", ps.read_text(encoding="utf-8-sig"))
+               if not (PROJECT / "scripts" / name).exists()]
+    assert not missing, missing
+    code = ("import importlib, pathlib, sys\n"
+            "sys.path.insert(0, 'scripts'); bad = []\n"
+            "for p in [*pathlib.Path('src').rglob('*.py'), *pathlib.Path('scripts').glob('*.py')]:\n"
+            "    name = p.stem if p.parts[0] == 'scripts' else '.'.join(p.with_suffix('').parts)\n"
+            "    try:\n"
+            "        if p.stem.startswith('astro_') and p.parts[0] == 'scripts':  # these run when loaded\n"
+            "            compile(p.read_text(encoding='utf-8-sig'), str(p), 'exec')\n"
+            "        else: importlib.import_module(name)\n"
+            "    except Exception as e: bad.append(f'{p.as_posix()}: {type(e).__name__}: {e}'[:150])\n"
+            "print('\\n'.join(bad)); sys.exit(bool(bad))")
+    done = subprocess.run([sys.executable, "-c", code], cwd=PROJECT, capture_output=True, text=True, timeout=240)
+    assert done.returncode == 0, done.stdout or done.stderr[-600:]
 
 
 # ── Calendar, currency, options ──────────────────────────────────────────────

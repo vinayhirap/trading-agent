@@ -2,11 +2,12 @@
 import json
 import os
 import re
+import time
 
 import pytest
 
 from qa import sandbox
-from qa.test_1_backend import PAGES
+from qa.test_1_backend import PAGES, STATIC_PAGES
 
 playwright = pytest.importorskip("playwright.sync_api", reason="Playwright is not installed: run win\\qa.ps1")
 expect = playwright.expect
@@ -39,7 +40,7 @@ class Watch:
         self.page.on("dialog", lambda d: d.accept())
         self.page.on("pageerror", lambda e: self.errors.append(f"script error: {e.message}"))
         self.page.on("response", lambda r: r.status >= 400 and r.url.startswith(server.url)
-                     and "/static/ml/" not in r.url   # absent until the ML job has run
+                     and not r.url.endswith(".json")   # reports absent until their job has run
                      and self.errors.append(f"HTTP {r.status}: {r.url}"))
         self.url = server.url
 
@@ -83,7 +84,7 @@ def toast_text(page):
 
 # ── Every page and every control ─────────────────────────────────────────────
 @pytest.mark.severity("High")
-@pytest.mark.parametrize("path", PAGES + ["/static/ml/index.html"])
+@pytest.mark.parametrize("path", PAGES + STATIC_PAGES)
 def test_page_renders_cleanly(watch, path):
     """Page draws with no script errors, failed requests or junk values"""
     page = watch.open(path, 4000)
@@ -214,38 +215,62 @@ def test_logout_button(browser):
 
 # ── Features, end to end ─────────────────────────────────────────────────────
 def price_of(api, symbol="SBIN"):
-    return api.get("/api/prices").json()["prices"][symbol]["raw"]
+    for _ in range(60):   # the sandbox feed needs a few seconds after start
+        row = api.get("/api/prices").json()["prices"].get(symbol)
+        if row:
+            return row["raw"]
+        time.sleep(0.5)
+    pytest.fail(f"no price for {symbol}")
 
 
-def place(page, side, price, qty, stop, target=""):
+def ticket(watch, symbol="SBIN"):
+    page = watch.open("/trade")
+    page.select_option("#t-sym", symbol)
+    page.wait_for_timeout(1200)
+    return page
+
+
+def place(page, side, price=None, qty=None, stop=None):
+    """Press Review, then Confirm. Returns what the page said."""
     page.click(f"#btn-{side.lower()}")
-    for box, value in (("t-price", price), ("t-qty", qty), ("t-sl", stop), ("t-target", target)):
-        page.fill(f"#{box}", str(value))
-    page.click("#place-btn")
-    page.wait_for_selector("#order-result >> visible=true")
-    return page.inner_text("#order-result")
+    for box, value in (("t-price", price), ("t-qty", qty), ("t-sl", stop)):
+        if value is not None:
+            page.fill(f"#{box}", str(value))
+    page.click("#place")
+    if not page.inner_text("#place").startswith("Confirm"):
+        return toast_text(page)
+    page.click("#place")
+    expect(page.locator("#result")).not_to_be_empty()
+    return page.inner_text("#result")
 
 
 @pytest.mark.severity("Critical")
 def test_buy_see_in_portfolio_then_sell(watch, api, fresh_account):
     """Paper Buy shows up in Portfolio and the risk strip; Sell closes it with the right profit"""
     price = price_of(api)
-    page = watch.open("/trade")
-    page.select_option("#t-sym", "SBIN")
-    page.wait_for_timeout(800)
-    assert "filled" in place(page, "BUY", price, 2, round(price * 0.97, 2))
+    page = ticket(watch)
+    assert "Filled" in place(page, "BUY", qty=2, stop=round(price * 0.97, 2))
     page = watch.open("/portfolio")
-    expect(page.locator("#positions-list")).to_contain_text("SBIN")
-    expect(page.locator("#k-pos")).to_have_text("1")
+    expect(page.locator("#open")).to_contain_text("SBIN")
     expect(page.locator("#rk-pos")).to_contain_text("1 of 3")
-    page = watch.open("/trade")
-    page.select_option("#t-sym", "SBIN")
-    page.wait_for_timeout(800)
-    assert "filled" in place(page, "SELL", price, 2, "")
+    page = ticket(watch)
+    assert "Filled" in place(page, "SELL")
     closed = api.get("/api/portfolio").json()["portfolio"]["closed_trades"]
     assert len(closed) == 1 and closed[0]["pnl"] < 0, "an immediate round trip must lose the costs"
-    expect(watch.open("/portfolio").locator("#closed-tbody")).to_contain_text("SBIN")
+    expect(watch.open("/portfolio").locator("#closed")).to_contain_text("SBIN")
     watch.check()
+
+
+@pytest.mark.severity("Critical")
+def test_one_press_does_not_send_an_order(watch, api, fresh_account):
+    """The first press only asks for confirmation"""
+    price = price_of(api)
+    page = ticket(watch)
+    page.fill("#t-sl", str(round(price * 0.97, 2)))
+    page.click("#place")
+    page.wait_for_timeout(1500)
+    assert page.inner_text("#place").startswith("Confirm")
+    assert not api.get("/api/portfolio").json()["portfolio"]["positions"], "sent on the first press"
 
 
 @pytest.mark.severity("Critical")
@@ -254,35 +279,33 @@ def test_buy_see_in_portfolio_then_sell(watch, api, fresh_account):
 def test_unsafe_orders_are_refused_on_screen(watch, api, fresh_account, qty, stop_pct, price_pct, reason):
     """No stop, oversize risk and a stale price are refused with a reason"""
     price = price_of(api)
-    page = watch.open("/trade")
-    page.select_option("#t-sym", "SBIN")
-    page.wait_for_timeout(800)
+    page = ticket(watch)
     stop = round(price * stop_pct, 2) if stop_pct else ""
     text = place(page, "BUY", round(price * price_pct, 2), qty, stop)
-    assert "filled" not in text and reason in text, text
+    assert "Filled" not in text and reason in text, text
     assert not api.get("/api/portfolio").json()["portfolio"]["positions"]
 
 
 def test_size_button(watch, api, fresh_account):
     """The sizing button fills a quantity whose loss at the stop is within 2%"""
     price = price_of(api)
-    page = watch.open("/trade")
-    page.fill("#t-price", str(price))
+    page = ticket(watch)
     page.fill("#t-sl", str(round(price * 0.97, 2)))
-    page.click("button[onclick='sizeByRisk()']")
-    page.wait_for_timeout(800)
+    page.click("#size")
+    page.wait_for_timeout(1000)
     qty = int(page.input_value("#t-qty"))
-    assert qty >= 1 and qty * price * 0.03 <= 500, f"suggested {qty}"
+    assert qty > 1 and qty * price * 0.03 <= 500, f"suggested {qty}"
 
 
-@pytest.mark.severity("High")
-def test_scanner_buy_button_prefills_the_order(watch):
-    """The Buy/Sell button in the scanner opens Trade with symbol, price, stop and target filled in"""
-    page = watch.open("/trade?sym=SBIN&side=BUY&price=801&sl=777&target=850&confidence=60")
+@pytest.mark.severity("Critical")
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_scanner_link_prefills_the_ticket(watch, side):
+    """A link from the scanner or portfolio opens the ticket with the right share, side, stop and target"""
+    page = watch.open(f"/trade?sym=SBIN&side={side}&sl=777&target=950", 3500)
     watch.check()
     assert page.input_value("#t-sym") == "SBIN"
-    assert (page.input_value("#t-price"), page.input_value("#t-sl"), page.input_value("#t-target")) \
-        == ("801", "777", "850"), "values from the scanner were not filled in"
+    assert page.get_attribute(f"#btn-{side.lower()}", "aria-pressed") == "true"
+    assert (page.input_value("#t-sl"), page.input_value("#t-target")) == ("777.00", "950.00")
 
 
 def rows(page):
@@ -290,28 +313,31 @@ def rows(page):
         "els => els.map(r => [...r.cells].map(c => c.innerText.trim())).filter(c => c.length > 4)")
 
 
+def score(row):
+    return int(row[3]) if row[3].isdigit() else -1
+
+
 def test_scanner_filters_and_sorting(watch):
-    """Scanner filters show only matching rows, search works and Confidence sorts"""
-    page = watch.open("/scanner", 6000)
-    everything = rows(page)
-    assert len(everything) > 10, "scanner is empty"
-    page.fill("#search-sym", "SBIN")
-    page.dispatch_event("#search-sym", "input")
-    page.dispatch_event("#search-sym", "keyup")
-    assert [r[0] for r in rows(page)] == ["SBIN"], "search does not filter"
-    page.fill("#search-sym", "")
-    page.dispatch_event("#search-sym", "input")
-    page.select_option("#filter-conf", "55")
-    assert all(int(r[3].rstrip("%")) >= 55 for r in rows(page))
-    page.select_option("#filter-conf", "0")
-    page.select_option("#filter-action", "HOLD")
-    assert not [r for r in rows(page) if re.search("BUY|SELL", r[2])]
-    page.select_option("#filter-action", "ALL")
-    page.click("th:has-text('Confidence')")
-    first = [int(r[3].rstrip("%")) for r in rows(page)]
-    page.click("th:has-text('Confidence')")
-    second = [int(r[3].rstrip("%")) for r in rows(page)]
-    assert first != second and sorted(first, reverse=True) in (first, second), "sorting does not work"
+    """Scanner filters show only matching rows, search works and Score sorts"""
+    page = watch.open("/scanner", 1000)
+    expect(page.locator("#scan-tbody tr td.ui").first).to_be_visible(timeout=90000)
+    assert len(rows(page)) >= 5, f"only {len(rows(page))} rows"
+    scores = [score(r) for r in rows(page)]
+    assert scores == sorted(scores, reverse=True), "highest score is not first"
+    page.click("[data-sort='score']")
+    scores = [score(r) for r in rows(page)]
+    assert scores == sorted(scores), "sorting does not reverse"
+    page.fill("#q", "BTC")
+    assert [r[0] for r in rows(page)] == ["BTC"], "search does not filter"
+    page.fill("#q", "")
+    page.select_option("#f-score", "55")
+    assert all(score(r) >= 55 for r in rows(page))
+    page.select_option("#f-score", "0")
+    for side in ("buy", "sell", "hold"):
+        page.select_option("#f-side", side)
+        assert all(side.upper() in r[2].upper() or re.search("CALL" if side == "buy" else "PUT", r[2])
+                   for r in rows(page)), f"{side} filter shows other rows: {[r[2] for r in rows(page)]}"
+    watch.check()
 
 
 @pytest.mark.severity("High")
@@ -440,20 +466,6 @@ def test_backtest_button(watch):
     assert page.evaluate("typeof Chart") == "function", "chart library did not load (needs internet)"
 
 
-def test_portfolio_source_buttons(watch):
-    """Paper, Groww and All buttons show the matching holdings"""
-    page = watch.open("/portfolio")
-    page.click("#src-groww")
-    page.wait_for_timeout(2500)
-    assert "SBIN" in page.inner_text("body"), "Groww holdings did not appear"
-    page.click("#src-all")
-    page.wait_for_timeout(2500)
-    assert "Groww" in page.inner_text("#src-status")
-    page.click("#src-paper")
-    page.wait_for_timeout(1500)
-    watch.check()
-
-
 def test_holdings_refresh(watch):
     """My Holdings refresh analyses each share"""
     page = watch.open("/holdings", 500)
@@ -480,85 +492,6 @@ def test_options_tabs(watch):
     watch.check()
 
 
-@pytest.mark.severity("High")
-@pytest.mark.parametrize("symbol", ["NIFTY50", "RELIANCE", "TCS"])
-def test_regime_page_shows_what_the_engine_said(watch, api, symbol):
-    """Regime description and position-size multiplier match the engine's answer"""
-    want = api.get("/api/regime", params={"symbol": symbol}).json()["regime"]
-    page = watch.open("/regime")
-    page.select_option("#reg-sym", symbol)
-    page.wait_for_timeout(2500)
-    shown = page.inner_text("#reg-size-mult")
-    assert shown == f"{want['size_multiplier']:.2f}×" and page.inner_text("#reg-desc").strip(), (
-        f"engine says {want['regime']} with size {want['size_multiplier']}×; page shows size {shown}, "
-        f"description {page.inner_text('#reg-desc')!r}")
-
-
-@pytest.mark.severity("Medium")
-def test_scanner_regime_filter_matches_its_labels(watch, api):
-    """The Scanner's regime filter offers the same regimes the signals use"""
-    page = watch.open("/scanner", 6000)
-    offered = set(page.locator("#filter-regime option").evaluate_all("els => els.map(e => e.value)")) - {"ALL"}
-    used = {r["regime"] for r in api.get("/api/signals", params={"symbols": "SBIN,TCS,INFY,ITC,WIPRO"})
-            .json()["signals"].values() if r.get("regime")}
-    assert used <= offered, f"signals use {used}, filter offers {offered}"
-
-
-def test_system_health_tabs_and_scan(watch):
-    """System Health tabs open, Scan All loads modules and Tune starts a job"""
-    page = watch.open("/system-health")
-    tabs = page.locator("[onclick^='switchTab']")
-    for i in range(tabs.count()):
-        tabs.nth(i).click()
-        page.wait_for_timeout(300)
-        name = re.search(r"'(.+?)'", tabs.nth(i).get_attribute("onclick")).group(1)
-        expect(page.locator(f"[id='shview-{name}']")).to_be_visible()
-        for button in page.locator(f"[id='shview-{name}'] button:visible").all():
-            button.click()
-            page.wait_for_timeout(500)
-    watch.check()
-
-
-def test_ai_chat(watch):
-    """Send, Enter and every quick question get an answer"""
-    page = watch.open("/ai")
-    answers = page.locator("#chat-messages .msg.ai")
-    page.fill("#chat-inp", "What is the NIFTY signal?")
-    page.click("#send-btn")
-    expect(answers).to_have_count(2)
-    page.fill("#chat-inp", "risk")
-    page.press("#chat-inp", "Enter")
-    expect(answers).to_have_count(3)
-    quick = page.locator(".quick-btn")
-    for i in range(quick.count()):
-        quick.nth(i).click()
-        expect(answers).to_have_count(4 + i)
-    watch.check()
-
-
-def test_nerve_center(watch):
-    """Each Nerve Center view opens, and pasted headlines are scored"""
-    page = watch.open("/nerve-center")
-    for view in ("shockfeed", "brief", "manual", "heatmap", "manual"):
-        page.select_option("#nc-view", view)
-        expect(page.locator(f"#view-{view}")).to_be_visible()
-    page.fill("#manual-text", "Markets rally on rate cut\nShares crash on recession fear")
-    page.click("button[onclick='analyseManual()']")
-    expect(page.locator("#manual-result")).to_contain_text("BULLISH")
-    expect(page.locator("#manual-result")).to_contain_text("BEARISH")
-    watch.check()
-
-
-@pytest.mark.severity("Low")
-def test_headline_scoring_matches_whole_words(watch):
-    """A neutral headline is not scored bullish because 'up' hides inside another word"""
-    page = watch.open("/nerve-center")
-    page.select_option("#nc-view", "manual")
-    page.fill("#manual-text", "Company announces supplier update")
-    page.click("button[onclick='analyseManual()']")
-    expect(page.locator("#manual-result")).to_contain_text("NEUTRAL")
-
-
 def test_expected_value_calculator(watch):
     """The Accuracy page calculator gives the right expected value"""
     page = watch.open("/accuracy")
@@ -573,5 +506,74 @@ def test_expected_value_calculator(watch):
 def test_live_prices_reach_the_header(watch):
     """The WebSocket connects and prices appear on screen"""
     page = watch.open("/", 1000)
-    expect(page.locator("#ws-indicator")).to_have_class(re.compile("connected"))
-    expect(page.locator("#tv-NIFTY50")).to_have_text(re.compile(r"\d"), timeout=40000)
+    expect(page.locator("#rk-feed b")).to_have_text(re.compile(r"live|stale"), timeout=40000)
+    expect(page.locator(".ticker-strip [data-px='NIFTY50']")).to_have_text(re.compile(r"\d"), timeout=40000)
+
+
+@pytest.mark.severity("High")
+@pytest.mark.parametrize("symbol", ["NIFTY50", "RELIANCE", "TCS"])
+def test_regime_page_shows_what_the_engine_said(watch, api, symbol):
+    """Regime name, description and size multiplier match the engine's answer"""
+    want = api.get("/api/regime", params={"symbol": symbol}).json()["regime"]
+    page = watch.open("/regime")
+    page.select_option("#reg-sym", symbol)
+    page.wait_for_timeout(2500)
+    text = page.inner_text("#out")
+    size = f"{round(want['size_multiplier'], 2):g}×"
+    assert want["regime"].replace("_", " ") in text and want["description"] in text and size in text, (
+        f"engine says {want['regime']}, size {size}; page shows: {text[:250]}")
+
+
+def test_dashboard_fills_in(watch, api):
+    """Dashboard shows prices, signals, paper account and regime"""
+    page = watch.open("/", 1000)
+    expect(page.locator("[data-row='SBIN'] [data-px]")).to_have_text(re.compile(r"\d"), timeout=40000)
+    expect(page.locator("[data-sig='NIFTY50']")).to_have_text(re.compile("BUY|SELL|HOLD|CALL|PUT"), timeout=90000)
+    expect(page.locator("#pf-val")).to_contain_text("25,000")
+    expect(page.locator("#regime")).not_to_contain_text("Loading")
+    watch.check()
+
+
+def test_status_page_lists_the_feed(watch):
+    """Status shows each symbol's price age and which keys are saved"""
+    page = watch.open("/status", 5000)
+    expect(page.locator("#feed")).to_contain_text("SBIN")
+    expect(page.locator("#keys")).to_contain_text("Not set")
+    watch.check()
+
+
+def test_charts_controls(watch):
+    """Changing chart symbol or time frame updates the price and the TradingView link"""
+    page = watch.open("/charts", 2000)
+    page.select_option("#sym-sel", "SBIN")
+    page.select_option("#tf-sel", index=1)
+    page.wait_for_timeout(1000)
+    assert "SBIN" in page.get_attribute("#tv-link", "href")
+    expect(page.locator("#px")).to_have_text(re.compile(r"\d"))
+    watch.check()
+
+
+def test_astrology_page(watch):
+    """Astrology draws the sky wheel and states whether it passed its backtest"""
+    page = watch.open("/astro", 6000)
+    expect(page.locator("#a-verdict")).not_to_contain_text("Could not load", timeout=60000)
+    expect(page.locator("#a-wheel text.p").first).to_be_visible(timeout=60000)
+    watch.check()
+
+
+@pytest.mark.parametrize("path,says", [("/static/today/index.html", "today.ps1"),
+                                       ("/static/ml/index.html", "no predictions yet")])
+def test_report_pages_explain_what_to_run(watch, path, says):
+    """Before its job has run, the Today and ML pages say what to run instead of showing nothing"""
+    page = watch.open(path, 4000)
+    assert says in page.inner_text("body").lower(), page.inner_text("body")[:300]
+
+
+@pytest.mark.severity("Medium")
+def test_shares_get_signals(watch):
+    """Shares listed on the Dashboard get a signal, so the Scanner can offer a paper ticket"""
+    page = watch.open("/", 1000)
+    expect(page.locator("[data-sig='NIFTY50']")).to_have_text(re.compile("BUY|SELL|HOLD|CALL|PUT"), timeout=90000)
+    shares = ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"]
+    empty = [s for s in shares if "No data" in page.inner_text(f"[data-sig='{s}']")]
+    assert not empty, f"the signal engine never covers these shares: {', '.join(empty)}"

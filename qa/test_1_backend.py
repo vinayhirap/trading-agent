@@ -8,9 +8,12 @@ import httpx
 import pytest
 import websockets
 
-PAGES = ["/", "/scanner", "/charts", "/news", "/crude", "/ai", "/events", "/timing", "/trade", "/nsp",
-         "/alerts", "/portfolio", "/holdings", "/research", "/accuracy", "/backtest", "/status",
-         "/nerve-center", "/fii-dii", "/options-oi", "/regime", "/system-health"]
+PAGES = ["/", "/scanner", "/charts", "/news", "/events", "/trade", "/nsp", "/alerts", "/portfolio",
+         "/holdings", "/research", "/astro", "/accuracy", "/backtest", "/status", "/fii-dii", "/options-oi",
+         "/regime"]
+STATIC_PAGES = ["/static/today/index.html", "/static/ml/index.html"]
+REDIRECTS = {"/ai": "/", "/crude": "/charts?sym=CRUDEOIL", "/timing": "/events", "/nerve-center": "/news",
+             "/system-health": "/status"}
 
 # method, path, query or body. Every route in the OpenAPI schema must appear here.
 CALLS = [
@@ -25,7 +28,7 @@ CALLS = [
     ("GET", "/api/optuna/status", None), ("GET", "/api/events", None), ("GET", "/api/event-bus", None),
     ("GET", "/api/charges", {"price": 500, "qty": 10, "sl": 480}),
     ("GET", "/api/size", {"price": 500, "sl": 480}), ("GET", "/api/nsp/watchlist", None),
-    ("GET", "/api/holdings", None), ("GET", "/api/research", None),
+    ("GET", "/api/holdings", None), ("GET", "/api/research", None), ("GET", "/api/astro", None),
     ("POST", "/api/signal-action", {"symbol": "SBIN"}),
     ("POST", "/api/alert/add", {"symbol": "SBIN", "type": "ABOVE", "threshold": 1}),
     ("POST", "/api/alert/delete", {"id": "none"}),
@@ -60,11 +63,39 @@ def test_every_route_is_covered(api):
     assert not served - tested, f"routes with no test: {sorted(served - tested)}"
 
 
-@pytest.mark.parametrize("path", PAGES + ["/docs", "/static/ml/index.html", "/favicon.ico"])
+@pytest.mark.parametrize("path", PAGES + STATIC_PAGES + ["/docs", "/favicon.ico"])
 def test_page_loads(api, path):
     """Page returns successfully"""
     reply = api.get(path)
     assert reply.status_code in (200, 204), f"{reply.status_code}: {reply.text[:300]}"
+
+
+@pytest.mark.parametrize("path,target", REDIRECTS.items())
+def test_removed_page_redirects(api, path, target):
+    """An old bookmark to a removed page forwards to its replacement"""
+    reply = api.get(path)
+    assert reply.status_code == 200 and f"url={target}" in reply.text, reply.text[:200]
+
+
+@pytest.mark.severity("Critical")
+def test_tradingview_bridge_over_http(tmp_path):
+    """The webhook receiver stores a good alert once and rejects a wrong secret"""
+    from datetime import datetime, timezone
+
+    from fastapi.testclient import TestClient
+
+    from src.integrations.tradingview import create_app
+    sent = []
+    app = create_app(secret="q" * 40, data_dir=tmp_path, nse_dir=tmp_path / "none",
+                     send=lambda text: sent.append(text) or True)
+    alert = {"secret": "q" * 40, "strategy": "qa", "action": "buy", "symbol": "SBIN", "exchange": "NSE",
+             "price": "800", "stop": "780", "bar_time": "1", "sent": datetime.now(timezone.utc).isoformat()}
+    with TestClient(app) as client:
+        bad = client.post("/tv", json={**alert, "secret": "wrong"})
+        first, again = client.post("/tv", json=alert), client.post("/tv", json=alert)
+    assert bad.status_code >= 400, f"wrong secret got {bad.status_code}"
+    assert first.status_code == 200, first.text
+    assert again.status_code < 500 and len(sent) <= 1, f"duplicate notified {len(sent)} times"
 
 
 @pytest.mark.parametrize("method,path,data", CALLS, ids=[f"{m} {p} {i}" for i, (m, p, _) in enumerate(CALLS)])
@@ -74,7 +105,7 @@ def test_api_route(api, method, path, data):
     assert reply.status_code == 200, f"HTTP {reply.status_code}: {reply.text[:300]}"
     body = reply.json()
     assert "NaN" not in reply.text and "Infinity" not in reply.text, "invalid number in JSON"
-    if path not in MAY_REFUSE | {"/api/prices"} and "{name}" not in path:
+    if path not in MAY_REFUSE | {"/api/prices", "/api/astro"} and "{name}" not in path:
         assert body.get("ok") is True, f"ok is not true: {reply.text[:300]}"
 
 
