@@ -74,3 +74,19 @@ Left for other areas: MCX signals use US dollar candles; the Today page has no s
 - Today is now a normal page at `/today`; the old static address forwards to it.
 - Not tested: real Angel MCX candles. The near-month contract may have fewer than 60 days, in which case
   there is no signal.
+
+## 27 Dec 2026: Dashboard audit (branch `chat/ui`)
+| Severity | Flaw, now fixed |
+|---|---|
+| High | "Daily loss room" ignored open losses, so it showed more room than the order check allows |
+| High | A stale price showed as "used up, no new entries" |
+| High | Drawdown lock, loss streak and position limit were not shown until an order was refused |
+| Medium | Rows outside the signal engine's 8 symbols showed "No signal", as if analysed |
+| Medium | "Signals received" showed when the page got them, not when they were worked out |
+| Medium | No day change, stop distance or paper-record progress |
+
+New: `web/dashboard.py`, `/api/dashboard`, `/api/quotes` (Angel `getMarketData` OHLC, 60 s cache), editable
+watchlist (browser storage). Ideas taken from FreqUI (open trades, profit, drawdown, win rate, profit
+curve, entry locks); no code copied. Readiness uses `src/research/today.journal`.
+Not tested: real Angel quote reply, Windows. Seen, not changed: `/api/trade/execute` sends Telegram on the
+event loop.

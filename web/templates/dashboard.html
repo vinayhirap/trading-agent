@@ -1,41 +1,174 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
+{% block extra_css %}
+.gate{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;margin-bottom:14px;border-left:3px solid var(--border-3)}
+.gate.yes{border-left-color:var(--green)}.gate.no{border-left-color:var(--red)}
+.meter{height:6px;background:var(--bg-4);border-radius:3px;overflow:hidden;margin-top:4px}
+.meter i{display:block;height:100%;background:var(--blue)}.meter i.full{background:var(--green)}.meter i.risk{background:var(--red)}
+.gate .used{min-width:220px;flex:0 1 280px}
+.line{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:13px}
+.x{background:none;border:0;color:var(--txt-3);padding:0 4px}.x:hover{color:var(--red)}
+#watch th button[aria-pressed=true]{color:var(--txt);text-decoration:underline}
+{% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Dashboard</div>
-  <div class="page-sub">Prices stream from your feed. Signals are pushed by the server and are not proven to make money.</div></div>
+  <div class="page-sub">Your paper account and the markets you watch. Signals are not proven to make money.</div></div>
   <span class="dim" id="sig-time">Waiting for signals</span></div>
 
+<div class="card gate" id="gate">
+  <div><strong id="gate-title">Checking the risk limits…</strong><div class="dim" id="gate-why"></div></div>
+  <div class="used"><div class="line"><span class="dim">Today's loss against the limit</span><span id="loss-text">—</span></div><div class="meter"><i class="risk" id="loss-bar" style="width:0"></i></div></div>
+</div>
+
 <div class="kpi-row">
-  <div class="kpi"><div class="kpi-lbl">Paper account value</div><div class="kpi-val" id="pf-val">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">Total profit or loss</div><div class="kpi-val" id="pf-pnl">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">Cash</div><div class="kpi-val" id="pf-cash">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">Closed trades (need 50)</div><div class="kpi-val" id="pf-closed">—</div><div class="kpi-sub" id="pf-exp"></div></div>
+  <div class="kpi"><div class="kpi-lbl">Account value</div><div class="kpi-val" id="k-value">—</div><div class="kpi-sub" id="k-note"></div></div>
+  <div class="kpi"><div class="kpi-lbl">Total profit or loss</div><div class="kpi-val" id="k-total">—</div><div class="kpi-sub" id="k-pct"></div></div>
+  <div class="kpi"><div class="kpi-lbl">Open profit or loss</div><div class="kpi-val" id="k-open">—</div><div class="kpi-sub">Before charges</div></div>
+  <div class="kpi"><div class="kpi-lbl">Closed today</div><div class="kpi-val" id="k-today">—</div></div>
+  <div class="kpi"><div class="kpi-lbl">Cash</div><div class="kpi-val" id="k-cash">—</div></div>
+  <div class="kpi"><div class="kpi-lbl">Worst fall, closed trades</div><div class="kpi-val" id="k-dd">—</div></div>
 </div>
 
 <div class="split">
-  <div class="card">
-    <div class="card-hd">Markets <a href="/scanner" class="btn btn-ghost btn-sm">All signals</a></div>
-    <div class="tbl-wrap"><table>
-      <thead><tr><th>Symbol</th><th class="r">Price</th><th class="r">Updated</th><th>Signal</th><th>Score</th></tr></thead>
-      <tbody>
-      {% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","RELIANCE","HDFCBANK","ICICIBANK","INFY","TCS","SBIN","GOLD","SILVER","CRUDEOIL","USDINR","BTC","ETH"] %}
-        <tr data-row="{{ s }}"><td class="ui"><a href="/charts?sym={{ s }}">{{ s }}</a></td><td class="r"><span data-px="{{ s }}">—</span></td><td class="r dim" data-age="{{ s }}">—</td><td data-sig="{{ s }}">—</td><td data-score="{{ s }}">—</td></tr>
-      {% endfor %}
-      </tbody>
-    </table></div>
+  <div class="gap">
+    <div class="card"><div class="card-hd">Open positions <a href="/trade" class="btn btn-primary btn-sm">New paper order</a></div>
+      <div class="tbl-wrap" id="pos"><div class="empty">Loading…</div></div></div>
+    <div class="card"><div class="card-hd">Watchlist
+        <span style="display:flex;gap:8px"><select class="sel btn-sm" id="add" aria-label="Add a symbol"></select><a href="/scanner" class="btn btn-ghost btn-sm">All signals</a></span></div>
+      <div class="tbl-wrap"><table id="watch">
+        <thead><tr><th><button type="button" class="x" data-sort="sym">Symbol</button></th><th class="r">Price</th><th class="r"><button type="button" class="x" data-sort="chg">Day change</button></th>
+          <th class="r">Updated</th><th>Signal</th><th><button type="button" class="x" data-sort="score">Score</button></th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="dim" id="chg-note" style="font-size:12px;margin-top:8px"></div></div>
   </div>
   <div class="gap">
-    <div class="card"><div class="card-hd">Open positions <a href="/portfolio" class="btn btn-ghost btn-sm">Portfolio</a></div><div id="pos"><div class="empty">Loading…</div></div></div>
+    <div class="card"><div class="card-hd">Paper record <a href="/portfolio" class="btn btn-ghost btn-sm">Trades</a></div><div id="record" class="dim">Loading…</div></div>
     <div class="card"><div class="card-hd">NIFTY 50 regime <a href="/regime" class="btn btn-ghost btn-sm">Details</a></div><div id="regime" class="dim">Loading…</div></div>
     <div class="card"><div class="card-hd">FII and DII, net ₹ crore <a href="/fii-dii" class="btn btn-ghost btn-sm">History</a></div><div id="fii" class="dim">Loading…</div></div>
+    <div class="card"><div class="card-hd">Next events <a href="/events" class="btn btn-ghost btn-sm">All</a></div><div id="events" class="dim">Loading…</div></div>
   </div>
 </div>
 {% endblock %}
 {% block extra_js %}
 <script>
-let account = null;
+const DEFAULTS = ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","RELIANCE","HDFCBANK","ICICIBANK","INFY","TCS","SBIN","GOLD","SILVER","CRUDEOIL","USDINR","BTC","ETH"];
+let data = null, quotes = {}, covered = new Set(), sortCol = "", sortDir = 1, list = DEFAULTS;
+try { const saved = JSON.parse(localStorage.getItem("watchlist")); if (Array.isArray(saved)) list = saved.filter(s => /^[A-Z0-9&-]{1,20}$/.test(s)); } catch (e) { /* storage unavailable: keep the defaults */ }
+const save = () => { try { localStorage.setItem("watchlist", JSON.stringify(list)); } catch (e) { /* not kept */ } };
 
-function paintAges() {
+/* ── Account ─────────────────────────────────────────────────── */
+const livePrice = p => { const m = Market.prices[p.symbol]; return p.price != null && m && m.raw === m.display ? m.display : p.price; };
+const stalePos = p => p.price == null || feedAge(p.symbol) > STALE_AFTER;
+
+function paintAccount() {
+  if (!data) return;
+  const a = data.account;
+  let value = a.cash, open = 0, unknown = 0;
+  const rows = data.positions.map(p => {
+    const px = livePrice(p), pnl = px == null ? null : (px - p.entry) * p.quantity;
+    value += p.quantity * (px ?? p.entry);
+    if (pnl == null) unknown++; else open += pnl;
+    const gap = px != null && p.stop ? (px - p.stop) / px * 100 : null;
+    return `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(p.symbol)}">${esc(p.symbol)}</a></td><td class="r">${p.quantity}</td>
+      <td class="r">${num(p.entry)}</td><td class="r ${stalePos(p) ? "dim" : ""}">${px == null ? "no price" : num(px) + (stalePos(p) ? " (stale)" : "")}</td>
+      <td class="r ${tone(pnl)}">${pnl == null ? "unknown" : signed(pnl, 2)}</td>
+      <td class="r">${p.stop ? num(p.stop) : "—"}${gap == null ? "" : ` <span class="${gap <= 1 ? "dn" : "dim"}">${num(gap, 1)}% away</span>`}</td>
+      <td class="r">${p.target ? num(p.target) : "—"}</td><td class="r">${p.days_held ?? "—"}</td>
+      <td><a class="btn btn-ghost btn-sm" href="/trade?sym=${encodeURIComponent(p.symbol)}&side=SELL">Exit</a></td></tr>`;
+  });
+  $("pos").innerHTML = rows.length
+    ? `<table><thead><tr><th>Share</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Price</th><th class="r">Profit or loss</th><th class="r">Stop</th><th class="r">Target</th><th class="r">Days</th><th></th></tr></thead><tbody>${rows.join("")}</tbody></table>`
+    : `<div class="empty">No open positions.</div>`;
+  const total = value - a.capital;
+  $("k-value").textContent = rupees(value);
+  $("k-note").textContent = unknown ? `${unknown} without a price, counted at entry` : "";
+  $("k-total").textContent = signed(total, 2); $("k-total").className = "kpi-val " + tone(total);
+  $("k-pct").textContent = `${num(total / a.capital * 100)}% of ${rupees(a.capital)}`;
+  $("k-open").textContent = data.positions.length ? signed(open, 2) : "₹0"; $("k-open").className = "kpi-val " + tone(open);
+}
+
+function paintGate() {
+  const r = data.risk;
+  $("gate").className = "card gate " + (r.entries_blocked ? "no" : "yes");
+  $("gate-title").textContent = r.entries_blocked ? "New positions are blocked" : "A new position is allowed";
+  $("gate-why").textContent = r.blocked_reason || "The order ticket still checks size, stop, cash and risk per trade.";
+  const used = r.daily_loss_used;
+  $("loss-text").textContent = used == null ? "unknown" : `${rupees(used)} of ${rupees(r.daily_loss_limit)}`;
+  $("loss-bar").style.width = used == null ? "0" : Math.min(100, used / r.daily_loss_limit * 100) + "%";
+}
+
+function curve(v) {
+  if (v.length < 3) return `<div class="dim" style="font-size:12px;margin:6px 0">The profit curve appears after two closed trades.</div>`;
+  const lo = Math.min(...v), hi = Math.max(...v), y = x => (54 - (x - lo) / (hi - lo || 1) * 50).toFixed(1);
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * 260).toFixed(1)},${y(x)}`).join(" ");
+  return `<svg viewBox="0 0 260 58" width="100%" height="58" role="img" aria-label="Account value after each closed trade; the dashed line is the starting capital">
+    <line x1="0" x2="260" y1="${y(v[0])}" y2="${y(v[0])}" stroke="var(--border-3)" stroke-dasharray="4"/>
+    <polyline fill="none" stroke="${v[v.length - 1] >= v[0] ? "var(--green)" : "var(--red)"}" stroke-width="1.5" points="${pts}"/></svg>`;
+}
+
+function paintRecord() {
+  const r = data.record;
+  const bar = (label, got, need) => `<div class="line"><span>${label}</span><span>${got} of ${need}</span></div><div class="meter"><i class="${got >= need ? "full" : ""}" style="width:${Math.min(100, got / need * 100)}%"></i></div>`;
+  const line = (label, v) => `<div class="line"><span class="dim">${label}</span><span>${v}</span></div>`;
+  $("record").className = "";
+  $("record").innerHTML = bar("Closed trades", r.closed, 50) + bar("Days of paper trading", r.days, 90) + curve(r.equity)
+    + line("Won", r.win_rate == null ? "—" : num(r.win_rate, 1) + "%")
+    + line("Average per trade, after charges", r.expectancy_rs == null ? "—" : signed(r.expectancy_rs, 2))
+    + line("Gains divided by losses", r.profit_factor == null ? "—" : num(r.profit_factor))
+    + line("Charges paid", rupees(r.charges, 2))
+    + `<div style="margin-top:8px;font-weight:600">${r.ready ? "Paper criteria are met" : "Not ready for real money"}</div>`
+    + (r.ready ? "" : Object.entries(r.checks).filter(([, ok]) => !ok).map(([name]) => `<div class="dim" style="font-size:12px">Missing: ${esc(name)}</div>`).join(""));
+  $("k-dd").textContent = r.closed ? num(r.max_drawdown_pct) + "%" : "—";
+}
+
+async function loadAccount() {
+  const d = await api("/api/dashboard");
+  if (!d.ok) {   // say so, and do not leave old figures looking current
+    data = null;
+    $("gate").className = "card gate no"; $("gate-title").textContent = "Paper account unavailable"; $("gate-why").textContent = d.error || "";
+    for (const id of ["k-value", "k-total", "k-open", "k-today", "k-cash", "k-dd", "loss-text"]) $(id).textContent = "—";
+    $("pos").innerHTML = $("record").innerHTML = `<div class="empty">Unavailable.</div>`;
+    return;
+  }
+  data = d; covered = new Set(d.covered);
+  $("k-cash").textContent = rupees(d.account.cash);
+  $("k-today").textContent = signed(d.account.realized_today, 2); $("k-today").className = "kpi-val " + tone(d.account.realized_today);
+  paintGate(); paintRecord(); paintAccount(); paintSignals();
+}
+
+/* ── Watchlist ───────────────────────────────────────────────── */
+function change(sym) {
+  const q = quotes[sym], p = Market.prices[sym];
+  if (!q || !p || !p.raw) return null;
+  const c = (p.raw / q.prev_close - 1) * 100;
+  return Math.abs(c) > 25 ? null : c;          // a gap this size means the two are not comparable
+}
+
+function buildRows() {
+  const key = {sym: s => s, chg: s => change(s) ?? -Infinity, score: s => verdict(Signals.data[s]).score ?? -1}[sortCol];
+  const rows = key ? [...list].sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * sortDir) : list;
+  document.querySelector("#watch tbody").innerHTML = rows.map(s =>
+    `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(s)}">${esc(s)}</a></td><td class="r"><span data-px="${esc(s)}">—</span></td><td class="r" data-chg="${esc(s)}">—</td>
+     <td class="r dim" data-age="${esc(s)}">—</td><td data-sig="${esc(s)}">—</td><td data-score="${esc(s)}">—</td>
+     <td class="r"><button type="button" class="x" data-remove="${esc(s)}" aria-label="Remove ${esc(s)}">✕</button></td></tr>`).join("")
+    || `<tr><td colspan="7" class="empty">Your watchlist is empty. Add a symbol above.</td></tr>`;
+  document.querySelectorAll("[data-sort]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sort === sortCol));
+  paintPrices(); paintLive(); paintSignals(); paintOptions();
+}
+
+function paintOptions() {
+  if (document.activeElement === $("add")) return;
+  const others = Object.keys(Market.prices).filter(s => !list.includes(s)).sort();
+  $("add").innerHTML = `<option value="">Add symbol…</option>` + others.map(s => `<option>${esc(s)}</option>`).join("");
+}
+
+function paintLive() {
+  document.querySelectorAll("[data-chg]").forEach(el => {
+    const c = change(el.dataset.chg);
+    el.textContent = c == null ? "—" : (c > 0 ? "+" : "") + c.toFixed(2) + "%";
+    el.className = "r " + (c == null ? "dim" : tone(c));
+  });
   document.querySelectorAll("[data-age]").forEach(el => {
     const a = feedAge(el.dataset.age);
     el.textContent = a === Infinity ? "no data" : a < 2 ? "now" : a < 120 ? Math.round(a) + " s" : a < 7200 ? Math.round(a / 60) + " min" : Math.round(a / 3600) + " h";
@@ -43,44 +176,31 @@ function paintAges() {
   });
 }
 
-onSignals(sigs => {
+function paintSignals() {
+  if (!Signals.at) return;
   document.querySelectorAll("[data-sig]").forEach(el => {
-    const v = verdict(sigs[el.dataset.sig]);
-    el.innerHTML = chip(v);
-    document.querySelector(`[data-score="${el.dataset.sig}"]`).innerHTML = scoreBar(v);
+    const sym = el.dataset.sig, v = verdict(Signals.data[sym]);
+    el.innerHTML = v.side === "none" && covered.size && !covered.has(sym) ? `<span class="chip none" title="The signal engine does not analyse this symbol">Not analysed</span>` : chip(v);
+    document.querySelector(`[data-score="${CSS.escape(sym)}"]`).innerHTML = scoreBar(v);
   });
-  $("sig-time").textContent = "Signals received " + new Date().toLocaleTimeString("en-IN");
+  // when the engine worked the numbers out, which is not when this page received them
+  const made = Math.max(0, ...Object.values(Signals.data).map(s => Date.parse(s.updated_at) || 0));
+  $("sig-time").textContent = made ? "Newest signal worked out at " + new Date(made).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata"}) : "No signals yet";
+}
+
+$("watch").addEventListener("click", e => {
+  const remove = e.target.closest("[data-remove]"), sort = e.target.closest("[data-sort]");
+  if (remove) { list = list.filter(s => s !== remove.dataset.remove); save(); buildRows(); }
+  if (sort) {
+    const col = sort.dataset.sort;
+    sortDir = col === sortCol ? -sortDir : col === "sym" ? 1 : -1; sortCol = col; buildRows();
+  }
 });
+$("add").onchange = () => { if ($("add").value) { list = [...list, $("add").value]; save(); $("add").blur(); buildRows(); } };
 
-/* Value open positions at the live price as it moves. */
-function paintAccount() {
-  if (!account) return;
-  let value = account.cash;
-  const rows = account.positions.map(p => {
-    const live = p.priced && Market.prices[p.symbol];
-    const px = live ? live.display : p.current;
-    value += p.quantity * px;
-    const pnl = p.priced ? (px - p.entry) * p.quantity : null;
-    return `<tr><td class="ui">${esc(p.symbol)}</td><td>${p.quantity}</td><td class="r ${tone(pnl)}">${pnl == null ? "no price" : signed(pnl, 2)}</td></tr>`;
-  });
-  const pnl = value - account.capital;
-  $("pf-val").textContent = rupees(value);
-  $("pf-pnl").textContent = signed(pnl, 2); $("pf-pnl").className = "kpi-val " + tone(pnl);
-  $("pos").innerHTML = rows.length ? `<table><tbody>${rows.join("")}</tbody></table>` : `<div class="empty">No open positions.</div>`;
-}
-
-async function loadAccount() {
-  const d = await api("/api/portfolio");
-  if (!d.ok || d.portfolio.error) { $("pos").innerHTML = `<div class="empty">Paper account unavailable.</div>`; return; }
-  account = d.portfolio;
-  $("pf-cash").textContent = rupees(account.cash);
-  $("pf-closed").textContent = account.n_closed;
-  $("pf-exp").textContent = account.expectancy == null ? "" : "Average per trade " + signed(account.expectancy, 2);
-  paintAccount();
-}
-
+/* ── Context cards ───────────────────────────────────────────── */
 async function loadContext() {
-  const [r, f] = await Promise.all([api("/api/regime?symbol=NIFTY50"), api("/api/fii-dii")]);
+  const [r, f, e] = await Promise.all([api("/api/regime?symbol=NIFTY50"), api("/api/fii-dii"), api("/api/events")]);
   $("regime").innerHTML = r.ok
     ? `<b>${esc(r.regime.regime.replace(/_/g, " "))}</b><br>ADX ${num(r.regime.features.adx, 1)} · RSI ${num(r.regime.features.rsi_14, 1)}<br>${esc(r.regime.description)}`
     : "Not available.";
@@ -88,11 +208,23 @@ async function loadContext() {
   $("fii").innerHTML = t && (t.fii_net || t.dii_net)
     ? `FII <b class="${tone(t.fii_net)}">${num(t.fii_net, 0)}</b> · DII <b class="${tone(t.dii_net)}">${num(t.dii_net, 0)}</b><br>For ${esc(t.date)}${daysOld(t.date) > 4 ? `<br><b class="dn">Old figures: ${daysOld(t.date)} days</b>` : ""}`
     : "No figures yet.";
+  const next = e.ok ? e.events.filter(x => x.days_left >= 0).slice(0, 3) : [];
+  $("events").innerHTML = next.map(x => `<div class="line"><span>${esc(x.title)}</span><span style="white-space:nowrap">${x.days_left === 0 ? "today" : x.days_left === 1 ? "tomorrow" : "in " + x.days_left + " days"}</span></div>`).join("") || "Nothing to show.";
 }
 
-window.addEventListener("prices", paintAccount);
-setInterval(paintAges, 1000);
-every(15000, loadAccount);
+async function loadQuotes() {
+  const d = await api("/api/quotes");
+  quotes = d.ok ? d.quotes : {};
+  $("chg-note").textContent = Object.keys(quotes).length ? "Day change is against the previous close from Angel One." : "Day change needs Angel One; it is not available now.";
+  paintLive();
+}
+
+window.addEventListener("prices", () => { paintAccount(); paintLive(); });
+onSignals(paintSignals);
+buildRows();
+setInterval(() => { paintLive(); if (!$("add").options.length || $("add").options.length < 2) paintOptions(); }, 1000);
+every(10000, loadAccount);
+every(60000, loadQuotes);
 every(300000, loadContext);
 </script>
 {% endblock %}

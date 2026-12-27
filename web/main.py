@@ -25,7 +25,9 @@ import asyncio
 import json
 import math
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import uvicorn
 from loguru import logger
@@ -45,6 +47,8 @@ if str(ROOT) not in sys.path:
 from src.data.models import ALL_SYMBOLS, AssetClass  # noqa: E402
 from web.safety import SafeJSONResponse, clean     # noqa: E402
 from web import auth                               # noqa: E402
+
+IST = ZoneInfo("Asia/Kolkata")
 
 # ── Paper stop-loss / target watcher ─────────────────────────────────────────
 MAX_EXIT_PRICE_AGE = 90  # seconds
@@ -771,26 +775,24 @@ async def api_risk():
     try:
         from config.settings import settings
         from src.execution.paper_broker import PaperBroker
-        from src.risk.guard import day_loss, open_risk
+        from src.risk.guard import open_risk
+        from web import dashboard
 
         snap = paper_snapshot()
         capital = settings.INITIAL_CAPITAL
         broker = PaperBroker(initial_capital=capital)
         held = broker.portfolio.positions
-        loss = day_loss(held, rupee_prices(held, max_age=STALE_AFTER), snap["realized_today"]) \
-            if all(p["priced"] and not p["stale"] for p in snap["positions"]) else None
-        limit = capital * settings.MAX_DAILY_LOSS_PCT
+        state = dashboard.risk_state(broker, rupee_prices(held, max_age=STALE_AFTER),
+                                     datetime.now(IST).date(), settings)
         return {
             "ok": True,
             "capital": capital,
             "open_positions": snap["n_positions"],
             "max_positions": settings.MAX_OPEN_POSITIONS,
             "realized_today": round(snap["realized_today"], 2),
-            "daily_loss_limit": round(limit, 2),
-            "entries_blocked": loss is None or loss <= -limit,
-            "unchecked": loss is None,
             "open_risk": round(open_risk(held), 2),
             "unpriced": [p["symbol"] for p in snap["positions"] if not p["priced"]],
+            **state,
         }
     except Exception as e:
         return {"ok": False, "error": str(e)}
@@ -1702,6 +1704,31 @@ async def api_event_bus():
         }
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+# ── Dashboard ──────────────────────────────────────────────────────────────
+@api.get("/dashboard")
+async def api_dashboard():
+    try:
+        from config.settings import settings
+        from src.execution.paper_broker import PaperBroker
+        from web import dashboard
+
+        broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+        held = broker.portfolio.positions
+        data = dashboard.view(broker, rupee_prices(held), rupee_prices(held, max_age=STALE_AFTER),
+                              datetime.now(IST).date(), settings)
+        from src.analysis.realtime_advisor import realtime_advisor
+        return {"ok": True, "covered": sorted(realtime_advisor._watchlist), **data}
+    except Exception as e:
+        logger.warning(f"dashboard: {type(e).__name__}: {e}")
+        return {"ok": False, "error": "The paper account could not be read."}
+
+
+@api.get("/quotes")
+def api_quotes():
+    from web import dashboard
+    return {"ok": True, "quotes": dashboard.previous_closes()}
 
 
 # ── Candles for the Charts page ──────────────────────────────────────────────

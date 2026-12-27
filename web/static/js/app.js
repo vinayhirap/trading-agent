@@ -161,11 +161,11 @@ function paintFeed() {
 async function paintRisk() {
   const r = await api("/api/risk");
   if (!r.ok) { ["rk-pos","rk-day","rk-room","rk-open"].forEach(id => cell(id, "unavailable", "bad")); return; }
-  const room = Math.max(0, r.daily_loss_limit + Math.min(0, r.realized_today));
   cell("rk-pos", `${r.open_positions} of ${r.max_positions}`, r.open_positions >= r.max_positions ? "warn" : "");
   cell("rk-day", signed(r.realized_today), r.realized_today < 0 ? "bad" : "");
-  cell("rk-room", r.unchecked ? "needs live prices" : r.entries_blocked ? "used up, no new entries" : rupees(room),
-       r.unchecked ? "warn" : r.entries_blocked ? "bad" : "");
+  // open losses count against the limit too; with a stale price the figure is unknown, not "used up"
+  cell("rk-room", r.daily_loss_room == null ? "unknown, price stale" : r.daily_loss_room <= 0 ? "used up, no new entries" : rupees(r.daily_loss_room),
+       r.daily_loss_room == null ? "warn" : r.daily_loss_room <= 0 ? "bad" : "");
   cell("rk-open", rupees(r.open_risk) + (r.unpriced.length ? ` (${r.unpriced.length} unpriced)` : ""), r.unpriced.length ? "warn" : "");
 }
 
