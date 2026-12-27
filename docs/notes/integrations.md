@@ -55,7 +55,7 @@ Shared files touched with the owner's approval: `web/main.py`, `web/templates/ba
 |---|---|
 | High | Alerts sent while the PC or bridge is off are lost |
 | High | The NSE feeds are unofficial and were not reached from the build machine; their field names are from third-party sources |
-| Medium | Not compared with NIFTY 50, so it can never say a strategy passed |
+| Medium | NIFTY 50 comparison adds dividends from the published or an assumed yield, and counts idle cash as earning nothing |
 | Medium | Daily test ignores dividends; a stop on the entry day is assumed to work |
 | Medium | Intraday results assume 5-minute bars fill as described; spread and queue are only the 0.05% slippage |
 | Medium | The secret travels in the alert body. It can only add alerts |

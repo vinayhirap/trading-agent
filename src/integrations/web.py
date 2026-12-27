@@ -4,7 +4,7 @@ import asyncio
 from fastapi import APIRouter
 
 from src.integrations import alerts as store
-from src.integrations import angel_account, forward, intraday, surveillance
+from src.integrations import angel_account, benchmark, forward, intraday, surveillance
 from web.safety import SafeJSONResponse
 
 router = APIRouter(prefix="/api/bridge", default_response_class=SafeJSONResponse)
@@ -15,7 +15,8 @@ def snapshot(data_dir=store.DATA_DIR, nse_dir=forward.NSE_DIR, limits=None) -> d
     limits = limits or forward.limits_from_settings()
     rows = [r for r in store.read_alerts(data_dir) if r["strategy"] != "bridge_test"]
     books, as_of = forward.all_books(rows, limits, nse_dir, data_dir)
-    strategies = [{"name": name, **forward.summary(book, limits.capital),
+    market = benchmark.load(data_dir)
+    strategies = [{"name": name, **forward.summary(book, limits.capital, market),
                    "trades": [{"symbol": t["symbol"], "qty": t["qty"], "entry": round(float(t["entry"]), 2),
                                "date": t["entry_date"].strftime("%d %b"), "why": t["why"],
                                "net": round(float(t["net"]), 2)} for t in book["trades"][-20:]],

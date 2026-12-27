@@ -30,7 +30,7 @@ function render(d) {
   $("tv-sub").textContent = d.prices_to ? `Daily prices to ${d.prices_to}` : "No NSE daily store yet";
   $("tv-lists").textContent = "NSE lists: " + d.lists.map(l => `${l.name} ${l.day ? l.count + " (" + l.day + ")" : "not loaded"}`).join(" · ");
   $("tv-strategies").innerHTML = d.strategies.map(s => `<div class="card tv-block"><h3>${s.name}</h3>
-    <p>${s.verdict}</p><p class="dim">closed ${s.closed} · open ${s.open} · skipped ${s.skipped} · win rate ${Math.round(s.win_rate * 100)}% · expectancy ${rs(s.expectancy)} · net ${rs(s.net)} · max drawdown ${(s.max_drawdown * 100).toFixed(1)}%</p>
+    <p>${s.verdict}</p><p class="dim">closed ${s.closed} · open ${s.open} · skipped ${s.skipped} · win rate ${Math.round(s.win_rate * 100)}% · expectancy ${rs(s.expectancy)} · net ${rs(s.net)} (${(s.return * 100).toFixed(1)}% of capital; NIFTY 50 ${s.nifty == null ? "not compared" : (s.nifty * 100).toFixed(1) + "%"}) · max drawdown ${(s.max_drawdown * 100).toFixed(1)}%</p>
     <div class="tv-scroll">${table(["Share", "Date", "Qty", "Entry", "Result", "Net"], s.trades.map(t => [t.symbol, t.date, t.qty, rs(t.entry), t.why, rs(t.net)]), "No trades yet.")}</div>
     ${s.skips.length ? `<p class="dim">Skipped for: ${s.skips.join("; ")}</p>` : ""}</div>`).join("")
     || `<div class="card tv-block"><p class="dim">No strategy alerts yet.</p></div>`;

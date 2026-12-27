@@ -60,6 +60,11 @@ def reduce_rows(name: str, rows: list[dict]):
     return out
 
 
+def _readable(row: dict) -> bool:
+    r = {str(k).strip().lower(): v for k, v in row.items()}
+    return bool(_day(r.get("date") or r.get("eventdate") or r.get("event date")) and (r.get("purpose") or r.get("bm_desc")))
+
+
 def load(data_dir: Path = DATA_DIR) -> dict:
     try:
         saved = json.loads((data_dir / "surveillance.json").read_text(encoding="utf-8"))
@@ -106,6 +111,8 @@ def refresh(data_dir: Path = DATA_DIR, session=None, today: date | None = None) 
             rows = _rows(r.json())
             if not rows:                              # these lists are never empty in practice
                 raise ValueError("no records in the reply")
+            if name == "events" and not any(_readable(r) for r in rows):
+                raise ValueError("fields not recognised, results dates were not read")
             saved[name] = {"day": today.isoformat(), "items": reduce_rows(name, rows)}
             status[name] = "ok"
         except Exception as e:

@@ -55,8 +55,11 @@ def main():
         print("Telegram should show a 'DO NOT TAKE ... Only NSE shares' message.")
     elif a.command == "lists":
         from src.integrations import surveillance
-        for name, status in surveillance.refresh().items():
-            print(f"{name:7} {status}")
+        status = surveillance.refresh()
+        saved = surveillance.load()
+        for name, result in status.items():
+            entry = saved.get(name, {})
+            print(f"{name:7} {result}   {len(entry.get('items', []))} entries, dated {entry.get('day', 'never')}")
     elif a.command in ("account", "candles"):
         from src.integrations import angel_account, intraday
         try:
@@ -71,6 +74,12 @@ def main():
     else:
         from src.integrations.forward import limits_from_settings, report
         rows = [r for r in store.read_alerts() if r["strategy"] != "bridge_test"]
+        if rows:
+            from src.integrations import benchmark
+            try:
+                benchmark.refresh()
+            except (Exception, SystemExit) as e:
+                print(f"NIFTY 50 history not refreshed ({type(e).__name__}).")
         text = report(rows, limits_from_settings())
         print(text)
         if a.telegram:

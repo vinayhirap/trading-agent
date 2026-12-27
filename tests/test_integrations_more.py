@@ -173,3 +173,27 @@ def test_intraday_phone_check_sizes_with_intraday_charges(tmp_path):
                                           "product": "intraday", "exchange": "NSE", "price": 100, "stop": 95,
                                           "sent": now})
     assert "Up to" in sent[2] and "DO NOT TAKE" in sent[3]
+
+
+def test_nifty_comparison_decides_the_verdict(tmp_path):
+    from src.integrations import benchmark
+    days = pd.bdate_range("2025-06-02", periods=200)
+    benchmark.refresh(tmp_path, lambda: pd.DataFrame({"close": [20000 + i * 10 for i in range(200)]}, index=days))
+    market = benchmark.load(tmp_path)
+    trades = [{"symbol": "A", "entry_date": days[i], "exit_date": days[i + 2], "net": 10.0, "charges": 1.0}
+              for i in range(1, 151, 3)]
+    book = {"trades": trades, "skipped": []}
+    s = forward.summary(book, 25000, market)
+    assert s["nifty"] > s["return"] > 0 and s["verdict"] == "FAILED: holding NIFTY 50 did better"
+    for t in trades:
+        t["net"] = 100.0
+    assert forward.summary(book, 25000, market)["verdict"].startswith("beats NIFTY 50")
+    assert "not compared" in forward.summary(book, 25000)["verdict"]
+    assert benchmark.hold_return(market, days[1], days[-1] + pd.Timedelta(days=30), 25000) is None
+
+
+def test_unreadable_results_feed_is_not_ok(tmp_path):
+    odd = {**FEEDS, "event-calendar": Reply([{"symbol": "ABC", "meetingOn": "09-Jan-2026"}])}
+    status = surveillance.refresh(tmp_path, Session(odd), date(2026, 1, 5))
+    assert "not recognised" in status["events"]
+    assert "NOT CHECKED: results dates." in surveillance.check("ABC", "2026-01-05", tmp_path)["warn"]
