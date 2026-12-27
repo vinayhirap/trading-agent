@@ -257,7 +257,7 @@ def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dic
     return books
 
 
-def summary(book: dict, capital: float) -> dict:
+def summary(book: dict, capital: float, market: pd.Series | None = None) -> dict:
     closed = sorted((t for t in book["trades"] if t["exit_date"] is not None), key=lambda t: t["exit_date"])
     equity = peak = capital
     drawdown = 0.0
@@ -268,13 +268,21 @@ def summary(book: dict, capital: float) -> dict:
     n = len(closed)
     net = sum(t["net"] for t in closed)
     span = (max(t["exit_date"] for t in closed) - min(t["entry_date"] for t in closed)).days if n else 0
+    nifty = None
+    if n:
+        from src.integrations.benchmark import hold_return
+        nifty = hold_return(market, min(t["entry_date"] for t in closed), closed[-1]["exit_date"], capital)
     if n < 50 or span < 90:
         verdict = f"NOT ENOUGH DATA ({n}/50 closed trades, {span}/90 days)"
     elif net <= 0:
         verdict = "FAILED: loses money after costs"
+    elif nifty is None:
+        verdict = "positive after costs; NIFTY 50 history is missing, so not compared"
+    elif net / capital <= nifty:
+        verdict = "FAILED: holding NIFTY 50 did better"
     else:
-        verdict = "positive after costs; still to be compared with NIFTY 50"
-    return {"closed": n, "open": len(book["trades"]) - n, "skipped": len(book["skipped"]),
+        verdict = "beats NIFTY 50 after costs on paper; not proof it will continue"
+    return {"return": net / capital, "nifty": nifty, "closed": n, "open": len(book["trades"]) - n, "skipped": len(book["skipped"]),
             "win_rate": sum(t["net"] > 0 for t in closed) / n if n else 0.0,
             "expectancy": net / n if n else 0.0, "net": net,
             "charges": sum(t["charges"] for t in closed), "max_drawdown": drawdown, "verdict": verdict}
@@ -299,9 +307,13 @@ def report(alerts: list[dict], limits: Limits, nse_dir: Path = NSE_DIR, data_dir
         return "No NSE daily store. Run win\\nse_sync.ps1 first."
     daily = f"daily prices to {as_of:%d %b %Y}" if as_of is not None else "no NSE daily store"
     lines = [f"Forward test, {daily}, capital Rs {limits.capital:,.0f}"]
+    from src.integrations import benchmark
+    market = benchmark.load(data_dir or benchmark.DATA_DIR)
     for name, book in sorted(books.items()):
-        s = summary(book, limits.capital)
+        s = summary(book, limits.capital, market)
+        against = "not compared" if s["nifty"] is None else f"{s['nifty']:+.1%}"
         lines += ["", name, f"  {s['verdict']}",
+                  f"  return on capital {s['return']:+.1%}, NIFTY 50 same dates {against}",
                   f"  closed {s['closed']}, open {s['open']}, skipped {s['skipped']}",
                   f"  win rate {s['win_rate']:.0%}, expectancy Rs {s['expectancy']:,.2f}, "
                   f"net Rs {s['net']:,.0f}, charges Rs {s['charges']:,.0f}, "

@@ -17,6 +17,7 @@ from fastapi.responses import PlainTextResponse
 from loguru import logger
 
 from src.integrations import alerts as store
+from src.integrations import benchmark
 from src.integrations import forward
 from src.integrations import intraday
 from src.integrations import surveillance
@@ -111,6 +112,10 @@ def create_app(secret: str | None = None, data_dir: Path = store.DATA_DIR, nse_d
                     logger.info(f"NSE lists: {status}")
                 except Exception as e:
                     logger.warning(f"NSE lists not refreshed: {type(e).__name__}")
+                try:
+                    benchmark.refresh(data_dir)
+                except (Exception, SystemExit) as e:
+                    logger.warning(f"NIFTY 50 history not refreshed: {type(e).__name__}")
                 time.sleep(6 * 3600)
         threading.Thread(target=keep_fresh, daemon=True).start()
 
