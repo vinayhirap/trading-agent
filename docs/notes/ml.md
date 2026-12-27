@@ -100,3 +100,14 @@ Do not tune the stop until a horizon passes: that would fit the rule to the answ
 
 Ridge, LambdaRank and a small neural net ranked worse on the rule. XGBoost's 1-year edge did not hold from 2020.
 No model was changed. DoubleEnsemble, sequence models and new inputs were not tested.
+
+## DoubleEnsemble (27 Dec 2026)
+`research/double_ensemble.py`, a compact three-member version, same rule and data as the comparison above.
+
+| Horizon | IC to 2019 / from 2020 | LightGBM (current) | Outcome |
+|---|---|---|---|
+| 2 weeks | 0.103 / 0.066 | 0.109 / 0.071 | LightGBM |
+| 3 months | 0.163 / 0.082 | 0.167 / 0.085 | LightGBM |
+| 1 year | 0.201 / 0.087 | 0.200 / 0.095 | ahead by 0.001 to 2019, behind from 2020 |
+
+No model was changed. Still untested: sequence models, and dated quarterly results as inputs.
