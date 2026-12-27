@@ -59,7 +59,7 @@ const save = () => { try { localStorage.setItem("watchlist", JSON.stringify(list
 
 /* ── Account ─────────────────────────────────────────────────── */
 const livePrice = p => { const m = Market.prices[p.symbol]; return p.price != null && m && m.raw === m.display ? m.display : p.price; };
-const stalePos = p => p.price == null || feedAge(p.symbol) > STALE_AFTER;
+const stalePos = p => p.price == null || isStale(p.symbol);
 
 function paintAccount() {
   if (!data) return;
@@ -71,7 +71,7 @@ function paintAccount() {
     if (pnl == null) unknown++; else open += pnl;
     const gap = px != null && p.stop ? (px - p.stop) / px * 100 : null;
     return `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(p.symbol)}">${esc(p.symbol)}</a></td><td class="r">${p.quantity}</td>
-      <td class="r">${num(p.entry)}</td><td class="r ${stalePos(p) ? "dim" : ""}">${px == null ? "no price" : num(px) + (stalePos(p) ? " (stale)" : "")}</td>
+      <td class="r">${num(p.entry)}</td><td class="r ${stalePos(p) ? "dim" : ""}">${px == null ? "no price" : num(px) + (isClosed(p.symbol) ? " (last close)" : stalePos(p) ? " (stale)" : "")}</td>
       <td class="r ${tone(pnl)}">${pnl == null ? "unknown" : signed(pnl, 2)}</td>
       <td class="r">${p.stop ? num(p.stop) : "—"}${gap == null ? "" : ` <span class="${gap <= 1 ? "dn" : "dim"}">${num(gap, 1)}% away</span>`}</td>
       <td class="r">${p.target ? num(p.target) : "—"}</td><td class="r">${p.days_held ?? "—"}</td>
@@ -170,9 +170,9 @@ function paintLive() {
     el.className = "r " + (c == null ? "dim" : tone(c));
   });
   document.querySelectorAll("[data-age]").forEach(el => {
-    const a = feedAge(el.dataset.age);
-    el.textContent = a === Infinity ? "no data" : a < 2 ? "now" : a < 120 ? Math.round(a) + " s" : a < 7200 ? Math.round(a / 60) + " min" : Math.round(a / 3600) + " h";
-    el.classList.toggle("dn", a !== Infinity && a > STALE_AFTER);
+    const a = feedAge(el.dataset.age), shut = isClosed(el.dataset.age);
+    el.textContent = a === Infinity ? "no data" : shut ? "last close" : a < 2 ? "now" : a < 120 ? Math.round(a) + " s" : a < 7200 ? Math.round(a / 60) + " min" : Math.round(a / 3600) + " h";
+    el.classList.toggle("dn", a !== Infinity && isStale(el.dataset.age));
   });
 }
 
@@ -202,7 +202,7 @@ $("add").onchange = () => { if ($("add").value) { list = [...list, $("add").valu
 async function loadContext() {
   const [r, f, e] = await Promise.all([api("/api/regime?symbol=NIFTY50"), api("/api/fii-dii"), api("/api/events")]);
   $("regime").innerHTML = r.ok
-    ? `<b>${esc(r.regime.regime.replace(/_/g, " "))}</b><br>ADX ${num(r.regime.features.adx, 1)} · RSI ${num(r.regime.features.rsi_14, 1)}<br>${esc(r.regime.description)}`
+    ? `<b>${esc(r.regime.regime.replace(/_/g, " "))}</b><br>ADX ${num(r.regime.features.adx, 1)} · RSI ${num(r.regime.features.rsi_14, 1)}`
     : "Not available.";
   const t = f.ok && f.data.today;
   $("fii").innerHTML = t && (t.fii_net || t.dii_net)

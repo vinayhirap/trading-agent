@@ -18,7 +18,7 @@ async function load() {
   if (!d.ok) { $("out").innerHTML = `<div class="card empty">No reading for ${esc(sym)}: not enough daily price history was returned. Try again when the data source responds.</div>`; return; }
   const r = d.regime, f = r.features;
   const list = (title, items, cls) => `<div class="card"><div class="card-hd">${title}</div>${items.length ? items.map(i => `<div class="${cls}">${esc(i)}</div>`).join("") : `<span class="dim">None</span>`}</div>`;
-  $("out").innerHTML = `<div class="card" style="margin-bottom:14px"><div style="font-size:24px;font-weight:700">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div></div>
+  $("out").innerHTML = `<div class="card" style="margin-bottom:14px"><div style="font-size:24px;font-weight:700">${esc(r.regime.replace(/_/g, " "))}</div></div>
     <div class="kpi-row">${[["ADX", num(f.adx, 1)], ["RSI 14", num(f.rsi_14, 1)], ["ATR ratio", num(f.atr_ratio, 3)], ["Confidence of the rule", num(r.confidence * 100, 0) + "%"],
       ["Signal multiplier", num(r.signal_multiplier) + "×"], ["Size multiplier", num(r.size_multiplier) + "×"], ["Stop multiplier", num(r.sl_multiplier) + "×"]]
       .map(([k, v]) => `<div class="kpi"><div class="kpi-lbl">${k}</div><div class="kpi-val">${v}</div></div>`).join("")}</div>
