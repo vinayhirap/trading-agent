@@ -88,3 +88,15 @@ seen, so it changes no verdict and is never auto-selected. It is tracked in `dat
 | 1 year | 3.7% | 38.6% | about 11.6% |
 
 Do not tune the stop until a horizon passes: that would fit the rule to the answer.
+
+## Model comparison (27 Dec 2026, history to 26 Oct 2026)
+`research/model_compare.py`; rule fixed before running: winner = highest mean rank IC on 2012-2019.
+
+| Horizon | Winner | IC to 2019 / from 2020 | LightGBM (current) |
+|---|---|---|---|
+| 2 weeks | LightGBM | 0.109 / 0.071 | same |
+| 3 months | LightGBM | 0.167 / 0.085 | same |
+| 1 year | XGBoost | 0.202 / 0.091 | 0.200 / 0.095 |
+
+Ridge, LambdaRank and a small neural net ranked worse on the rule. XGBoost's 1-year edge did not hold from 2020.
+No model was changed. DoubleEnsemble, sequence models and new inputs were not tested.
