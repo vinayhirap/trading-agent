@@ -350,6 +350,7 @@ class PaperBroker:
             "quantity":      qty,
             "entry_price":   round(price, 4),
             "stop_loss":     order.stop_loss,
+            "initial_stop":  (old or {}).get("initial_stop", order.stop_loss),
             "target_price":  order.target_price,
             "side":          "BUY",
             "entry_charges": charges + (old or {}).get("entry_charges", 0.0),
@@ -362,7 +363,12 @@ class PaperBroker:
         share = quantity / pos["quantity"]
         entry_charges = pos.get("entry_charges", 0.0) * share
         pnl = (fill_price - pos["entry_price"]) * quantity - charges - entry_charges
+        # rupees put at risk when bought, so a result can be read as a multiple of it (R)
+        first_stop = pos.get("initial_stop") or 0
+        risk = (pos["entry_price"] - first_stop) * quantity + entry_charges \
+            + leg_charges(first_stop, quantity, "SELL")["total"] if 0 < first_stop < pos["entry_price"] else None
         self.portfolio.closed_trades.append({
+            "risk_rs": None if risk is None else round(risk, 2),
             "symbol": symbol, "side": "BUY", "quantity": quantity,
             "entry_price": pos["entry_price"], "exit_price": fill_price,
             "pnl": round(pnl, 2), "pnl_pct": round(pnl / (pos["entry_price"] * quantity) * 100, 2),

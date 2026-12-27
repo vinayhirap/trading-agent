@@ -1,57 +1,113 @@
 {% extends "base.html" %}
 {% block title %}Today{% endblock %}
 {% block extra_css %}
-.today-box{margin-top:14px}.today-box td{vertical-align:top;white-space:normal}
-.bad{color:var(--red)}.good{color:var(--green)}.warn{color:var(--gold)}
+.today-box{margin-top:14px}.today-box td{vertical-align:middle}.today-box td.wrap{white-space:normal}
+.today-warn{color:var(--gold);margin:2px 0}
 {% endblock %}
 {% block content %}
-<div class="page-hd"><div><div class="page-title">Today</div>
-  <div class="page-sub">The daily review made by win\today.ps1. It is a saved file, not a live feed.</div></div></div>
-<div id="out" aria-live="polite">Loading…</div>
+<div class="page-hd">
+  <div><div class="page-title">Today</div>
+    <div class="page-sub">Your paper account now, and the last market scan. Paper only.</div></div>
+  <div class="page-actions">
+    <span class="dim" id="td-made" style="font-size:12px"></span>
+    <button class="btn btn-primary btn-sm" id="td-scan">Scan market</button>
+  </div>
+</div>
+<div id="td-msg" class="dim" aria-live="polite">Loading…</div>
+<div id="td-out"></div>
 {% endblock %}
 {% block extra_js %}
 <script>
-const table = (head, rows) => rows.length ? `<div class="tbl-wrap"><table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${
-  rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>` : '<p class="dim">None.</p>';
+{
+const list = (head, rows, empty = "None.") => rows.length
+  ? `<div class="tbl-wrap"><table><thead><tr>${head.map(h => `<th class="${h[1] || ""}">${h[0]}</th>`).join("")}</tr></thead><tbody>${
+      rows.map(r => `<tr>${r.map((c, i) => `<td class="${head[i][1] || ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+  : `<p class="dim">${empty}</p>`;
 const box = (title, body) => `<div class="card today-box"><div class="card-hd">${title}</div>${body}</div>`;
-function chart(v, stop) {
-  const lo = Math.min(...v, stop), hi = Math.max(...v, stop), y = p => (58 - (p - lo) / (hi - lo || 1) * 56).toFixed(1);
-  const pts = v.map((p, i) => `${(i / (v.length - 1) * 200).toFixed(1)},${y(p)}`).join(" ");
-  return `<svg width="200" height="60" role="img" aria-label="Recent closes, red line is the stop"><polyline fill="none" stroke="#6aa5ff" points="${pts}"/>
-    <line x1="0" x2="200" y1="${y(stop)}" y2="${y(stop)}" stroke="#f2707a" stroke-dasharray="4"/></svg>`;
+const kpi = (label, value, sub = "", cls = "") =>
+  `<div class="kpi"><div class="kpi-lbl">${label}</div><div class="kpi-val ${cls}">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+const money = v => `<span class="${tone(v)}">${signed(v, 2)}</span>`;
+
+function spark(values, stop) {
+  if (!values || values.length < 2) return "—";
+  const lo = Math.min(...values, stop), hi = Math.max(...values, stop);
+  const y = p => (38 - (p - lo) / (hi - lo || 1) * 36).toFixed(1);
+  const pts = values.map((p, i) => `${(i / (values.length - 1) * 160).toFixed(1)},${y(p)}`).join(" ");
+  return `<svg width="160" height="40" role="img" aria-label="Last ${values.length} closes, red line is the stop">
+    <polyline fill="none" stroke="#6aa5ff" points="${pts}"/><line x1="0" x2="160" y1="${y(stop)}" y2="${y(stop)}" stroke="#f2707a" stroke-dasharray="4"/></svg>`;
 }
-(async () => {
-  const out = document.getElementById("out");
-  let d;
-  try {
-    const r = await fetch("/static/today/today.json", {cache: "no-store"});
-    if (!r.ok) throw 0;
-    d = await r.json();
-  } catch (e) { out.textContent = "No data yet. Run win\\today.ps1, then reload."; return; }
-  const m = d.market, j = d.journal, t = d.tested;
-  let html = `<p class="dim">Made ${esc(d.made)}. Prices: Yahoo daily${d.rule ? " and the local NSE store" : ""}. Not live.</p>`;
-  if (d.notes.length) html += box("Warnings", d.notes.map(n => `<p class="warn">${esc(n)}</p>`).join(""));
-  html += box("Market", m ? `NIFTY 50 closed at ${esc(m.nifty)} on ${esc(m.date)}, <b class="${m.uptrend ? "good" : "bad"}">${
-    m.uptrend ? "above" : "below"}</b> its 200-day average (${esc(m.avg200)}).` : '<span class="bad">No market data.</span>');
-  html += box("Candidates", (d.blocked ? `<p class="bad">${esc(d.blocked)}</p>` : "") + (d.rule
-    ? table(["Share", "Last close", "Stop", "Qty", "Loss at stop", "Last 120 days"], d.candidates.map(c =>
-        [esc(c.symbol), "₹" + c.close, "₹" + c.stop, c.quantity, "₹" + c.loss_at_stop_rs, chart(c.chart, c.stop)]))
-      + `<p class="dim">Rule: ${esc(d.rule)}. It passed a backtest, which does not promise a profit. Paper trade only.</p>`
-    : '<p class="warn">No rule has passed, so no share is suggested.</p>'));
-  html += box("Tests", t ? table(["Rule", "Result", "CAGR", "NIFTY", "Max fall", "Trades"], t.rules.map(r => [esc(r.rule),
-      r.passed ? '<span class="good">Passed</span>' : `<span class="bad">Failed</span><div class="dim">${r.reasons.map(esc).join("; ")}</div>`,
+
+function render(d) {
+  const l = d.limits, j = d.journal, m = d.market, t = d.tested;
+  let html = d.warnings.length ? box("Check these first", d.warnings.map(w => `<p class="today-warn">${esc(w)}</p>`).join("")) : "";
+  html += `<div class="kpi-row" style="margin-top:14px">${
+    kpi("Cash", rupees(l.cash), `of ${rupees(l.capital)} capital`)}${
+    kpi("Positions", `${l.positions} of ${l.max_positions}`)}${
+    kpi("Loss if all stops hit", rupees(l.open_risk), `limit ${rupees(l.max_open_risk)}`, l.open_risk > l.max_open_risk ? "dn" : "")}${
+    kpi("Realised today", signed(l.realized_today), `stop at -${rupees(l.daily_loss_limit)}`, tone(l.realized_today))}${
+    kpi("New entries", d.blocked ? "Blocked" : d.unchecked ? "Waiting" : "Within limits",
+      d.blocked ? "" : d.unchecked ? "needs live prices" : `up to ${rupees(l.risk_per_trade)} risk each`, d.blocked || d.unchecked ? "dn" : "up")}</div>`;
+
+  html += box("Open paper positions", list(
+    [["Share", "ui"], ["Qty", "r"], ["Entry", "r"], ["Price", "r"], ["If sold now", "r"], ["Stop", "r"], ["Above stop", "r"], ["Target", "r"], ["Days", "r"], [""]],
+    d.positions.map(p => [esc(p.symbol), p.quantity, rupees(p.entry, 2),
+      p.price === null ? '<span class="dim">no price</span>' : rupees(p.price, 2) + (p.stale ? ' <span class="dim">(old)</span>' : ""),
+      p.net === null ? "—" : money(p.net), rupees(p.stop, 2),
+      p.to_stop_pct === null ? "—" : `<span class="${p.to_stop_pct <= 0 ? "dn" : ""}">${num(p.to_stop_pct)}%</span>`,
+      rupees(p.target, 2), p.days ?? "—",
+      `${p.note ? `<span class="dn">${esc(p.note)}</span> ` : ""}<a class="btn btn-ghost btn-sm" href="/trade?sym=${encodeURIComponent(p.symbol)}&side=SELL">Sell</a>`])));
+
+  html += box("Market", m
+    ? `NIFTY 50 closed at <b>${num(m.nifty)}</b> on ${esc(m.date)}, <b class="${m.uptrend ? "up" : "dn"}">${m.uptrend ? "above" : "below"}</b> its 200-day average (${num(m.avg200)}).`
+    : '<span class="dim">Not scanned yet. Press "Scan market".</span>');
+
+  const none = d.blocked ? `<span class="dn">${esc(d.blocked)}</span>`
+    : !d.scan ? "Not scanned yet." : d.scan.old ? "The scan is out of date. Scan again."
+    : !d.rule ? "No rule has passed its test, so no share is suggested." : "The rule found nothing that fits your limits.";
+  html += box("Candidates", list(
+    [["Share", "ui"], ["Last close", "r"], ["Stop", "r"], ["Qty", "r"], ["Cost", "r"], ["Loss at stop", "r"], ["Last 120 days"], [""]],
+    d.candidates.map(c => [esc(c.symbol), rupees(c.close, 2), rupees(c.stop, 2), c.quantity, rupees(c.cost_rs), rupees(c.loss_at_stop_rs),
+      spark(c.chart, c.stop),
+      PAPER_SYMS.includes(c.symbol) ? `<a class="btn btn-ghost btn-sm" href="/trade?sym=${encodeURIComponent(c.symbol)}&side=BUY&sl=${c.stop}">Order ticket</a>`
+        : '<span class="dim">Not in the order ticket</span>']), none)
+    + (d.candidates.length ? `<p class="dim">Rule: ${esc(d.rule)}. Quantities fit all of these together. A passed backtest does not promise a profit.</p>` : ""));
+
+  html += box("Ready for real money?", `<p class="${j.ready ? "up" : "dn"}"><b>${j.ready ? "Paper criteria met." : "No."}</b></p>`
+    + list([["Check", "wrap"], ["Met"]], Object.entries(j.checks).map(([n, ok]) => [esc(n), ok ? '<span class="up">Yes</span>' : '<span class="dn">No</span>'])));
+
+  const stat = v => v === null ? "—" : v;
+  html += box("Journal", `<div class="kpi-row">${
+    kpi("Closed trades", j.closed, `over ${j.days} days`)}${kpi("Net after charges", signed(j.net_rs, 2), "", tone(j.net_rs))}${
+    kpi("Win rate", j.win_rate === null ? "—" : j.win_rate + "%")}${kpi("Average win / loss", `${rupees(j.avg_win)} / ${rupees(j.avg_loss)}`)}${
+    kpi("Expectancy", signed(j.expectancy_rs, 2), "per trade", tone(j.expectancy_rs))}${kpi("Profit factor", stat(j.profit_factor))}${
+    kpi("Average R", stat(j.avg_r), `${j.r_trades} trades`)}${kpi("Worst fall", j.max_drawdown_pct + "%")}</div>`
+    + list([["Date", "ui"], ["Share"], ["Qty", "r"], ["Entry", "r"], ["Exit", "r"], ["Net", "r"], ["R", "r"]],
+      j.recent.map(x => [esc(x.date), esc(x.symbol), x.quantity, rupees(x.entry_price, 2), rupees(x.exit_price, 2), money(x.pnl),
+        x.risk_rs ? num(x.pnl / x.risk_rs) : "—"]), "No closed trades yet."));
+
+  html += box("Rule tests", t ? list(
+    [["Rule", "ui"], ["Result", "wrap"], ["Per year", "r"], ["NIFTY", "r"], ["Max fall", "r"], ["Trades", "r"]],
+    t.rules.map(r => [esc(r.rule), r.passed ? '<span class="up">Passed</span>'
+      : `<span class="dn">Failed</span><div class="dim">${r.reasons.map(esc).join("; ")}</div>`,
       r.cagr + "%", r.nifty + "%", r.drawdown + "%", r.trades]))
       + `<p class="dim">Run ${esc(t.when)} on ${esc(t.source)} data to ${esc(t.data_to)}. Settings ever tried: ${esc(t.settings_ever_tried)}.</p>`
-    : '<p class="dim">Not tested yet. Run win\\baselines.ps1.</p>');
-  html += box("Open paper positions", table(["Share", "Qty", "Entry", "Stop"],
-    d.positions.map(p => [esc(p.symbol), p.quantity, "₹" + p.entry, "₹" + p.stop])));
-  html += box("Ready for real money?", `<p class="${j.ready ? "good" : "bad"}"><b>${j.ready ? "Paper criteria met." : "No."}</b></p>`
-    + table(["Check", "Met"], Object.entries(j.checks).map(([n, ok]) => [esc(n), ok ? '<span class="good">Yes</span>' : '<span class="bad">No</span>']))
-    + `<p>${j.closed} closed trades over ${j.days} days. Net ₹${j.net_rs}. Expectancy ${j.expectancy_rs === null ? "none yet" : "₹" + j.expectancy_rs}. Worst fall ${j.max_drawdown_pct}%.</p>`);
-  html += box("Journal", table(["Date", "Share", "Qty", "Entry", "Exit", "Net"], j.recent.map(x =>
-    [esc(x.date), esc(x.symbol), x.quantity, "₹" + x.entry_price, "₹" + x.exit_price,
-     `<span class="${x.pnl > 0 ? "good" : "bad"}">₹${x.pnl}</span>`])));
-  out.innerHTML = html;
-})();
+    : '<p class="dim">Not tested yet. Run win\\baselines.ps1, then scan.</p>');
+  $("td-out").innerHTML = html;
+}
+
+async function load() {
+  const res = await api("/api/today");
+  if (!res.ok) { $("td-msg").textContent = res.error || "The server did not answer"; return; }
+  $("td-msg").textContent = res.scan_error ? "Last scan failed: " + res.scan_error : "";
+  $("td-msg").className = res.scan_error ? "dn" : "dim";
+  $("td-scan").disabled = res.scanning;
+  $("td-scan").textContent = res.scanning ? "Scanning…" : "Scan market";
+  $("td-made").textContent = res.data.scan ? "Scanned " + res.data.scan.made : "Never scanned";
+  render(res.data);
+}
+$("td-scan").onclick = async () => { $("td-scan").disabled = true; await api("/api/today/scan", "POST"); await load(); };
+load();
+every(10000, load);
+}
 </script>
 {% endblock %}

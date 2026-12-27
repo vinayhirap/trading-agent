@@ -175,8 +175,10 @@ setInterval(paintSignal, 5000);   // levels need a live price, which may arrive 
   if (PAPER_SYMS.includes(q.get("sym"))) $("t-sym").value = q.get("sym");
   setSymbol();
   setSide(q.get("side") === "SELL" ? "SELL" : "BUY");
+  const known = !q.get("sym") || PAPER_SYMS.includes(q.get("sym"));
+  if (!known) toast(`${q.get("sym")} cannot be paper traded here.`, "err");
   for (const [key, id] of [["sl", "t-sl"], ["target", "t-target"]])
-    if (parseFloat(q.get(key)) > 0) $(id).value = parseFloat(q.get(key)).toFixed(2);
+    if (known && parseFloat(q.get(key)) > 0) $(id).value = parseFloat(q.get(key)).toFixed(2);
   preview();
   every(15000, loadOrders);
 })();

@@ -1,12 +1,13 @@
 """
-Refresh the Today page: missed stops, market trend, candidates from a PASSED rule, paper journal.
+Scan the market for the Today page: missed stops, market trend, candidates from a PASSED rule, paper journal.
 
     python scripts/today.py                  # reports missed stops, changes nothing
     python scripts/today.py --apply-missed   # also closes those paper positions
-Then open http://127.0.0.1:8010/static/today/index.html
+The page's "Scan market" button runs this too (never with --apply-missed).
 """
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -22,7 +23,6 @@ from config.settings import settings
 from scripts._data import daily, quiet
 from src.execution.paper_broker import PaperBroker
 from src.research import today as view
-from src.risk.protections import entry_block
 
 IST = ZoneInfo("Asia/Kolkata")
 OUT = ROOT / "web" / "static" / "today" / "today.json"
@@ -54,13 +54,16 @@ def main():
     bars = {s: quoted_bars(s) for s in PaperBroker(initial_capital=capital).portfolio.positions}
     broker = PaperBroker(initial_capital=capital)     # reload: the download is slow and the dashboard may trade
     notes += [f"No daily prices for {s}: its stop was not checked." for s, df in bars.items() if df.empty]
-    missed = broker.missed_exits(bars, apply=args.apply_missed)
-    for m in missed:
+    missed = []
+    for m in broker.missed_exits(bars, apply=args.apply_missed):
         price = f"at Rs {m['price']}" if m["price"] else ""
         state = "closed in the paper ledger" if args.apply_missed and m["price"] else "STILL OPEN in the ledger"
-        notes.append(f"{m['symbol']}: {m['note']} on {m['date']} {price} ({state}).")
+        missed.append({"symbol": m["symbol"],
+                       "text": f"{m['symbol']}: {m['note']} on {m['date']} {price} ({state})."})
 
     market = daily("NIFTY50", 800)
+    if market.empty and OUT.exists():
+        sys.exit("No market data (check the connection). The last scan was kept.")
     report = json.loads(REPORT.read_text()) if REPORT.exists() else None
     passed = [r for r in report["results"] if r["passed"]] if report and report["source"] == "nse" else []
     found, rule = [], None
@@ -72,16 +75,11 @@ def main():
         if market.empty or data_to < market.index[-1]:
             notes.append(f"NSE store ends {data_to.date()}. Run win\\nse_sync.ps1; no candidates until then.")
         else:
-            found = view.candidates(data, rule, broker.portfolio, capital, today,
-                                    settings.MAX_RISK_PER_TRADE, settings.MAX_OPEN_POSITIONS,
-                                    settings.MAX_PORTFOLIO_RISK)
+            found = view.ranked(data, rule, set(broker.portfolio.positions))
 
-    stale = market.empty or (today - market.index[-1].date()) > timedelta(days=5)
-    if stale:
+    if market.empty or (today - market.index[-1].date()) > timedelta(days=5):
         notes.append("Market data is missing or more than 5 days old.")
         found = []
-    p = broker.portfolio
-    block = entry_block(p.closed_trades, p.initial_capital, "", today, p.dd_reviewed)
     out = {
         "made": datetime.now(IST).strftime("%d %b %Y %H:%M IST"),
         "market": None if market.empty else view.regime(market["close"]),
@@ -93,17 +91,16 @@ def main():
                        "cagr": r["default"]["cagr_pct"], "nifty": r["default"]["nifty"]["cagr_pct"],
                        "drawdown": r["default"]["max_drawdown_pct"], "trades": r["default"]["trades"]}
                       for r in report["results"]]},
-        "blocked": block,
-        "candidates": found,
-        "positions": [{"symbol": s, "quantity": x["quantity"], "entry": x["entry_price"],
-                       "stop": x.get("stop_loss")} for s, x in p.positions.items()],
-        "journal": view.journal(p, today, bool(passed)),
+        "ranked": found,
+        "missed": missed,
         "notes": notes,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(out, indent=2))
-    print("\n".join(notes) or "No warnings.")
-    print(f"Candidates: {len(found)}. Page: http://127.0.0.1:8010/static/today/index.html")
+    part = OUT.with_name(OUT.name + ".part")           # the page may be reading it
+    part.write_text(json.dumps(out, indent=2))
+    os.replace(part, OUT)
+    print("\n".join(notes + [m["text"] for m in missed]) or "No warnings.")
+    print(f"Candidates before money limits: {len(found)}. Page: http://127.0.0.1:8010/today")
 
 
 if __name__ == "__main__":

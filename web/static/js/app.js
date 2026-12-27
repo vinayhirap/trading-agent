@@ -164,7 +164,8 @@ async function paintRisk() {
   const room = Math.max(0, r.daily_loss_limit + Math.min(0, r.realized_today));
   cell("rk-pos", `${r.open_positions} of ${r.max_positions}`, r.open_positions >= r.max_positions ? "warn" : "");
   cell("rk-day", signed(r.realized_today), r.realized_today < 0 ? "bad" : "");
-  cell("rk-room", r.entries_blocked ? "used up, no new entries" : rupees(room), r.entries_blocked ? "bad" : "");
+  cell("rk-room", r.unchecked ? "needs live prices" : r.entries_blocked ? "used up, no new entries" : rupees(room),
+       r.unchecked ? "warn" : r.entries_blocked ? "bad" : "");
   cell("rk-open", rupees(r.open_risk) + (r.unpriced.length ? ` (${r.unpriced.length} unpriced)` : ""), r.unpriced.length ? "warn" : "");
 }
 

@@ -788,6 +788,7 @@ async def api_risk():
             "realized_today": round(snap["realized_today"], 2),
             "daily_loss_limit": round(limit, 2),
             "entries_blocked": loss is None or loss <= -limit,
+            "unchecked": loss is None,
             "open_risk": round(open_risk(held), 2),
             "unpriced": [p["symbol"] for p in snap["positions"] if not p["priced"]],
         }
@@ -1773,6 +1774,9 @@ app.include_router(api)
 
 from src.portfolio.web import router as holdings_router  # noqa: E402
 app.include_router(holdings_router)
+
+from src.research.today_web import router as today_router  # noqa: E402
+app.include_router(today_router)
 
 from src.research_ui import router as research_router  # noqa: E402
 app.include_router(research_router)
