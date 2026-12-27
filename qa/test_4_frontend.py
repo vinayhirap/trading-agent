@@ -239,6 +239,7 @@ def place(page, side, price=None, qty=None, stop=None):
     page.click("#place")
     if not page.inner_text("#place").startswith("Confirm"):
         return toast_text(page)
+    page.wait_for_timeout(800)   # a person reads before confirming; faster presses are ignored
     page.click("#place")
     expect(page.locator("#result")).not_to_be_empty()
     return page.inner_text("#result")

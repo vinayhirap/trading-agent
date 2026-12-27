@@ -138,6 +138,8 @@ class PaperBroker:
                                   self.portfolio.dd_reviewed)
             if blocked:
                 raise ValueError(blocked)
+            if order.target_price and order.target_price <= current_price * (1 + self.slippage_pct):
+                raise ValueError("The target must be above the buy price, or left empty.")
 
         # Simulate slippage — buy fills slightly higher, sell slightly lower
         if order.side == OrderSide.BUY:
@@ -351,7 +353,7 @@ class PaperBroker:
             "entry_price":   round(price, 4),
             "stop_loss":     order.stop_loss,
             "initial_stop":  (old or {}).get("initial_stop", order.stop_loss),
-            "target_price":  order.target_price,
+            "target_price":  order.target_price or (old or {}).get("target_price", 0),
             "side":          "BUY",
             "entry_charges": charges + (old or {}).get("entry_charges", 0.0),
             "opened_at":     (old or {}).get("opened_at", datetime.now(timezone.utc).isoformat()),

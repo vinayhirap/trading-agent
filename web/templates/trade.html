@@ -5,6 +5,8 @@
 .side button{background:var(--bg);border:1px solid var(--border-2);border-radius:var(--r-sm);color:var(--txt-2);padding:10px;font-weight:700}
 #btn-buy[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#06130e}
 #btn-sell[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#1a0507}
+[hidden]{display:none!important}
+.quick{display:flex;gap:6px;margin-top:6px}.quick button{flex:1}
 .quote{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
 .quote strong{font-size:26px}
 .line{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px}
@@ -19,20 +21,24 @@
       <button type="button" id="btn-sell" aria-pressed="false">Sell (exit)</button>
     </div>
     <div class="fg"><label class="lbl" for="t-sym">Share</label><select class="sel" id="t-sym" style="width:100%"></select></div>
-    <div class="quote"><strong id="quote">—</strong><span class="dim" id="quote-age"></span></div>
+    <div class="quote"><strong id="quote">—</strong><span><span class="dim" id="quote-age"></span> <button type="button" class="btn btn-ghost btn-sm" id="follow" hidden>Follow live</button></span></div>
+    <p class="dim" id="held" style="margin:-6px 0 12px" hidden></p>
     <div class="g2">
-      <div class="fg"><label class="lbl" for="t-price">Price ₹ <button type="button" class="btn btn-ghost btn-sm" id="follow" hidden>Follow live</button></label><input class="inp" id="t-price" type="number" step="0.05" min="0"></div>
+      <div class="fg"><label class="lbl" for="t-price">Price ₹</label><input class="inp" id="t-price" type="number" step="0.05" min="0"></div>
       <div class="fg"><label class="lbl" for="t-qty">Quantity</label><input class="inp" id="t-qty" type="number" min="1" step="1" value="1"></div>
     </div>
     <div class="g2" id="stops">
-      <div class="fg"><label class="lbl" for="t-sl">Stop-loss ₹</label><input class="inp" id="t-sl" type="number" step="0.05" min="0"></div>
-      <div class="fg"><label class="lbl" for="t-target">Target ₹ (optional)</label><input class="inp" id="t-target" type="number" step="0.05" min="0"></div>
+      <div class="fg"><label class="lbl" for="t-sl">Stop-loss ₹</label><input class="inp" id="t-sl" type="number" step="0.05" min="0"><div class="quick"><button type="button" class="btn btn-ghost btn-sm" data-sl="2">−2%</button><button type="button" class="btn btn-ghost btn-sm" data-sl="3">−3%</button><button type="button" class="btn btn-ghost btn-sm" data-sl="5">−5%</button></div></div>
+      <div class="fg"><label class="lbl" for="t-target">Target ₹ (optional)</label><input class="inp" id="t-target" type="number" step="0.05" min="0"><div class="quick"><button type="button" class="btn btn-ghost btn-sm" data-rr="1.5">1.5R</button><button type="button" class="btn btn-ghost btn-sm" data-rr="2">2R</button><button type="button" class="btn btn-ghost btn-sm" data-rr="3">3R</button></div></div>
     </div>
     <button type="button" class="btn btn-ghost btn-block" id="size" style="margin-bottom:12px">Set quantity from the risk limit</button>
     <div class="line"><span class="dim">Order value</span><span id="p-value">—</span></div>
     <div class="line"><span class="dim">Charges, buy and sell</span><span id="p-charges">—</span></div>
     <div class="line"><span class="dim">Loss at stop, with charges</span><span class="dn" id="p-risk">—</span></div>
-    <div class="line"><span class="dim">Gain at target, before charges</span><span class="up" id="p-reward">—</span></div>
+    <div class="line"><span class="dim">Gain at target, after charges</span><span id="p-reward">—</span></div>
+    <div class="line"><span class="dim">Reward to risk, after charges</span><span id="p-rr">—</span></div>
+    <div class="line"><span class="dim">Break-even sell price</span><span id="p-even">—</span></div>
+    <div class="line"><span class="dim">Cash free</span><span id="p-cash">—</span></div>
     <button type="button" class="btn btn-block btn-primary" id="place" style="margin-top:14px;padding:12px">Review order</button>
     <p id="result" role="status" style="margin-top:10px"></p>
   </div>
@@ -47,7 +53,7 @@
 {% endblock %}
 {% block extra_js %}
 <script>
-let side = "BUY", following = true, held = {}, armed = null, chargeTimer, lastCharges = "", risk = null;
+let side = "BUY", following = true, held = {}, armed = null, chargeTimer, lastCharges = "", risk = null, positions = {}, capital = 0, charges = null, armedAt = 0;
 const val = id => parseFloat($(id).value) || 0;
 
 $("t-sym").innerHTML = PAPER_SYMS.map(s => `<option>${s}</option>`).join("");
@@ -88,7 +94,7 @@ function onPrice() {
 function preview() {
   const price = val("t-price"), qty = Math.floor(val("t-qty")), target = val("t-target");
   $("p-value").textContent = price && qty ? rupees(price * qty, 2) : "—";
-  $("p-reward").textContent = side === "BUY" && target > price && qty ? rupees((target - price) * qty, 2) : "—";
+  paintNumbers();
   // charges come from the server's cost model; ask at most once per pause in changes
   if (!chargeTimer) chargeTimer = setTimeout(async () => {
     chargeTimer = null;
@@ -97,10 +103,26 @@ function preview() {
     if (key === lastCharges) return;
     lastCharges = key;
     const d = price > 0 && qty > 0 ? await api(`/api/charges?price=${price}&qty=${qty}&sl=${sl}`) : {ok: false};
-    risk = d.ok ? d.risk : null;
+    risk = d.ok ? d.risk : null; charges = d.ok ? d.charges : null;
+    if (!d.ok) lastCharges = "";   // ask again next time
     $("p-charges").textContent = d.ok ? rupees(d.charges, 2) : "—";
-    $("p-risk").textContent = risk == null ? "—" : rupees(risk, 2);
+    paintNumbers();
   }, 400);
+}
+
+function paintNumbers() {
+  const price = val("t-price"), qty = Math.floor(val("t-qty")), target = val("t-target"), sl = val("t-sl");
+  const buy = side === "BUY", known = charges != null && price > 0 && qty > 0, held = positions[$("t-sym").value];
+  const loss = buy && known && sl > 0 && sl < price ? risk : null;
+  const gain = buy && known && target > price ? (target - price) * qty - charges : null;
+  $("p-risk").textContent = loss == null ? "—" : rupees(loss, 2) + (capital ? ` (${(loss / capital * 100).toFixed(1)}% of capital)` : "");
+  $("p-reward").textContent = gain == null ? "—" : rupees(gain, 2);
+  $("p-reward").className = gain > 0 ? "up" : "dn";
+  $("p-rr").textContent = gain == null || !loss ? "—" : `${(gain / loss).toFixed(2)} : 1`;
+  $("p-even").textContent = buy && known ? rupees(price + charges / qty, 2) : "—";
+  $("held").hidden = !held;
+  if (held) $("held").textContent = `You hold ${held.quantity} at ${rupees(held.entry, 2)}, stop ${held.stop_loss ? rupees(held.stop_loss, 2) : "none"}.` +
+    (!buy && price > 0 && qty > 0 ? ` This sale: about ${rupees((price - held.entry) * qty, 2)} before charges.` : "");
 }
 
 function paintSignal() {
@@ -118,6 +140,9 @@ function paintSignal() {
 async function loadOrders() {
   const d = await api("/api/portfolio");
   if (!d.ok || d.portfolio.error) { $("orders").innerHTML = `<div class="empty">Paper account unavailable.</div>`; return; }
+  positions = Object.fromEntries(d.portfolio.positions.map(p => [p.symbol, p]));
+  capital = d.portfolio.capital;
+  $("p-cash").textContent = rupees(d.portfolio.cash, 2);
   held = Object.fromEntries(d.portfolio.positions.map(p => [p.symbol, p.quantity]));
   const rows = d.portfolio.recent_trades.slice(0, 8);
   $("orders").innerHTML = rows.length ? `<table><thead><tr><th>Share</th><th>Side</th><th class="r">Qty</th><th class="r">Fill</th><th>When</th></tr></thead><tbody>${rows.map(t =>
@@ -131,13 +156,16 @@ $("place").onclick = async () => {
   const sym = $("t-sym").value, price = val("t-price"), qty = Math.floor(val("t-qty")), sl = val("t-sl"), target = val("t-target");
   if (!armed) {
     const problem = !(price > 0) ? "Enter a price." : qty < 1 ? (side === "SELL" ? `You hold no ${sym} on paper.` : "Enter a quantity.")
-      : side === "BUY" && !(sl > 0 && sl < price) ? "Enter a stop-loss below the price." : "";
+      : side === "BUY" && !(sl > 0 && sl < price) ? "Enter a stop-loss below the price."
+      : side === "BUY" && target && target <= price ? "The target must be above the price, or empty." : "";
     if (problem) { toast(problem, "err"); return; }
     $("place").textContent = `Confirm: ${side.toLowerCase()} ${qty} ${sym} at ${rupees(price, 2)}`;
     $("place").className = "btn btn-block " + (side === "BUY" ? "btn-green" : "btn-red");
     armed = setTimeout(disarm, 6000);
+    armedAt = Date.now();
     return;
   }
+  if (Date.now() - armedAt < 700) return;   // a double-click must not skip the review
   disarm();
   $("place").disabled = true;
   const d = await api("/api/trade/execute", "POST", {symbol: sym, side, quantity: qty, price,
@@ -148,6 +176,13 @@ $("place").onclick = async () => {
   await loadOrders(); paintRisk();
 };
 
+for (const b of document.querySelectorAll("[data-sl], [data-rr]")) b.onclick = () => {
+  const price = val("t-price"), sl = val("t-sl");
+  if (b.dataset.sl) $("t-sl").value = (price * (1 - b.dataset.sl / 100)).toFixed(2);
+  else if (sl > 0 && sl < price) $("t-target").value = (price + b.dataset.rr * (price - sl)).toFixed(2);
+  else return toast("Set a stop-loss first.", "err");
+  disarm(); preview();
+};
 $("btn-buy").onclick = () => setSide("BUY");
 $("btn-sell").onclick = () => setSide("SELL");
 $("t-sym").onchange = setSymbol;

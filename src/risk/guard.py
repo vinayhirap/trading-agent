@@ -4,6 +4,8 @@ Exits are never blocked. Entries are refused unless the worst case is bounded.
 """
 from src.risk.costs import leg_charges, round_trip
 
+SLIPPAGE = 0.0005   # a market buy fills this much above the quote (same as PaperBroker)
+
 
 def open_risk(positions: dict, exclude: str = "") -> float:
     """Rupees lost if every other holding hits its stop, including costs."""
@@ -63,6 +65,7 @@ def check_order(*, side: str, qty: int, price: float, stop_loss: float,
         if stop_loss < held.get("stop_loss", 0):
             return False, f"You cannot lower the stop below Rs {held['stop_loss']:,.2f}."
 
+    price = price * (1 + SLIPPAGE)
     # Worst case for the WHOLE position, because the new stop applies to all of it
     total = held_qty + qty
     avg = (held.get("entry_price", 0) * held_qty + price * qty) / total
@@ -88,6 +91,8 @@ def max_quantity(price: float, stop_loss: float, capital: float, cash: float,
     """Largest quantity (in whole lots) whose worst case fits the risk budget and cash."""
     if not 0 < stop_loss < price or lot < 1:
         return 0
+    if product == "delivery":
+        price = price * (1 + SLIPPAGE)
     qty = int(min(cash / price, capital * max_risk_pct / (price - stop_loss)) // lot) * lot
     while qty > 0:
         risk = (price - stop_loss) * qty + round_trip(price, stop_loss, qty, product)
