@@ -25,7 +25,9 @@ from dataclasses import dataclass
 from loguru import logger
 import yfinance as yf
 
-GROWW_DB = Path("data/groww_portfolio.json")
+from src.portfolio.files import write_json
+
+GROWW_DB = Path(__file__).resolve().parents[2] / "data" / "groww_portfolio.json"
 
 GROWW_NAME_TO_TICKER = {
     "ADANI ENTERPRISES":       "ADANIENT",
@@ -33,13 +35,13 @@ GROWW_NAME_TO_TICKER = {
     "AKASH INFRA-PROJECTS":    "AKASHINFRA",
     "AMBUJA CEMENTS":          "AMBUJACEM",
     "ETERNAL LIMITED":         "ETERNAL",
-    "FSN E COMMERCE VENTURES": "FSN ECOMMERCE",
+    "FSN E COMMERCE VENTURES": "NYKAA",
     "GTL INFRA":               "GTLINFRA",
-    "HSG & URBAN DEV CORPN":   "HSGURBAN",
-    "ICICI PRUDENTIAL AMC":    "ICICIPRULI",
+    "HSG & URBAN DEV CORPN":   "HUDCO",
+    "ICICI PRUDENTIAL AMC":    "ICICIAMC",
     "IDFC FIRST BANK":         "IDFCFIRSTB",
     "INDIAN RAILWAY FIN CORP": "IRFC",
-    "OLA ELECTRIC MOBILITY":   "OLA",
+    "OLA ELECTRIC MOBILITY":   "OLAELEC",
     "WIPRO":                   "WIPRO",
     "YES BANK":                "YESBANK",
 }
@@ -117,8 +119,9 @@ class GrowwConnector:
         if not name:
             return ""
         normalized = self._normalize_name(name)
-        if normalized in GROWW_NAME_TO_TICKER:
-            return GROWW_NAME_TO_TICKER[normalized]
+        for known, ticker in GROWW_NAME_TO_TICKER.items():
+            if self._normalize_name(known) == normalized:      # both sides cleaned the same way
+                return ticker
         return ""
 
     def _resolve_symbol(self, raw_sym: str, name: str = "") -> str:
@@ -157,7 +160,7 @@ class GrowwConnector:
             sym      = h["symbol"]
             qty      = h["quantity"]
             avg_buy  = h["avg_buy_price"]
-            cur_px   = prices.get(sym, avg_buy)
+            cur_px   = prices.get(self._resolve_symbol(sym, h.get("name", "")), avg_buy)
             inv_val  = qty * avg_buy
             cur_val  = qty * cur_px
             pnl      = cur_val - inv_val
@@ -290,6 +293,14 @@ class GrowwConnector:
                 pass
         return prices
 
+    def saved_at(self) -> str | None:
+        """When the saved list was last written, in local time."""
+        try:
+            stamp = json.loads(GROWW_DB.read_text(encoding="utf-8"))["updated"]
+            return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M")
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def _load_saved(self) -> list:
         if GROWW_DB.exists():
             try:
@@ -301,5 +312,5 @@ class GrowwConnector:
         return []
 
     def _save(self) -> None:
-        with open(GROWW_DB, "w") as f:
-            json.dump({"holdings": self._holdings, "updated": datetime.now(timezone.utc).isoformat()}, f, indent=2)
+        write_json(GROWW_DB, {"holdings": self._holdings,
+                              "updated": datetime.now(timezone.utc).isoformat()}, indent=2)

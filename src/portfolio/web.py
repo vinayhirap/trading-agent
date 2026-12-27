@@ -13,13 +13,14 @@ _lock = asyncio.Lock()
 
 
 def refresh() -> dict:
-    connector, note = GrowwConnector(), ""
+    connector, note, source = GrowwConnector(), "", "saved"
     if credentials():
         try:
             holdings = fetch_holdings()
             if holdings:
                 connector._holdings = holdings
                 connector._save()
+                source = "groww"
             else:
                 note = "Groww returned no holdings; showing the saved list."
         except GrowwError as e:
@@ -28,7 +29,8 @@ def refresh() -> dict:
         note = "Groww keys are not set in .env; showing the saved list."
     if not connector._holdings:
         raise RuntimeError(note or "No holdings found.")
-    report = {**analysis.build(connector._holdings), "note": note}
+    report = {**analysis.build(connector._holdings), "note": note, "source": source,
+              "holdings_as_of": connector.saved_at()}
     analysis.save(report)
     return report
 

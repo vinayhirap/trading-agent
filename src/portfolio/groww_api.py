@@ -65,9 +65,15 @@ def fetch_holdings() -> list[dict]:
 
     holdings = []
     for row in rows:
-        symbol = str(row.get("trading_symbol") or "").strip().upper().removesuffix("-EQ")
+        symbol = str(row.get("trading_symbol") or "").strip().upper()
+        symbol = symbol.removesuffix("-EQ").removesuffix("-BE").removesuffix("-BZ")
         quantity, average = float(row.get("quantity") or 0), float(row.get("average_price") or 0)
-        if symbol and quantity > 0 and average > 0:
-            holdings.append({"symbol": symbol, "name": symbol, "quantity": quantity,
-                             "avg_buy_price": average})
+        unsettled = float(row.get("t1_quantity") or 0)
+        # Groww's docs do not say whether quantity includes T1. With quantity 0 it cannot.
+        quantity = quantity or unsettled
+        if symbol and quantity > 0:          # average 0 (bonus, transfer) is still a share you own
+            item = {"symbol": symbol, "name": symbol, "quantity": quantity, "avg_buy_price": average}
+            if unsettled:
+                item["t1_quantity"] = unsettled
+            holdings.append(item)
     return holdings

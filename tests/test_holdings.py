@@ -127,3 +127,89 @@ def test_pages_show_which_rules_failed():
     client = TestClient(web.main.app)
     for page in ("/holdings", "/scanner"):
         assert "Tested and failed" in client.get(page).text
+
+
+def built(holdings, shares=None, market=None):
+    market = frame(100, 110) if market is None else market
+    return analysis.build(holdings, lambda s, d: market if s == "NIFTY50" else shares, lambda s: facts())
+
+
+def test_a_share_without_a_price_is_not_shown_as_break_even():
+    report = built([HOLD], shares=pd.DataFrame())
+    row = report["rows"][0]
+    assert (row["price"], row["pnl"], row["priced"]) == (None, None, False)
+    assert report["no_price"] == ["ABC"] and report["invested"] == 0 and report["total"] == 1000
+
+
+def test_a_short_history_still_uses_the_last_close():
+    row = built([HOLD], shares=frame(40, 50).tail(10))["rows"][0]
+    assert row["price"] == 50 and row["pnl"] == -500
+
+
+def test_duplicate_rows_are_merged():
+    report = built([HOLD, {**HOLD, "quantity": 30, "avg_buy_price": 200}], shares=frame(100, 100))
+    row = report["rows"][0]
+    assert len(report["rows"]) == 1 and (row["quantity"], row["avg"], row["weight"]) == (40, 175, 100)
+
+
+def test_unknown_cost_is_left_out_of_profit():
+    report = built([{**HOLD, "avg_buy_price": 0}], shares=frame(100, 300))
+    assert report["pnl"] == 0 and report["no_cost"] == ["ABC"] and report["rows"][0]["pnl_pct"] is None
+    assert report["total"] == 3000 and report["rows"][0]["verdict"] != "CAN ADD"
+
+
+def test_an_old_price_is_flagged_and_has_no_day_change():
+    report = built([HOLD], shares=frame(100, 200).iloc[:-30])
+    assert report["rows"][0]["stale"] and report["day_change"] is None
+    assert any("suspended or renamed" in w for w in report["warnings"])
+
+
+def test_totals_day_change_and_selling_cost():
+    report = built([HOLD], shares=pd.DataFrame({"close": [100.0] * 419 + [110.0], "volume": 1e6}, index=IDX))
+    assert (report["day_change"], report["day_pct"], report["pnl"]) == (100, 10, 100)
+    assert 0 < report["sell_cost"] < 50 and report["net_pnl"] == pytest.approx(100 - report["sell_cost"])
+
+
+def test_nothing_held_is_an_error_not_a_crash():
+    with pytest.raises(RuntimeError):
+        built([{**HOLD, "quantity": 0}])
+
+
+@pytest.mark.parametrize("name,symbol", [
+    ("ICICI Prudential AMC", "ICICIAMC"), ("FSN E Commerce Ventures", "NYKAA"),
+    ("HSG & Urban Dev Corpn", "HUDCO"), ("Ola Electric Mobility", "OLAELEC"),
+    ("Akash Infra-Projects", "AKASHINFRA")])
+def test_csv_names_map_to_the_right_company(name, symbol):
+    from src.portfolio.groww_connector import GrowwConnector
+    assert GrowwConnector.__new__(GrowwConnector)._resolve_symbol(name, name) == symbol
+
+
+def test_bonus_and_unsettled_shares_are_not_dropped(monkeypatch):
+    from src.portfolio import groww_api
+
+    class Reply:
+        status_code = 200
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def json(self):
+            return {"status": "SUCCESS", "payload": self.payload}
+
+    rows = [{"trading_symbol": "BONUS", "quantity": 5, "average_price": 0},
+            {"trading_symbol": "NEW-BE", "quantity": 0, "t1_quantity": 4, "average_price": 10}]
+    monkeypatch.setattr(groww_api, "credentials", lambda: ("t", "JBSWY3DPEHPK3PXP"))
+    monkeypatch.setattr(groww_api.requests, "post", lambda *a, **k: Reply({"token": "x"}))
+    monkeypatch.setattr(groww_api.requests, "get", lambda *a, **k: Reply({"holdings": rows}))
+    got = groww_api.fetch_holdings()
+    assert [(h["symbol"], h["quantity"]) for h in got] == [("BONUS", 5), ("NEW", 4)]
+
+
+def test_saved_list_is_replaced_whole_and_has_a_time(monkeypatch, tmp_path):
+    from src.portfolio import groww_connector
+    monkeypatch.setattr(groww_connector, "GROWW_DB", tmp_path / "h.json")
+    connector = groww_connector.GrowwConnector()
+    assert connector.saved_at() is None
+    connector.add_holding("ABC", 1, 10)
+    assert connector.saved_at() and sorted(p.name for p in tmp_path.iterdir()) == ["cache", "h.json"]
+    assert not list((tmp_path / "cache").iterdir())

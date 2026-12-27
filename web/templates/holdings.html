@@ -1,64 +1,164 @@
 {% extends "base.html" %}
 {% block title %}My holdings{% endblock %}
 {% block extra_css %}
+[hidden]{display:none!important}
+.h-grid{display:grid;grid-template-columns:minmax(130px,1.4fr) 140px 100px 90px 130px 60px 92px;gap:12px;align-items:center}
+.h-head{padding:0 15px 6px;font-size:11px;color:var(--txt-3)}
 .h-row{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
-.h-row summary{display:grid;grid-template-columns:minmax(110px,1fr) 150px repeat(3,minmax(70px,110px));gap:10px;align-items:center;padding:12px 14px;cursor:pointer;font-size:13px}
+.h-row summary{padding:12px 14px;cursor:pointer;font-size:13px;list-style:none}
+.h-row summary::-webkit-details-marker{display:none}
+.h-row[open] summary{border-bottom:1px solid var(--border);margin-bottom:8px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.sub{display:block;font-size:11px;color:var(--txt-2)}
+.lbl{display:none}
 .verdict{font-size:11px;font-weight:700;padding:3px 8px;border-radius:5px;border:1px solid currentColor;text-align:center}
 .v-bad{color:var(--red)}.v-warn{color:var(--gold)}.v-good{color:var(--green)}.v-flat{color:var(--txt-2)}
 .h-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;padding:4px 14px 16px;font-size:12px}
 .h-body h4{font-size:12px;margin:8px 0 6px;color:var(--txt-2)}
 .h-body li,.warnbox li{margin:0 0 5px 16px}.h-body a{color:var(--blue)}
 .warnbox{border:1px solid var(--gold);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:13px}
-@media(max-width:700px){.h-row summary{grid-template-columns:1fr 1fr}}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:16px}
+.panel{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12.5px}
+.panel h3{font-size:13px;margin-bottom:8px}
+.chk{display:grid;grid-template-columns:18px 120px 1fr;gap:6px;margin-bottom:5px}
+.bar{display:grid;grid-template-columns:minmax(90px,150px) 1fr 48px;gap:8px;align-items:center;margin-bottom:5px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--blue)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.tools input,.tools select{background:var(--bg-2);color:var(--txt);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:13px}
+@media(max-width:900px){
+  .h-head{display:none}
+  .h-grid{grid-template-columns:1fr 1fr}
+  .num{text-align:left}
+  .lbl{display:block;font-size:11px;color:var(--txt-3)}
+}
 {% endblock %}
 {% block content %}
 {% include "_tested.html" %}
 <div class="page-hd">
   <div><div class="page-title">My holdings</div><div class="page-sub" id="h-sub">Loading…</div></div>
-  <div class="page-actions"><button class="btn btn-primary btn-sm" id="h-btn" onclick="refreshHoldings()">Refresh from Groww</button></div>
+  <div class="page-actions">
+    <button class="btn btn-ghost btn-sm" id="h-hide" type="button" aria-pressed="false">Hide amounts</button>
+    <button class="btn btn-ghost btn-sm" id="h-csv" type="button" disabled>Download CSV</button>
+    <button class="btn btn-primary btn-sm" id="h-btn" type="button">Refresh from Groww</button>
+  </div>
 </div>
 <div id="h-warn" role="alert"></div>
-<div id="h-list" aria-live="polite"></div>
-<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict.</p>
+<div class="kpi-row" id="h-kpis" hidden></div>
+<div class="panels" id="h-panels"></div>
+<div class="tools" id="h-tools" hidden>
+  <input id="h-find" type="search" placeholder="Find a share" aria-label="Find a share">
+  <select id="h-filter" aria-label="Show verdict"></select>
+  <select id="h-sort" aria-label="Sort by">
+    <option value="">Sort: needs attention first</option>
+    <option value="value">Sort: value</option>
+    <option value="pnl">Sort: profit or loss (worst first)</option>
+    <option value="day_pct">Sort: day change (worst first)</option>
+    <option value="symbol">Sort: name</option>
+  </select>
+</div>
+<div class="h-grid h-head" id="h-head" hidden><span>Share</span><span>Verdict</span><span class="num">Value</span><span class="num">Day</span><span class="num">Profit / loss</span><span class="num">Weight</span><span>Check on</span></div>
+<div id="h-list"></div>
+<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict. Prices are the last close, not live. Selling costs are an estimate from Groww's published rates (checked 28 Dec 2026) and do not include tax. Return per year and tax on gains are not shown because Groww's holdings reply has no buy dates.</p>
 {% endblock %}
 {% block extra_js %}
 <script>
-const rs = v => (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
 const TONE = {"SELL REVIEW": "bad", "REDUCE": "warn", "CAN ADD": "good", "HOLD": "flat", "NOT ENOUGH DATA": "flat"};
 const STATE = {good: ["v-good", "▲ Good"], bad: ["v-bad", "▼ Weak"], neutral: ["v-flat", "• Mixed"], unknown: ["v-flat", "? Unknown"]};
+const VERSION = 2;
+let report = null, hidden = false;
+try { hidden = localStorage.getItem("holdings-hide") === "1"; } catch (e) {}
 
-function spark(values) {
-  const lo = Math.min(...values), span = Math.max(...values) - lo || 1;
-  const points = values.map((v, i) => `${(i / (values.length - 1) * 300).toFixed(1)},${(76 - (v - lo) / span * 70).toFixed(1)}`).join(" ");
-  return `<svg viewBox="0 0 300 80" width="100%" role="img" aria-label="Price over the last year, low ${rs(lo)}, high ${rs(lo + span)}"><polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="1.5"/></svg>`;
-}
+// text from the server is already made harmless (web/safety.py), so it is not escaped again
+const rs = (v, d = 0) => hidden && v != null ? "₹••••" : rupees(v, d);
+const gain = v => hidden && v != null ? "₹••••" : signed(v);
+const pc = v => v == null ? "—" : (v > 0 ? "+" : "") + v + "%";
 const list = items => `<ul>${items.map(i => `<li>${i}</li>`).join("")}</ul>`;
 
-const pc = v => v == null ? "—" : v + "%";
+function spark(values) {
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  const points = values.map((v, i) => `${(i / (values.length - 1) * 300).toFixed(1)},${(76 - (v - lo) / span * 70).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 300 80" width="100%" role="img" aria-label="Price over the last year, low ${rupees(lo)}, high ${rupees(hi)}"><polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="1.5"/></svg>`;
+}
 
 function card(r) {
   const t = r.tech;
-  return `<details class="h-row"><summary>
-    <span><strong>${r.symbol}</strong>${r.flags?.length ? ' <span class="v-bad">⚠ check news</span>' : ""}<br><span class="dim">${r.weight}% of holdings</span></span>
+  const money = r.priced ? `${r.quantity} shares × ${rupees(r.price, 2)} (close of ${r.as_of})` : "No price found; value shown is at cost";
+  const cost = r.avg == null ? "Buy price unknown" : `Average ${rupees(r.avg, 2)}, invested ${rs(r.invested)}`;
+  const exit = r.sell_cost == null ? "" : `<p class="dim">Selling all now would cost about ${rupees(r.sell_cost, 2)}${r.net_pnl == null ? "" : `, leaving ${gain(r.net_pnl)} before tax`}.</p>`;
+  return `<details class="h-row" data-symbol="${r.symbol}"><summary class="h-grid">
+    <span><strong>${r.symbol}</strong>${r.flags.length ? ' <span class="v-bad">⚠ check news</span>' : ""}<span class="sub">${r.sector}</span></span>
     <span class="verdict v-${TONE[r.verdict] || "warn"}">${r.verdict}</span>
-    <span class="mono">${rs(r.value)}</span>
-    <span class="mono ${r.pnl < 0 ? "dn" : "up"}">${r.pnl_pct > 0 ? "+" : ""}${r.pnl_pct}%</span>
-    <span class="dim">Check<br>${r.check_on}</span></summary>
+    <span class="num"><span class="lbl">Value</span>${rs(r.value)}<span class="sub">${r.priced ? "" : "at cost"}</span></span>
+    <span class="num ${tone(r.day_pct)}"><span class="lbl">Day</span>${pc(r.day_pct)}<span class="sub">${r.day_change == null ? "" : gain(r.day_change)}</span></span>
+    <span class="num ${tone(r.pnl)}"><span class="lbl">Profit / loss</span>${gain(r.pnl)}<span class="sub">${pc(r.pnl_pct)}</span></span>
+    <span class="num"><span class="lbl">Weight</span>${r.weight}%</span>
+    <span class="dim"><span class="lbl">Check on</span>${r.check_on}</span></summary>
   <div class="h-body">
     <div><h4>Why</h4>${list(r.why)}<h4>What would change it</h4>${list(r.watch.length ? r.watch : ["Nothing specific yet"])}
-      <p class="dim">${r.quantity} shares, average ₹${r.avg}, last ₹${r.price}, P&L ${rs(r.pnl)}</p></div>
-    <div><h4>Evidence</h4>${r.pillars.map(p => `<p style="margin-bottom:7px"><span class="${STATE[p.state][0]}">${STATE[p.state][1]}</span> <strong>${p.name}</strong><br><span class="dim">${p.text}</span></p>`).join("") || "<p>No price history.</p>"}</div>
-    <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${pc(t.m1)} · 3m ${pc(t.m3)} · 12m ${pc(t.m12)} · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
+      <h4>Your position</h4><p class="dim">${hidden ? "Amounts hidden" : money}<br>${hidden ? "" : cost}</p>${hidden ? "" : exit}</div>
+    <div><h4>Evidence</h4>${r.pillars.map(p => `<p style="margin-bottom:7px"><span class="${STATE[p.state][0]}">${STATE[p.state][1]}</span> <strong>${p.name}</strong><br><span class="dim">${p.text}</span></p>`).join("") || "<p>Not enough price history.</p>"}</div>
+    <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${pc(t.m1)} · 3m ${pc(t.m3)} · 12m ${pc(t.m12)} (NIFTY gap ${t.m12_vs_nifty == null ? "—" : t.m12_vs_nifty + " points"}) · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
       <h4>News</h4>${r.news.length ? list(r.news.map(n => `<a href="${n.url}" target="_blank" rel="noopener noreferrer">${n.title}</a> <span class="dim">${n.date}</span>`)) : "<p>No headlines found.</p>"}</div>
   </div></details>`;
 }
 
-function render(report) {
-  if (!report) { $("h-sub").textContent = "No analysis yet. Press Refresh from Groww."; return; }
-  $("h-sub").textContent = `${report.rows.length} shares · ${rs(report.total)} · P&L ${rs(report.pnl)} · prices to ${report.prices_to} · analysed ${report.generated_at.replace("T", " ")}`;
+function drawList() {
+  const find = $("h-find").value.trim().toUpperCase(), want = $("h-filter").value, key = $("h-sort").value;
+  const open = new Set([...document.querySelectorAll(".h-row[open]")].map(d => d.dataset.symbol));
+  const rows = report.rows.filter(r => r.symbol.includes(find) && (!want || r.verdict === want));
+  const last = v => v == null ? Infinity : v;          // unknown values go to the bottom
+  if (key === "symbol") rows.sort((a, b) => a.symbol.localeCompare(b.symbol));
+  else if (key === "value") rows.sort((a, b) => b.value - a.value);
+  else if (key) rows.sort((a, b) => last(a[key]) - last(b[key]));
+  $("h-list").innerHTML = rows.map(card).join("") || "<p class='dim'>No share matches.</p>";
+  document.querySelectorAll(".h-row").forEach(d => { d.open = open.has(d.dataset.symbol); });
+}
+
+function kpi(label, value, sub = "", cls = "") {
+  return `<div class="kpi"><div class="kpi-lbl">${label}</div><div class="kpi-val ${cls}">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+}
+
+function render(next) {
+  report = next;
+  const ready = !!report && report.version === VERSION;
+  for (const id of ["h-kpis", "h-tools", "h-head"]) $(id).hidden = !ready;
+  $("h-csv").disabled = !ready;
+  $("h-hide").textContent = hidden ? "Show amounts" : "Hide amounts";
+  $("h-hide").setAttribute("aria-pressed", hidden);
+  if (!ready) {
+    $("h-sub").textContent = "No analysis yet. Press Refresh from Groww.";
+    return;
+  }
+  const from = report.source === "groww" ? "read from Groww" : "saved list from";
+  $("h-sub").textContent = `${report.rows.length} shares · holdings ${from} ${report.holdings_as_of || "an unknown time"} · prices: close of ${report.prices_to} · analysed ${report.generated_at.replace("T", " ")}`;
+  $("h-kpis").innerHTML =
+    kpi("Value", rs(report.total), report.no_price.length ? `${report.no_price.length} counted at cost` : "at last close")
+    + kpi("Invested", rs(report.invested), "shares with a price and a cost")
+    + kpi("Profit / loss", gain(report.pnl), pc(report.pnl_pct), tone(report.pnl))
+    + kpi("Last session", gain(report.day_change), `${pc(report.day_pct)} · ${report.day_count} of ${report.rows.length} shares`, tone(report.day_change))
+    + kpi("P&L if sold now", gain(report.net_pnl), `after about ${rs(report.sell_cost)} costs, before tax`, tone(report.net_pnl));
+  const mark = c => c.ok === true ? '<span class="v-good">✓</span>' : c.ok === false ? '<span class="v-warn">!</span>' : '<span class="v-flat">?</span>';
+  $("h-panels").innerHTML =
+    `<div class="panel"><h3>Risk spread check</h3>${report.checks.map(c => `<div class="chk">${mark(c)}<strong>${c.name}</strong><span class="dim">${c.text}</span></div>`).join("")}</div>`
+    + `<div class="panel"><h3>By sector</h3>${report.sectors.map(x => `<div class="bar"><span>${x.name}</span><span><i style="width:${x.weight}%"></i></span><span class="num">${x.weight}%</span></div>`).join("")}</div>`;
   const notes = [...report.warnings, ...(report.note ? [report.note] : [])];
   $("h-warn").innerHTML = notes.length ? `<div class="warnbox">${list(notes)}</div>` : "";
-  $("h-list").innerHTML = report.rows.map(card).join("");
+  const chosen = $("h-filter").value;
+  $("h-filter").innerHTML = '<option value="">All verdicts</option>' + [...new Set(report.rows.map(r => r.verdict))].map(v => `<option>${v}</option>`).join("");
+  $("h-filter").value = [...$("h-filter").options].some(o => o.value === chosen) ? chosen : "";
+  drawList();
+}
+
+function downloadCsv() {
+  const keys = ["symbol", "sector", "verdict", "quantity", "avg", "price", "as_of", "value", "pnl", "pnl_pct", "weight", "check_on"];
+  // a leading = + - @ in text would run as a formula in Excel
+  const cell = v => `"${String(v ?? "").replace(/^([=+\-@])/, typeof v === "string" ? "'$1" : "$1").replaceAll('"', '""')}"`;
+  const text = [keys.join(","), ...report.rows.map(r => keys.map(k => cell(r[k])).join(","))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + text], {type: "text/csv"}));
+  a.download = `holdings-${report.prices_to}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 async function refreshHoldings() {
@@ -70,10 +170,20 @@ async function refreshHoldings() {
 }
 
 window.addEventListener("load", async () => {
+  $("h-btn").onclick = refreshHoldings;
+  $("h-csv").onclick = downloadCsv;
+  $("h-hide").onclick = () => {
+    hidden = !hidden;
+    try { localStorage.setItem("holdings-hide", hidden ? "1" : "0"); } catch (e) {}
+    render(report);
+  };
+  $("h-find").oninput = $("h-filter").onchange = $("h-sort").onchange = drawList;
   const data = await api("/api/holdings");
+  if (!data.ok) { $("h-sub").textContent = data.error || "Could not load the saved analysis."; return; }
   render(data.report);
-  // refresh by itself when there is nothing yet or it is over 18 hours old
-  if (!data.report || Date.now() - new Date(data.report.generated_at) > 18 * 3600e3) refreshHoldings();
+  // refresh by itself when there is nothing yet, the report is from an older version, or over 18 hours old
+  const r = data.report;
+  if (!r || r.version !== VERSION || Date.now() - new Date(r.generated_at) > 18 * 3600e3) refreshHoldings();
 });
 </script>
 {% endblock %}
