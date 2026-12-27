@@ -64,3 +64,13 @@ Not tested: the TradingView chart, real news, options chain, astrology data.
   Apache-2.0, `web/static/vendor/`). The TradingView embed is now a link.
 - Tested with a stand-in for the Angel session only. Real candle requests are not tested.
 Left for other areas: MCX signals use US dollar candles; the Today page has no side menu.
+
+## 27 Dec 2026: MCX signals and Today page (owner asked)
+- Critical, fixed (`src/analysis/realtime_advisor.py`, signals area): the live rupee MCX price was pasted
+  onto Yahoo's US dollar candles. Reproduced: the rule said SELL (RSI 28) on the dollar candles and BUY
+  (RSI 100) with the rupee price added. MCX now uses Angel One candles (`src/data/angel_candles.py`) or
+  gives no signal. No ML model is applied to MCX. A live price more than 25% from the last close is not
+  added to any symbol's candles. Old MCX entries in the signal record were made from the mixed data.
+- Today is now a normal page at `/today`; the old static address forwards to it.
+- Not tested: real Angel MCX candles. The near-month contract may have fewer than 60 days, in which case
+  there is no signal.

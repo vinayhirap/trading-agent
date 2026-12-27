@@ -296,9 +296,12 @@ class RealtimeAdvisorService:
             for symbol in list(self._watchlist):
                 try:
                     advice = self._compute_advice(symbol)
-                    if advice:
-                        with self._lock:
+                    with self._lock:          # no data now: do not leave an old signal up
+                        if advice:
                             self._advice[symbol] = advice
+                        else:
+                            self._advice.pop(symbol, None)
+                    if advice:
                         if advice.source.startswith("ml_"):  # never push unvalidated signals
                             self._maybe_send_telegram(advice)
                 except Exception as exc:
@@ -306,14 +309,37 @@ class RealtimeAdvisorService:
             elapsed = time.time() - started
             time.sleep(max(0.5, self.POLL_SECONDS - elapsed))
 
-    # ── MCX / yfinance daily-bar fallback tickers ─────────────────────────────
-    _MCX_DAILY_TICKERS: dict[str, str] = {
-        "GOLD":       "GC=F",
-        "SILVER":     "SI=F",
-        "CRUDEOIL":   "CL=F",
-        "COPPER":     "HG=F",
-        "NATURALGAS": "NG=F",
-    }
+    # MCX is priced in rupees; Yahoo's futures are in US dollars and must never be mixed with it
+    MCX_SYMBOLS    = {"GOLD", "SILVER", "CRUDEOIL", "COPPER", "NATURALGAS"}
+    MCX_MIN_BARS   = 60      # enough for the 50 day average
+    MCX_CACHE_TTL  = 300.0
+
+    @staticmethod
+    def _with_live_price(df: pd.DataFrame, live: float | None) -> pd.DataFrame:
+        """Put the live price on the last bar, unless it is so far off that the two cannot be the
+        same instrument in the same unit (or a corporate action is missing from the history)."""
+        if not live or live <= 0 or abs(live / float(df["close"].iloc[-1]) - 1) > 0.25:
+            return df
+        df = df.copy()
+        df.iloc[-1, df.columns.get_loc("close")] = live
+        return df
+
+    def _mcx_candles(self, sym: str) -> tuple[pd.DataFrame, str]:
+        from src.data.angel_candles import fetch
+        from src.data.models import Interval
+
+        now = time.time()
+        df, at = self._bar_cache.get((sym, "mcx"), (None, 0.0))
+        if df is None or now - at >= self.MCX_CACHE_TTL:
+            try:
+                df = fetch(sym, Interval.D1, 500)
+            except Exception as e:
+                logger.debug(f"RealtimeAdvisor {sym}: {e}")
+                df = pd.DataFrame()
+            self._bar_cache[(sym, "mcx")] = (df, now)
+        if len(df) < self.MCX_MIN_BARS:
+            return pd.DataFrame(), "no_data"
+        return self._with_live_price(df, price_store.get(sym, fallback=False)), "angel+live"
 
     def _get_live_candles(self, symbol: str) -> tuple[pd.DataFrame, str]:
         """
@@ -327,6 +353,8 @@ class RealtimeAdvisorService:
         2. On failure, return empty DataFrame so _compute_advice skips.
         """
         sym = symbol.upper()
+        if sym in self.MCX_SYMBOLS:
+            return self._mcx_candles(sym)
         cache_key = (sym, "1d")
         now = time.time()
 
@@ -343,10 +371,7 @@ class RealtimeAdvisorService:
                 return pd.DataFrame(), "no_data"
 
             # Patch latest close with live tick so signal reflects current price
-            live_px = price_store.get(sym, fallback=False)
-            if live_px and live_px > 0:
-                df = df.copy()
-                df.iloc[-1, df.columns.get_loc("close")] = live_px
+            df = self._with_live_price(df, price_store.get(sym, fallback=False))
 
             self._bar_cache[cache_key] = (df, now)
             return df, "daily+live"
@@ -398,7 +423,8 @@ class RealtimeAdvisorService:
 
         # ── Try ML model first ────────────────────────────────────────────────
         model_result = None
-        if self._models.get(self._get_asset_class(symbol)) is not None:
+        # no model has been tested on MCX rupee prices
+        if symbol not in self.MCX_SYMBOLS and self._models.get(self._get_asset_class(symbol)) is not None:
             model_result = self._predict_with_model(
                 symbol, build_model_features(self._completed(candles),
                                              market_df=self._completed(self._market_frame(symbol)))

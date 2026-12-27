@@ -636,6 +636,7 @@ except ImportError:
     logger.warning("Astrology needs: pip install -r requirements-astro.txt")
 app.add_route("/astro",     page_view("astro"),      methods=["GET"])
 app.add_route("/status",    page_view("status"),     methods=["GET"])
+app.add_route("/today",     page_view("today"),      methods=["GET"])
 app.add_route("/bridge",    page_view("bridge"),     methods=["GET"])
 app.add_route("/nerve-center",  page_view("nerve_center"),  methods=["GET"])
 app.add_route("/fii-dii",       page_view("fii_dii"),       methods=["GET"])
