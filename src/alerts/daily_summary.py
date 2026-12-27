@@ -539,6 +539,15 @@ def summary_due(now: datetime) -> bool:
     return (SUMMARY_HOUR, SUMMARY_MINUTE) <= (now.hour, now.minute) < (20, 0)
 
 
+def poll_fii_dii() -> None:
+    """Without this the figures, and their alert, waited until someone opened the page."""
+    try:
+        from src.analysis.fii_dii_tracker import FIIDIITracker
+        FIIDIITracker().get_latest()
+    except Exception as e:
+        logger.debug(f"FII/DII poll: {type(e).__name__}")
+
+
 class DailySummaryScheduler:
     """
     Background thread that fires send_daily_summary() at 15:30 IST.
@@ -584,6 +593,8 @@ class DailySummaryScheduler:
             try:
                 now   = datetime.now(IST)
                 today = now.date()
+                if now.hour >= 17:
+                    poll_fii_dii()              # published in the evening; limits its own requests
                 if summary_due(now) and self._last_sent != today:
                     if send_daily_summary():
                         self._last_sent = today
