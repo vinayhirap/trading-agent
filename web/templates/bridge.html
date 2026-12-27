@@ -20,6 +20,7 @@
 {% endblock %}
 {% block extra_js %}
 <script>
+{
 const rs = v => v == null ? "—" : (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 2});
 const table = (head, rows, empty) => rows.length
   ? `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`
@@ -56,6 +57,8 @@ async function run(btn, what) {
   load();
 }
 
+window.run = run;                 // the buttons call it
 window.addEventListener("load", load);
+}
 </script>
 {% endblock %}
