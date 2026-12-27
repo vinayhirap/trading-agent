@@ -12,7 +12,7 @@ import httpx
 
 PROJECT = Path(__file__).resolve().parents[1]
 PASSWORD = "qa-sandbox-password"
-SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", ".env*", "predictions.json", "status.json")
+SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", ".env*", "predictions.json", "status.json", "today.json")
 HOLDINGS = [{"symbol": "SBIN", "name": "State Bank", "quantity": 5, "avg_buy_price": 700.0},
             {"symbol": "ITC", "name": "ITC", "quantity": 10, "avg_buy_price": 450.0}]
 
