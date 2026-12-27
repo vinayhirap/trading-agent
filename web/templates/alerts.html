@@ -2,311 +2,247 @@
 {% block title %}Alerts{% endblock %}
 
 {% block extra_css %}
-.alert-card{background:var(--bg-3);border:1px solid var(--border);border-radius:6px;padding:10px 14px;display:flex;align-items:center;gap:12px;transition:border-color .2s}
-.alert-card:hover{border-color:var(--border-2)}
-.alert-card.triggered{border-left:3px solid var(--green);opacity:.7}
-.alert-type-badge{font-size:9px;font-weight:700;padding:2px 7px;border-radius:3px;letter-spacing:.04em;flex-shrink:0}
-.at-above{background:var(--green-dim);color:var(--green)}
-.at-below{background:var(--red-dim);color:var(--red)}
-.at-rsi{background:var(--blue-dim);color:var(--blue)}
-.at-pct{background:var(--gold-dim);color:var(--gold)}
+.al-grid{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:900px){.al-grid{grid-template-columns:minmax(0,1fr)}}
+.al-grid .sel{width:100%}
+.al-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+.al-row:last-child{border-bottom:0}
+.al-main{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.al-sub{font-size:12px;color:var(--txt-3)}
+.al-now{text-align:right;font-size:13px;margin-left:auto}
+.al-check{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px}
+.sw{position:relative;flex-shrink:0;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw span{display:inline-block;min-width:48px;text-align:center;padding:2px 8px;border-radius:999px;border:1px solid var(--border-3);font-size:12px;font-weight:600;color:var(--txt-3)}
+.sw span::after{content:"Off"}
+.sw input:checked+span{background:var(--green-dim);border-color:var(--green);color:var(--green)}
+.sw input:checked+span::after{content:"On"}
+.sw input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
 {% endblock %}
 
 {% block content %}
 <div class="page-hd">
-  <div><div class="page-title">Price alerts</div>
-  <div class="page-sub">Price threshold · RSI alerts · Telegram notifications</div></div>
-  <div class="page-actions">
-    <button class="btn btn-ghost btn-sm" onclick="loadAlerts()">↻ Refresh</button>
-  </div>
+  <div><div class="page-title">Alerts</div>
+  <div class="page-sub">Price and daily RSI alerts, sent to Telegram. Checked every 30 seconds, only while this app is running and the market is open. An alert does not place an order or act as a stop.</div></div>
 </div>
 
-<div class="g2" style="align-items:start">
-  <!-- Add alert form -->
-  <div class="card">
-    <div class="card-hd">Create Alert</div>
-
-    <div class="fg">
-      <label class="lbl">Symbol</label>
-      <select class="sel" id="a-sym" style="width:100%">
+<div class="al-grid">
+  <div class="card" onkeydown="if(event.key==='Enter' && event.target.tagName==='INPUT') addAlert()">
+    <div class="card-hd">New alert</div>
+    <div class="fg"><label class="lbl" for="a-sym">Symbol</label>
+      <select class="sel" id="a-sym">
         {% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX","GOLD","SILVER","CRUDEOIL","COPPER","NATURALGAS","BTC","ETH","SOL","BNB","XRP","USDINR","RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","AXISBANK","KOTAKBANK","LT","BAJFINANCE","MARUTI","SUNPHARMA","BHARTIARTL","TATASTEEL"] %}
         <option>{{ s }}</option>
         {% endfor %}
-      </select>
-    </div>
-
-    <div class="fg">
-      <label class="lbl">Alert Type</label>
-      <select class="sel" id="a-type" style="width:100%" onchange="onTypeChange()">
-        <option value="price_above">Price Above ↑</option>
-        <option value="price_below">Price Below ↓</option>
-        <option value="rsi_above">RSI Above (overbought)</option>
-        <option value="rsi_below">RSI Below (oversold)</option>
-        <option value="pct_change">% Change from current</option>
-      </select>
-    </div>
-
-    <div class="fg">
-      <label class="lbl" id="thresh-lbl">Threshold (₹)</label>
-      <input class="inp" id="a-thresh" type="number" placeholder="Enter value" step="0.01">
-    </div>
-
-    <div class="fg">
-      <label class="lbl">Note (optional)</label>
-      <input class="inp" id="a-note" placeholder="Reason for alert…">
-    </div>
-
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
-      <input type="checkbox" id="a-once" checked style="accent-color:var(--blue)">
-      <label for="a-once" class="lbl" style="margin:0;cursor:pointer">Fire once then delete</label>
-    </div>
-
-    <!-- Current price hint -->
-    <div id="price-hint" style="background:var(--bg-4);border-radius:5px;padding:6px 10px;margin-bottom:14px;font-size:11px;color:var(--txt-2)">
-      Select a symbol to see current price
-    </div>
-
-    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="addAlert()">
-      + Create Alert
-    </button>
+      </select></div>
+    <div class="fg"><label class="lbl" for="a-type">Tell me when</label>
+      <select class="sel" id="a-type">
+        <option value="ABOVE">Price is at or above</option>
+        <option value="BELOW">Price is at or below</option>
+        <option value="PCT_CHANGE">Price moves up or down by %</option>
+        <option value="RSI_OVERBOUGHT">Daily RSI is at or above</option>
+        <option value="RSI_OVERSOLD">Daily RSI is at or below</option>
+      </select></div>
+    <div class="fg"><label class="lbl" id="thresh-lbl" for="a-thresh">Price (₹)</label>
+      <input class="inp" id="a-thresh" type="number" min="0" step="any" inputmode="decimal">
+      <div class="al-sub" id="price-hint" aria-live="polite"></div></div>
+    <div class="fg"><label class="lbl" for="a-note">Note (optional)</label>
+      <input class="inp" id="a-note" maxlength="200" placeholder="Why this level matters"></div>
+    <label class="al-check"><input type="checkbox" id="a-once" checked> Stop after the first message</label>
+    <button class="btn btn-primary btn-block" id="a-add" onclick="addAlert()">Create alert</button>
+    <div class="al-sub" style="margin-top:8px">A repeating alert speaks again only after the price has moved back, and at most once an hour. Alerts expire after 365 days. Check levels after a split or bonus.</div>
   </div>
 
-    <!-- Telegram Notification Controls -->
-    <div class="gap">
-      <div class="card">
-        <div class="card-hd">Active Alerts
-          <span class="dim" id="alert-count" style="font-size:10px">0 alerts</span>
-        </div>
-        <div id="alert-list" style="display:flex;flex-direction:column;gap:8px">
-          <div style="color:var(--txt-3);font-size:11px;text-align:center;padding:16px">No active alerts</div>
-        </div>
+  <div class="gap">
+    <div class="note" id="al-warn" hidden></div>
+    <div class="card">
+      <div class="card-hd">Waiting <span class="al-sub" id="alert-count"></span></div>
+      <div id="alert-list"><div class="empty">Loading…</div></div>
+    </div>
+    <div class="card">
+      <div class="card-hd">Triggered and expired</div>
+      <div id="done-list"><div class="empty">Loading…</div></div>
+    </div>
+    <div class="card">
+      <div class="card-hd">Telegram messages <button class="btn btn-ghost btn-sm" id="test-btn" onclick="testTelegram()">Send test</button></div>
+      <div class="al-sub" id="tg-status-text">Checking…</div>
+      <div id="test-result" role="status" style="font-size:13px;margin:4px 0"></div>
+      <div id="notif-toggles"></div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-ghost btn-sm" onclick="setAll(true)">All on</button>
+        <button class="btn btn-ghost btn-sm" onclick="setAll(false)">All off</button>
       </div>
-
-      <!-- Telegram Notification Settings -->
-      <div class="card">
-        <div class="card-hd" style="display:flex;align-items:center;justify-content:space-between">
-          <span>📬 Telegram Notifications</span>
-          <div style="display:flex;gap:6px">
-            <button class="btn btn-ghost btn-sm" onclick="testTelegram()" id="test-btn">⚡ Test</button>
-            <button class="btn btn-ghost btn-sm" onclick="loadPrefs()">↻</button>
-          </div>
-        </div>
-
-        <!-- Status strip -->
-        <div id="tg-status" style="background:var(--bg-4);border-radius:5px;padding:7px 11px;margin-bottom:12px;font-size:11px;color:var(--txt-2);display:flex;align-items:center;gap:8px">
-          <span id="tg-dot" style="width:7px;height:7px;border-radius:50%;background:var(--txt-3);display:inline-block;flex-shrink:0"></span>
-          <span id="tg-status-text">Checking…</span>
-        </div>
-
-        <!-- Category toggles -->
-        <div style="font-size:10px;font-weight:700;letter-spacing:.07em;color:var(--txt-3);margin-bottom:8px">NOTIFICATION CATEGORIES</div>
-        <div id="notif-toggles" style="display:flex;flex-direction:column;gap:6px">
-          <div style="color:var(--txt-3);font-size:11px;padding:8px">Loading…</div>
-        </div>
-
-        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:flex;gap:6px">
-          <button class="btn btn-ghost btn-sm" style="flex:1;justify-content:center" onclick="setAll(true)">Enable All</button>
-          <button class="btn btn-ghost btn-sm" style="flex:1;justify-content:center;color:var(--txt-3)" onclick="setAll(false)">Disable All</button>
-        </div>
-
-        <!-- Test result -->
-        <div id="test-result" style="margin-top:10px;font-size:11px;min-height:18px"></div>
-      </div>
-
-      <!-- Setup Instructions (collapsed) -->
-      <details class="card" style="padding:0">
-        <summary style="padding:10px 14px;font-size:11px;font-weight:600;color:var(--txt-2);cursor:pointer;list-style:none">
-          ⚙️ Telegram Setup Instructions
-        </summary>
-        <div style="padding:0 14px 14px;font-size:11px;color:var(--txt-2)">
-          <ol style="padding-left:16px;display:flex;flex-direction:column;gap:6px">
-            <li>Open Telegram → search <code style="color:var(--blue)">@BotFather</code></li>
-            <li>Send <code style="color:var(--blue)">/newbot</code> → name it → get token</li>
-            <li>Add to <code style="color:var(--blue)">.env</code>: <code style="color:var(--blue)">TELEGRAM_BOT_TOKEN=xxx</code></li>
-            <li>Message your bot once to activate it</li>
-            <li>Add to <code style="color:var(--blue)">.env</code>: <code style="color:var(--blue)">TELEGRAM_CHAT_ID=xxx</code></li>
-            <li>Click ⚡ Test above to verify</li>
-          </ol>
-        </div>
+      <div class="al-sub" style="margin-top:8px">NSP and TradingView messages are not controlled by these switches.</div>
+      <details style="margin-top:8px;font-size:13px"><summary>Set up Telegram</summary>
+        <ol>
+          <li>In Telegram, open @BotFather and send /newbot.</li>
+          <li>Put the token in .env as TELEGRAM_BOT_TOKEN.</li>
+          <li>Send your new bot any message.</li>
+          <li>Put your chat id in .env as TELEGRAM_CHAT_ID.</li>
+          <li>Restart the app and press Send test.</li>
+        </ol>
       </details>
     </div>
   </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-let currentPrices = {};
-const CATEGORY_ICONS = {
-  daily_summary:   "📊",
-  signal_alert:    "🎯",
-  price_alert:     "🔔",
-  trade_executed:  "✅",
-  regime_change:   "🌐",
-  fii_dii_extreme: "📡",
-  system_alert:    "⚙️",
-};
+let alerts = [], tokenSet = null;
+const DELIVERY = {sent: "message sent", off: "not sent: price alerts are switched off",
+  not_set_up: "not sent: Telegram is not set up", retrying: "message not delivered yet, trying again"};
+const isRsi = t => t.startsWith("RSI");
 
-window.addEventListener("prices", e => {
-  currentPrices = e.detail.prices;
-  updatePriceHint();
-});
-
-function updatePriceHint() {
-  const sym  = document.getElementById("a-sym").value;
-  const info = currentPrices[sym];
-  const el   = document.getElementById("price-hint");
-  if (info) {
-    el.innerHTML = `Current <strong style="color:var(--txt)">${sym}</strong>: <span class="mono up">${fmtDisplay(sym, info.display, info.label)}</span> · Age: ${info.age < 60 ? info.age+"s" : "stale"}`;
+/* the same units as the Telegram message */
+function value(a, v) {
+  if (v == null || !v) return "—";
+  return isRsi(a.type ?? a.alert_type) ? num(v, 1) : fmtDisplay(a.symbol, v, "");
+}
+function condition(a) {
+  const t = a.alert_type;
+  if (t === "PCT_CHANGE") return `moves ${num(a.threshold)}% from ${a.ref_price ? fmtDisplay(a.symbol, a.ref_price, "") : "the first price seen"}`;
+  if (isRsi(t)) return `daily RSI at or ${t === "RSI_OVERBOUGHT" ? "above" : "below"} ${num(a.threshold)}`;
+  return `at or ${t === "ABOVE" ? "above" : "below"} ${fmtDisplay(a.symbol, a.threshold, "")}`;
+}
+function progress(a) {
+  if (!a.price) return esc(a.waiting || "Waiting for a price");
+  const now = fmtDisplay(a.symbol, a.price, "");
+  if (a.alert_type === "ABOVE" || a.alert_type === "BELOW") {
+    const gap = (a.threshold - a.price) / a.price * 100;
+    const reached = a.alert_type === "ABOVE" ? gap <= 0 : gap >= 0;
+    return `${now}<div class="al-sub">${reached ? "level reached" : num(Math.abs(gap)) + "% away"}</div>`;
   }
+  if (a.alert_type === "PCT_CHANGE" && a.ref_price)
+    return `${now}<div class="al-sub">${num(Math.abs(a.price / a.ref_price - 1) * 100)}% so far</div>`;
+  return now;
 }
 
-function onTypeChange() {
-  const type = document.getElementById("a-type").value;
-  const lbl  = document.getElementById("thresh-lbl");
-  const inp  = document.getElementById("a-thresh");
-  if (type.startsWith("rsi"))   { lbl.textContent="RSI Value (0-100)"; inp.placeholder="70"; inp.max="100"; inp.min="0"; }
-  else if (type==="pct_change") { lbl.textContent="% Change"; inp.placeholder="±2.5"; inp.max="100"; inp.min="-100"; }
-  else { lbl.textContent="Threshold (₹)"; inp.placeholder="Enter price"; inp.removeAttribute("max"); inp.removeAttribute("min"); }
-}
-
-async function addAlert() {
-  const sym    = document.getElementById("a-sym").value;
-  const type   = document.getElementById("a-type").value;
-  const thresh = parseFloat(document.getElementById("a-thresh").value);
-  const note   = document.getElementById("a-note").value;
-  const once   = document.getElementById("a-once").checked;
-  if (!thresh) { toast("Enter a threshold value","err"); return; }
-  const data = await api("/api/alert/add","POST",{symbol:sym, type, threshold:thresh, note, fire_once:once});
-  if (data.ok) {
-    toast(`Alert created: ${sym} ${type} @ ${thresh}`, "ok");
-    document.getElementById("a-thresh").value = "";
-    document.getElementById("a-note").value   = "";
-    loadAlerts();
-  } else {
-    toast("Failed: " + (data.error||"unknown"), "err");
-  }
-}
-
-async function deleteAlert(id) {
-  const data = await api("/api/alert/delete","POST",{id});
-  if (data.ok) { toast("Alert deleted","ok"); loadAlerts(); }
-  else toast("Delete failed","err");
+function row(a) {
+  const info = [a.fire_once ? "one time" : "repeats"];
+  if (a.fired_at) info.push(`reached ${a.fired_at} at ${value({...a, type: a.alert_type}, a.fired_value)}`, DELIVERY[a.delivery] || "");
+  else if (a.delivery === "retrying") info.push(DELIVERY.retrying);
+  if (a.expired) info.push("expired without triggering");
+  return `<div class="al-row">
+    <div class="al-main"><b>${esc(a.symbol)}</b> ${esc(condition(a))}
+      ${a.note ? `<div style="font-size:13px">${esc(a.note)}</div>` : ""}
+      <div class="al-sub">${esc(info.filter(Boolean).join(", "))}</div></div>
+    ${a.active ? `<div class="al-now">${progress(a)}</div>` : `<button class="btn btn-ghost btn-sm" data-again="${esc(a.id)}">Set again</button>`}
+    <button class="btn btn-ghost btn-sm" data-del="${esc(a.id)}" aria-label="Delete ${esc(a.symbol)} alert">Delete</button>
+  </div>`;
 }
 
 async function loadAlerts() {
   const data = await api("/api/alerts");
-  const el   = document.getElementById("alert-list");
-  const cnt  = document.getElementById("alert-count");
-  if (!data.ok) { el.innerHTML=`<div style="color:var(--txt-3);font-size:11px;text-align:center;padding:16px">Error loading alerts</div>`; return; }
-  const alerts = data.alerts || [];
-  cnt.textContent = `${alerts.length} alert${alerts.length!==1?"s":""}`;
-  if (!alerts.length) {
-    el.innerHTML = `<div style="color:var(--txt-3);font-size:11px;text-align:center;padding:16px">No active alerts</div>`; return;
-  }
-  const TYPE_CLS = {price_above:"at-above",price_below:"at-below",rsi_above:"at-rsi",rsi_below:"at-rsi",pct_change:"at-pct"};
-  el.innerHTML = alerts.map(a => `
-    <div class="alert-card ${a.triggered?'triggered':''}">
-      <span class="alert-type-badge ${TYPE_CLS[a.type]||'at-above'}">${a.type.replace(/_/g," ").toUpperCase()}</span>
-      <div style="flex:1">
-        <div style="font-size:12px;font-weight:600;color:var(--txt)">${a.symbol} — ${a.threshold}</div>
-        ${a.note ? `<div style="font-size:10px;color:var(--txt-3)">${a.note}</div>` : ""}
-        <div style="font-size:9px;color:var(--txt-3);margin-top:2px">${a.fire_once?"Single fire":"Repeating"} ${a.triggered?"· ✅ Triggered":""}</div>
-      </div>
-      <button onclick="deleteAlert('${a.id}')" class="btn btn-ghost btn-sm" style="flex-shrink:0">✕</button>
-    </div>`).join("");
-}
-
-// ── Notification Prefs ────────────────────────────────────────────────────────
-async function loadPrefs() {
-  const data = await api("/api/notification-prefs");
-  const el   = document.getElementById("notif-toggles");
-  const dot  = document.getElementById("tg-dot");
-  const stxt = document.getElementById("tg-status-text");
-
   if (!data.ok) {
-    el.innerHTML = `<div style="color:var(--red);font-size:11px">${data.error||"Failed to load prefs"}</div>`;
-    dot.style.background  = "var(--red)";
-    stxt.textContent = "Telegram config error";
+    $("alert-list").innerHTML = `<div class="empty">Could not load alerts. ${esc(data.error || "")}</div>`;
     return;
   }
+  alerts = data.alerts || [];
+  const on = alerts.filter(a => a.active), done = alerts.filter(a => !a.active);
+  $("alert-count").textContent = on.length ? `${on.length} active` : "";
+  $("alert-list").innerHTML = on.map(row).join("") || `<div class="empty">No alerts waiting. Create one with the form.</div>`;
+  $("done-list").innerHTML = done.map(row).join("") || `<div class="empty">Nothing has triggered yet.</div>`;
+}
 
-  dot.style.background  = "var(--green)";
-  stxt.textContent = "Telegram connected · Notifications active";
-
-  const prefs = data.prefs || {};
-  const anyOff = Object.values(prefs).some(p => !p.enabled);
-  if (anyOff) {
-    stxt.textContent = "Telegram connected · Some categories disabled";
-    dot.style.background = "var(--gold)";
+document.querySelector(".al-grid").addEventListener("click", async e => {
+  const del = e.target.dataset.del, again = e.target.dataset.again;
+  if (!del && !again) return;
+  e.target.disabled = true;
+  if (again) {
+    const a = alerts.find(x => x.id === again);
+    const made = await api("/api/alert/add", "POST", {symbol: a.symbol, type: a.alert_type,
+      threshold: a.threshold, note: a.note, fire_once: a.fire_once});
+    if (!made.ok) { toast(made.error || "Could not set it again", "err"); e.target.disabled = false; return; }
   }
+  const data = await api("/api/alert/delete", "POST", {id: del || again});
+  toast(!data.ok ? "Could not delete. Reload the page." : again ? "Alert set again" : "Alert deleted", data.ok ? "ok" : "err");
+  loadAlerts();
+});
 
-  el.innerHTML = Object.entries(prefs).map(([key, p]) => `
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
-      <div>
-        <div style="font-size:12px;font-weight:600;color:var(--txt)">
-          ${CATEGORY_ICONS[key]||"🔔"} ${p.label}
-        </div>
-        <div style="font-size:10px;color:var(--txt-3)">${p.desc}</div>
-      </div>
-      <label class="toggle-switch" style="flex-shrink:0;margin-left:10px">
-        <input type="checkbox" ${p.enabled?"checked":""} onchange="togglePref('${key}', this.checked)" style="display:none" id="tog-${key}">
-        <span onclick="togglePref('${key}', !document.getElementById('tog-${key}').checked)"
-          style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:22px;border-radius:11px;cursor:pointer;transition:all .2s;font-size:10px;font-weight:700;border:1px solid;
-            background:${p.enabled?"var(--green)":"var(--bg-4)"};
-            border-color:${p.enabled?"var(--green)":"var(--border)"};
-            color:${p.enabled?"#000":"var(--txt-3)"}">
-          ${p.enabled?"ON":"OFF"}
-        </span>
-      </label>
+async function addAlert() {
+  const symbol = $("a-sym").value, type = $("a-type").value, threshold = parseFloat($("a-thresh").value);
+  if (!(threshold > 0)) { toast("Enter a number above zero", "err"); $("a-thresh").focus(); return; }
+  $("a-add").disabled = true;
+  const data = await api("/api/alert/add", "POST", {symbol, type, threshold,
+    note: $("a-note").value, fire_once: $("a-once").checked});
+  $("a-add").disabled = false;
+  if (!data.ok) { toast(data.error || "Could not create the alert", "err"); return; }
+  toast(`Alert created for ${symbol}`, "ok");
+  $("a-thresh").value = $("a-note").value = "";
+  hint();
+  loadAlerts();
+}
+
+/* current price under the field, and a warning when the level is already reached */
+function hint() {
+  const sym = $("a-sym").value, type = $("a-type").value, p = Market.prices[sym];
+  const points = PTS_SYMS.has(sym);
+  $("thresh-lbl").textContent = isRsi(type) ? "RSI (between 0 and 100)" : type === "PCT_CHANGE" ? "Move (%)"
+    : points ? "Index level (points)" : FOREX_USD.has(sym) ? "Price ($)" : "Price (₹)";
+  if (!p || !p.display) { $("price-hint").textContent = "No price for this symbol yet."; return; }
+  const state = isClosed(sym) ? "last price, market closed" : isStale(sym) ? "old price" : "now";
+  const t = parseFloat($("a-thresh").value);
+  const met = (type === "ABOVE" && t <= p.display) || (type === "BELOW" && t >= p.display);
+  $("price-hint").textContent = `${fmtDisplay(sym, p.display, p.label)} (${state})`
+    + (met ? ". This level is already reached, so the message goes at the next check." : "");
+}
+
+async function loadPrefs() {
+  const [data, config] = await Promise.all([api("/api/notification-prefs"), api("/api/config-status")]);
+  if (!data.ok) {
+    $("notif-toggles").innerHTML = `<div class="empty">Could not load the settings. ${esc(data.error || "")}</div>`;
+    return;
+  }
+  const prefs = data.prefs || {};
+  tokenSet = config.ok ? !!config.configured.telegram : null;
+  $("tg-status-text").textContent = tokenSet == null ? "Telegram status unknown."
+    : tokenSet ? "Bot token found. Send a test to confirm delivery." : "Telegram is not set up. No message can be sent.";
+  const warn = tokenSet === false ? "Telegram is not set up, so alerts only show on this page. See “Set up Telegram” below."
+    : prefs.price_alert && !prefs.price_alert.enabled ? "Price alerts are switched off. Alerts still trigger here, but no message is sent." : "";
+  $("al-warn").hidden = !warn;
+  $("al-warn").textContent = warn;
+  if ($("notif-toggles").contains(document.activeElement)) return;   // keep keyboard focus
+  $("notif-toggles").innerHTML = Object.entries(prefs).map(([key, p]) => `
+    <div class="al-row">
+      <div class="al-main">${esc(p.label)}<div class="al-sub">${esc(p.desc)}</div></div>
+      <label class="sw"><input type="checkbox" id="tog-${esc(key)}" data-pref="${esc(key)}" aria-label="${esc(p.label)}" ${p.enabled ? "checked" : ""}><span></span></label>
     </div>`).join("");
 }
 
-async function togglePref(category, enabled) {
-  // Optimistic UI update
-  const el = document.getElementById(`tog-${category}`);
-  if (el) el.checked = enabled;
-
-  const data = await api("/api/notification-prefs","POST",{category, enabled});
-  if (data.ok) {
-    toast(`${category.replace(/_/g," ")}: ${enabled?"enabled":"disabled"}`, enabled?"ok":"inf");
-    loadPrefs(); // refresh to update status strip
-  } else {
-    toast("Failed: " + (data.error||"unknown"), "err");
-    loadPrefs(); // revert
-  }
-}
+$("notif-toggles").addEventListener("change", async e => {
+  const data = await api("/api/notification-prefs", "POST", {category: e.target.dataset.pref, enabled: e.target.checked});
+  if (!data.ok) { toast("Not saved: " + (data.error || "unknown error"), "err"); e.target.checked = !e.target.checked; }
+  e.target.blur();
+  loadPrefs();
+});
 
 async function setAll(enabled) {
   const data = await api("/api/notification-prefs");
-  if (!data.ok) return;
-  const keys = Object.keys(data.prefs || {});
-  await Promise.all(keys.map(k => api("/api/notification-prefs","POST",{category:k, enabled})));
-  toast(enabled ? "All notifications enabled" : "All notifications disabled", enabled?"ok":"inf");
+  if (!data.ok) { toast("Not saved", "err"); return; }
+  let failed = 0;
+  for (const category of Object.keys(data.prefs))
+    if (!(await api("/api/notification-prefs", "POST", {category, enabled})).ok) failed++;
+  toast(failed ? `${failed} settings were not saved` : enabled ? "All messages on" : "All messages off", failed ? "err" : "ok");
+  document.activeElement.blur();
   loadPrefs();
 }
 
 async function testTelegram() {
-  const btn = document.getElementById("test-btn");
-  const res = document.getElementById("test-result");
-  btn.disabled = true;
-  btn.textContent = "Sending…";
-  res.textContent = "";
-  const data = await api("/api/notification-test","POST",{});
-  btn.disabled = false;
-  btn.textContent = "⚡ Test";
-  if (data.ok) {
-    res.style.color = "var(--green)";
-    res.textContent = "✅ " + (data.message || "Test message sent!");
-  } else {
-    res.style.color = "var(--red)";
-    res.textContent = "❌ " + (data.error || "Send failed");
-  }
+  $("test-btn").disabled = true;
+  $("test-result").textContent = "Sending…";
+  const data = await api("/api/notification-test", "POST", {});
+  $("test-btn").disabled = false;
+  $("test-result").textContent = data.ok ? "✅ Telegram accepted the test message."
+    : "❌ Not sent. Check the token and chat id in .env, and your connection.";
 }
 
-document.getElementById("a-sym").addEventListener("change", updatePriceHint);
-loadAlerts();
-loadPrefs();
-setInterval(loadAlerts, 30000);
-setInterval(loadPrefs, 60000);
+$("a-sym").addEventListener("change", hint);
+$("a-type").addEventListener("change", () => { $("a-thresh").value = ""; hint(); });
+$("a-thresh").addEventListener("input", hint);
+window.addEventListener("prices", hint);
+hint();
+every(15000, loadAlerts);
+every(60000, loadPrefs);
 </script>
 {% endblock %}
