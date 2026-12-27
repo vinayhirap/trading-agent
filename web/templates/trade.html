@@ -13,7 +13,7 @@
 {% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Order ticket</div>
-  <div class="page-sub">Paper orders in NSE cash shares. Every buy needs a stop-loss, and the server checks the risk limits again.</div></div></div>
+  <div class="page-sub">Paper orders in NSE cash shares. Every buy needs a stop-loss, and the server checks the risk limits again. Orders fill at the server’s live price plus slippage, not the price typed here.</div></div></div>
 <div class="g2" style="align-items:start">
   <div class="card">
     <div class="side" role="group" aria-label="Side">
@@ -190,7 +190,7 @@ $("t-price").oninput = () => { following = false; $("follow").hidden = false; di
 $("follow").onclick = e => { e.preventDefault(); following = true; $("follow").hidden = true; onPrice(); };
 for (const id of ["t-qty", "t-sl", "t-target"]) $(id).oninput = () => { disarm(); preview(); };
 $("size").onclick = async () => {
-  const d = await api(`/api/size?price=${val("t-price")}&sl=${val("t-sl")}`);
+  const d = await api(`/api/size?price=${val("t-price")}&sl=${val("t-sl")}&symbol=${$("t-sym").value}`);
   if (!d.ok) return toast(d.error, "err");
   if (!d.quantity) return toast("No quantity fits the risk limit and cash at this stop.", "err");
   $("t-qty").value = d.quantity; disarm(); preview();
