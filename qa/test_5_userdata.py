@@ -1,6 +1,7 @@
 """Read-only health checks of YOUR data files. Prints counts and verdicts only, never contents."""
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -69,13 +70,13 @@ def test_candle_cache_is_sane():
                 ("price <= 0", (df[["open", "high", "low", "close"]] <= 0).any().any()),
                 ("high below low", (df.high < df.low * 0.999).any()),
             ) if found]
-            if path.stem.endswith("_1d"):   # show the jump, so a real one can be told from mixed-up data
-                change = df.close.pct_change()
-                jumps = change[change.abs() > 0.6]
-                if len(jumps):
-                    at = df.index.get_loc(jumps.abs().idxmax())
-                    problems.append(f"{len(jumps)} one-day move(s) over 60%, largest on {df.index[at]:%d %b %Y}: "
-                                    f"{df.close.iloc[at - 1]:,.2f} to {df.close.iloc[at]:,.2f}")
+            # A real rally jumps once. Two instruments mixed in one file jump back and forth, or by a multiple.
+            ratio = df.close / df.close.shift()
+            jumps = ratio[(ratio > 1.6) | (ratio < 0.4)]
+            if len(jumps) >= 2 or ((jumps > 3) | (jumps < 1 / 3)).any():
+                at = df.index.get_loc(np.log(jumps).abs().idxmax())
+                problems.append(f"{len(jumps)} jump(s) that look like mixed-up data, largest on {df.index[at]:%d %b %Y}: "
+                                f"{df.close.iloc[at - 1]:,.2f} to {df.close.iloc[at]:,.2f}")
         except Exception as error:
             problems = [type(error).__name__]
         if problems:
