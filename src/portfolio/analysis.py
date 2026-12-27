@@ -6,6 +6,7 @@ so it gives a date to look again, never a date until which to hold.
 import json
 import re
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -19,6 +20,7 @@ from src.portfolio.review import MAX_WEIGHT, review
 
 CACHE = Path(__file__).resolve().parents[2] / "data" / "portfolio_analysis.json"
 CHECK_DAYS = 30
+WORKERS = 4
 NEWS_URL = "https://news.google.com/rss/search"
 NOISE = re.compile(r"share price|stock price|market cap|dividend history|seasonal returns", re.I)
 RED_FLAG = re.compile(r"insolvenc|\bCIRP\b|bankrupt|\bdefault|fraud|\bscam\b|\braid|winding up|"
@@ -258,7 +260,9 @@ def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
     market = fetch_daily("NIFTY50", 800)
     if market.empty:
         raise RuntimeError("Could not download NIFTY 50 prices. Try again in a few minutes.")
-    data = [(h, fetch_daily(h["symbol"], 800), fetch_facts(h["symbol"])) for h in holdings]
+    # downloads are mostly waiting, so run a few at once (more invites Yahoo to refuse)
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        data = list(pool.map(lambda h: (h, fetch_daily(h["symbol"], 800), fetch_facts(h["symbol"])), holdings))
     values = {h["symbol"]: h["quantity"] * (float(df["close"].iloc[-1]) if len(df) else h["avg_buy_price"])
               for h, df, _ in data}
     total = sum(values.values())

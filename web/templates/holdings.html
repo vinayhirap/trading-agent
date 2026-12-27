@@ -12,6 +12,7 @@
 @media(max-width:700px){.h-row summary{grid-template-columns:1fr 1fr}}
 {% endblock %}
 {% block content %}
+{% include "_tested.html" %}
 <div class="page-hd">
   <div><div class="page-title">My holdings</div><div class="page-sub" id="h-sub">Loading…</div></div>
   <div class="page-actions"><button class="btn btn-primary btn-sm" id="h-btn" onclick="refreshHoldings()">Refresh from Groww</button></div>

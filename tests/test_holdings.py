@@ -100,3 +100,30 @@ def test_serious_headlines_are_flagged():
     news = [{"title": "GTL Infrastructure faces CIRP application over default"},
             {"title": "Eternal gets GST demand notice"}]
     assert analysis.red_flags(news) == [news[0]["title"]]
+
+
+def test_downloads_overlap_and_keep_each_share_with_its_own_data():
+    import threading
+    import time
+    running, peak, lock = [0], [0], threading.Lock()
+
+    def slow_daily(symbol, days):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        time.sleep(0.05)
+        with lock:
+            running[0] -= 1
+        return frame(100, 100 + (int(symbol[1:]) * 10 if symbol != "NIFTY50" else 10))
+
+    holdings = [{"symbol": f"S{i}", "quantity": 1, "avg_buy_price": 100} for i in range(1, 9)]
+    report = analysis.build(holdings, slow_daily, lambda s: facts())
+    assert 1 < peak[0] <= analysis.WORKERS
+    assert {r["symbol"]: r["price"] for r in report["rows"]} == {f"S{i}": 100.0 + i * 10 for i in range(1, 9)}
+
+
+def test_pages_show_which_rules_failed():
+    import web.main
+    client = TestClient(web.main.app)
+    for page in ("/holdings", "/scanner"):
+        assert "Tested and failed" in client.get(page).text
