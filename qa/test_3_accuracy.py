@@ -184,6 +184,7 @@ def test_position_size_is_the_largest_allowed():
     """Suggested quantity fits the limit and one more share would not"""
     for price, stop in [(500, 480), (100, 97), (2500, 2440)]:
         q = max_quantity(price, stop, 25000, 25000, 0.02)
+        price *= 1.0005   # the fill includes slippage
         cost = lambda n: (price - stop) * n + reference_charges(price, n, "BUY", "delivery") \
             + reference_charges(stop, n, "SELL", "delivery")
         assert q == 0 or cost(q) <= 500.1
