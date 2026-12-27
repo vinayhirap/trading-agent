@@ -666,6 +666,14 @@ def live_price(symbol: str) -> float | None:
     return rupee_prices([symbol], max_age=STALE_AFTER).get(symbol)
 
 
+def fill_quote(symbol: str, side: str) -> float | None:
+    """The server price a paper order fills at. An exit may use the last known price."""
+    last = live_price(symbol)
+    if last or side == "BUY":
+        return last
+    return rupee_prices([symbol]).get(symbol)
+
+
 def paper_order_error(symbol: str, side: str, price: float) -> str | None:
     if side == "BUY" and symbol not in PAPER_SYMBOLS:
         return "Paper trading covers NSE cash equities only."
@@ -674,14 +682,16 @@ def paper_order_error(symbol: str, side: str, price: float) -> str | None:
         if not last:
             return "No live Angel One price (market closed or feed down), so a paper buy would not be realistic."
     else:
-        last = rupee_prices([symbol]).get(symbol)   # exits are never blocked for want of a price
-    if last and abs(price / last - 1) > MAX_PRICE_GAP:
+        last = fill_quote(symbol, side)
+        if not last:
+            return "No price for this share yet, so the sale cannot be filled honestly. Try again when the feed is up."
+    if abs(price / last - 1) > MAX_PRICE_GAP:
         return f"Price is more than 2% from the last price Rs {last:,.2f}."
     return None
 
 
 @api.get("/size")
-async def api_size(price: float, sl: float):
+async def api_size(price: float, sl: float, symbol: str = ""):
     """Largest quantity allowed by the per-trade risk limit and free cash."""
     from config.settings import settings
     from src.execution.paper_broker import PaperBroker
@@ -694,6 +704,15 @@ async def api_size(price: float, sl: float):
     if not (price > 0 and 0 < sl < price):
         return {"ok": False, "error": "Enter a price and a stop-loss below it."}
     qty = max_quantity(price, sl, capital, cash, risk_pct)
+    held = portfolio.positions.get(symbol.upper())
+    if held:   # adding: the limit covers the whole position
+        from src.risk.guard import check_order
+        while qty > 0 and not check_order(
+                side="BUY", qty=qty, price=price, stop_loss=sl, symbol=symbol.upper(), cash=cash,
+                capital=capital, positions=portfolio.positions, realized_today=0.0,
+                max_risk_pct=settings.MAX_RISK_PER_TRADE, max_daily_loss_pct=settings.MAX_DAILY_LOSS_PCT,
+                max_positions=settings.MAX_OPEN_POSITIONS, max_portfolio_risk=settings.MAX_PORTFOLIO_RISK)[0]:
+            qty -= 1
     return {"ok": True, "quantity": qty, "risk_pct": round(risk_pct * 100, 2)}
 
 
@@ -1013,14 +1032,23 @@ async def api_trade_execute(request: Request):
 
         symbol = str(body["symbol"]).upper()
         side   = str(body["side"]).upper()
-        qty    = int(body["quantity"])
-        price  = float(body["price"])
-        sl     = float(body.get("sl") or 0)
-        target = float(body.get("target") or 0)
+        try:
+            amount = float(body["quantity"])
+            price  = float(body["price"])
+            sl     = float(body.get("sl") or 0)
+            target = float(body.get("target") or 0)
+        except (TypeError, ValueError):
+            return {"ok": False, "mode": mode, "error": "Quantity and prices must be numbers."}
+        if not all(map(math.isfinite, (amount, price, sl, target))) or price <= 0 or amount != int(amount):
+            return {"ok": False, "mode": mode, "error": "Use a whole quantity and positive prices."}
+        if side not in ("BUY", "SELL"):
+            return {"ok": False, "mode": mode, "error": "Side must be BUY or SELL."}
+        qty = int(amount)
 
         blocked = paper_order_error(symbol, side, price)
         if blocked:
             return {"ok": False, "mode": mode, "error": blocked}
+        price = fill_quote(symbol, side)   # never fill at the price the browser sent
 
         broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
         ok, reason = check_order(
@@ -1058,8 +1086,11 @@ async def api_trade_execute(request: Request):
 
         return {"ok": True, "mode": "paper", "fill_price": record.fill_price,
                 "charges": record.total_charges, "order_id": order.order_id}
-    except Exception as e:
+    except ValueError as e:   # the broker's own refusals, written for people
         return {"ok": False, "mode": mode, "error": str(e)}
+    except Exception as e:
+        logger.exception(f"Paper order failed: {e}")
+        return {"ok": False, "mode": mode, "error": "The order failed. The server log has the reason."}
 
 @api.get("/config-status")
 async def api_config_status():

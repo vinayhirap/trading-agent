@@ -40,3 +40,38 @@ def test_slippage_counts_against_the_risk_limit():
                           max_daily_loss_pct=0.02, max_positions=3)
     assert ok, why
     assert qty * fill <= 25000
+
+
+@pytest.fixture
+def web(broker, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import web.main as main
+    from src.alerts.daily_summary import NotificationPrefs
+    monkeypatch.setattr(NotificationPrefs, "load",
+                        classmethod(lambda cls: type("P", (), {"is_enabled": lambda s, k: False})()))
+    monkeypatch.setattr("config.settings.settings.DASHBOARD_API_KEY", None)
+    monkeypatch.setattr("config.settings.settings.INITIAL_CAPITAL", 25000.0)
+    monkeypatch.setattr(main, "live_price", lambda s: 500.0)
+    client = TestClient(main.app)
+    body = {"symbol": "SBIN", "side": "BUY", "quantity": 1, "price": 500, "sl": 480}
+    return main, lambda **kw: client.post("/api/trade/execute", json={**body, **kw}).json()
+
+
+def test_orders_fill_at_the_server_price_not_the_typed_one(web):
+    _, send = web
+    assert send(price=491)["fill_price"] == pytest.approx(500 * 1.0005)
+    assert send(side="SELL", price=509)["fill_price"] == pytest.approx(500 * 0.9995)
+
+
+def test_sell_without_any_price_is_refused(web, monkeypatch):
+    main, send = web
+    assert send()["ok"]
+    monkeypatch.setattr(main, "live_price", lambda s: None)
+    monkeypatch.setattr(main, "rupee_prices", lambda *a, **k: {})
+    reply = send(side="SELL", price=5000)
+    assert not reply["ok"] and "No price" in reply["error"]
+
+
+def test_fractional_quantity_is_refused(web):
+    assert "whole" in web[1](quantity=1.7)["error"]
