@@ -38,7 +38,7 @@ function render() {
     const [cls, label] = REGIME[s.regime] || ["", s.regime || "—"];
     const link = v.side === "buy" && PAPER_SYMS.includes(sym)
       ? `<a class="btn btn-green btn-sm" href="/trade?${new URLSearchParams({sym, side: "BUY", sl: l?.stop ?? "", target: l?.target ?? ""})}">Ticket</a>` : "";
-    return `<tr><td class="ui">${esc(sym)}</td><td class="r"><span data-px="${esc(sym)}">—</span></td><td>${chip(v)}</td><td>${scoreBar(v)}</td>
+    return `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(sym)}">${esc(sym)}</a></td><td class="r"><span data-px="${esc(sym)}">—</span></td><td>${chip(v)}</td><td>${scoreBar(v)}</td>
       <td><span class="regime ${cls}">${esc(label)}</span></td><td class="r">${s.rsi ? num(s.rsi, 1) : "—"}</td><td class="r">${s.adx ? num(s.adx, 1) : "—"}</td>
       <td class="r">${l?.stop ? num(l.stop) : "—"}</td><td class="r">${l?.target ? num(l.target) : "—"}</td><td>${link}</td></tr>`;
   }).join("") || `<tr><td colspan="10" class="empty">Nothing matches these filters.</td></tr>`;
