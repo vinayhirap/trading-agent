@@ -54,7 +54,13 @@ function toast(msg, type = "inf", ms = 4500) {
 
 /* ── Prices ──────────────────────────────────────────────────── */
 /* A message may hold one symbol (a tick) or all of them. Pages always get the merged snapshot. */
-const Market = {prices: {}, heardAt: {}, usdinr: null, connected: false};
+const Market = {prices: {}, heardAt: {}, usdinr: null, connected: false, status: null};
+const MCX_SYMS = new Set(["GOLD","SILVER","CRUDEOIL","NATURALGAS","COPPER","ZINC","ALUMINIUM"]);
+const ROUND_THE_CLOCK = new Set(["BTC","ETH","SOL","BNB","XRP", ...FOREX_INR, ...FOREX_USD]);
+/* True only when the server has said this symbol's exchange is shut. */
+const isClosed = sym => !!Market.status && !ROUND_THE_CLOCK.has(sym)
+  && !(MCX_SYMS.has(sym) ? Market.status.mcx_open : Market.status.nse_open);
+const isStale = sym => !isClosed(sym) && feedAge(sym) > STALE_AFTER;   // an old price in a shut market is expected
 const feedAge = sym => {
   const p = Market.prices[sym];
   return !p || p.age == null ? Infinity : p.age + (Date.now() - Market.heardAt[sym]) / 1000;
@@ -77,7 +83,7 @@ function mergePrices(data) {
 function paintPrices(flash = new Map()) {
   document.querySelectorAll("[data-px]").forEach(el => {
     const sym = el.dataset.px, p = Market.prices[sym];
-    el.classList.toggle("stale", !!p && feedAge(sym) > STALE_AFTER);
+    el.classList.toggle("stale", !!p && isStale(sym));
     if (!p) return;
     const text = fmtDisplay(sym, p.display, p.label);
     if (el.textContent !== text) el.textContent = text;
@@ -149,7 +155,7 @@ function cell(id, value, cls = "") { const el = $(id); if (el) { el.className = 
 
 function paintFeed() {
   const syms = Object.keys(Market.prices);
-  const stale = syms.filter(s => feedAge(s) > STALE_AFTER).length;
+  const stale = syms.filter(isStale).length;
   if (!Market.connected) cell("rk-feed", "disconnected", "bad");
   else if (!syms.length) cell("rk-feed", "none received", "bad");
   else if (stale === syms.length) cell("rk-feed", "all stale", "bad");
@@ -173,6 +179,8 @@ async function paintMarket() {
   const r = await api("/api/market-status");
   const el = $("mkt-badge");
   if (!r.ok || !el) return;
+  Market.status = r.status;
+  paintPrices();
   el.className = "mkt-badge " + (r.status.nse_open ? "open" : "closed");
   el.textContent = r.status.nse_open ? "NSE open" : r.status.is_holiday ? "NSE holiday" : "NSE closed";
 }

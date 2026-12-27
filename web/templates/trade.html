@@ -83,8 +83,8 @@ function setSymbol() {
 function onPrice() {
   const sym = $("t-sym").value, p = Market.prices[sym], age = feedAge(sym);
   $("quote").textContent = p ? fmtDisplay(sym, p.display, p.label) : "No price";
-  $("quote-age").textContent = !p ? "" : age > STALE_AFTER ? "Stale: a buy will be refused" : "Updated " + Math.round(age) + " s ago";
-  $("quote-age").className = age > STALE_AFTER ? "dn" : "dim";
+  $("quote-age").textContent = !p ? "" : isClosed(sym) ? "NSE closed: last close" : age > STALE_AFTER ? "Stale: a buy will be refused" : "Updated " + Math.round(age) + " s ago";
+  $("quote-age").className = isStale(sym) ? "dn" : "dim";
   if (following && p && !armed && document.activeElement !== $("t-price")) {
     const next = p.display.toFixed(2);
     if ($("t-price").value !== next) { $("t-price").value = next; preview(); }

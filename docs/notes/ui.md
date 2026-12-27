@@ -90,3 +90,8 @@ watchlist (browser storage). Ideas taken from FreqUI (open trades, profit, drawd
 curve, entry locks); no code copied. Readiness uses `src/research/today.journal`.
 Not tested: real Angel quote reply, Windows. Seen, not changed: `/api/trade/execute` sends Telegram on the
 event loop.
+
+## 27 Dec 2026: closed market and regime text
+Prices from a shut exchange read "last close" and are not marked stale (crypto and forex keep their age).
+The regime description ("Buy dips", "Trade RSI extremes") is no longer shown: no test supports it. It is
+still in `src/analysis/regime_detector.py`. Checked with synthetic data only.
