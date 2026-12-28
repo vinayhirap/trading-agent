@@ -27,3 +27,7 @@ Open:
 - Medium: NSP does not report holes inside the year if one download chunk fails.
 - Medium: screen rules are not backtested and there is no record of past shortlists to judge them by.
 - Low: the job status is lost when the server restarts.
+
+Follow-up, 28 Dec 2026, from the owner's real reports:
+- High (mine): `full10` rows were labelled "2% risk", and the verdict table counted only monthly momentum.
+- Low (mine): "Data to" was blank for monthly momentum.

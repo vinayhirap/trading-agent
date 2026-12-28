@@ -113,3 +113,10 @@ def test_unreadable_report_is_not_called_never_run(tmp_path):
     bad.write_text("{half")
     assert research_ui._report(bad) == {"error": True}
     assert research_ui._report(tmp_path / "none.json") is None
+
+
+def test_page_names_every_position_size():
+    from src.research import factors
+    page = (research_ui.ROOT / "web" / "templates" / "research.html").read_text(encoding="utf-8")
+    labels = page.split("const SIZING = {")[1].split("}")[0]
+    assert all(f"{size}:" in labels for size in [*factors.SIZING, "rules"])

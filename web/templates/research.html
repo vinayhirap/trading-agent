@@ -90,6 +90,9 @@ function chart(c) {
 }
 
 const RISKY = "Fully invested: breaks your 2% risk limit, so it is information only.";
+/* only these sizings stay inside your limits (2% risk a trade, 3 positions) and count */
+const SIZING = {limits: "2% risk", rules: "2% risk", full: "all invested", full10: "10 shares, all invested"};
+const counts = key => ["limits", "rules"].includes(key.split("/")[1]);
 const show = {
   swing_nse: d => block("All shares", d.all) + block("Without shares whose corporate actions are unconfirmed", d.without_doubtful),
   momentum: d => block("Within your 2% risk limit", d.rules) + block("Fully invested", d.full, RISKY),
@@ -97,11 +100,12 @@ const show = {
     return `<p class="r-note">Data to ${txt(d.data_to)}.</p>` + table([["Rule"], ["Sizing"], ["Result"], ["Trades", 1], ["A year", 1], ["NIFTY a year", 1], ["Worst fall", 1], ["Why", "wrap"]],
       Object.entries(d.rules).map(([key, r]) => {
         const [name, sizing] = key.split("/"), whole = r.whole || r.second_half;
-        return [txt(name.replaceAll("_", " ")), sizing === "full" ? "all invested" : "2% risk",
-          sizing === "full" ? badge(r.passed ? "passed, does not count" : "failed", "r-warn") : badge(r.passed ? "PASSED" : "FAILED", r.passed ? "r-pass" : "r-fail"),
+        return [txt(name.replaceAll("_", " ")), txt(SIZING[sizing] || sizing),
+          !counts(key) ? badge(r.passed ? "passed, does not count" : "failed", "r-warn") : badge(r.passed ? "PASSED" : "FAILED", r.passed ? "r-pass" : "r-fail"),
           n2(r.trades), pct(whole.rule.cagr_pct) + (r.whole ? "" : " *"), pct(whole.nifty.cagr_pct) + (r.whole ? "" : " *"),
           pct(whole.rule.worst_fall_pct ?? whole.rule.max_drawdown_pct), txt((r.reasons || []).join("; ") || "none")];
-      })) + `<p class="r-note">* second half only. Monthly momentum is compared with NIFTY without dividends.</p>`;
+      })) + `<p class="r-note">Only the 2% risk rows count: the others break your risk or position limits.</p>`
+      + `<p class="r-note">* second half only. Monthly momentum is compared with NIFTY without dividends.</p>`;
   },
   swing(d) {
     const extra = [has(d.profit_factor) ? `profit factor ${n2(d.profit_factor)} (rupees won for each rupee lost)` : "",
@@ -163,7 +167,7 @@ function summary(reports) {
     let result = badge("Not run on this computer", "r-na"), data = "—", saved = "—";
     if (r && r.error) result = badge("Report cannot be read: run again", "r-warn");
     else if (r) {
-      try { result = judge(r.data); data = txt(r.data.data_to || r.data.to || r.data.all?.data_to); } catch (e) { result = badge("Old format: run again", "r-warn"); }
+      try { result = judge(r.data); data = txt(r.data.data_to || r.data.to || r.data.all?.data_to || r.data.rules?.data_to); } catch (e) { result = badge("Old format: run again", "r-warn"); }
       saved = txt(r.saved);
     }
     return [txt(name), result, data, saved, txt(limit)];
@@ -173,7 +177,7 @@ function summary(reports) {
     line("swing_nse", "Swing rule", "Listed-at-the-time shares; no dividends", d => plain(d.all.passed && d.without_doubtful.passed)),
     line("momentum", "Monthly momentum", "Chosen knowing it worked in the past", d => plain(d.rules.passed)),
     line("factors", "Quarterly and monthly rules", "Third-party history", d => {
-      const counted = Object.entries(d.rules).filter(([k]) => k.endsWith("/rules")), ok = counted.filter(([, r]) => r.passed).length;
+      const counted = Object.entries(d.rules).filter(([k]) => counts(k)), ok = counted.filter(([, r]) => r.passed).length;
       return badge(`${ok} of ${counted.length} passed`, ok ? "r-pass" : "r-fail"); }),
     line("swing", "Swing rule, large caps", "Survivor list: flatters the rule", d => d.passed ? badge("PASSED, biased list", "r-warn") : plain(false)),
     line("nsp", "NSP intraday", "One year, one index", d => spanDays(d) < FULL_YEAR_DAYS ? badge("Not enough history", "r-warn") : plain(d.passed)),
