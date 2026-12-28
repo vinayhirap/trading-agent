@@ -103,3 +103,9 @@ Interval score, lower is better (old / new):
 Used: India VIX for the 1-week range only. After the run (not part of the rule): block-bootstrap 90% interval
 of the gain 1.4% to 5.4% before 2023, 1.8% to 6.9% after; better in 11 of 13 years.
 The margin over the 3% bar is small before 2023. Re-run `scripts/astro_vol.py` on Yahoo data to confirm.
+
+### Re-run on Yahoo data, 28 Dec (owner's PC): VIX not used
+`scripts/astro_vol.py`, NIFTY 2007-09-17 to 2026-12-24. 1 week, current / vix: old 8.204 / 7.963 (2.9% better,
+under the 3% bar), new 6.714 / 6.433 (4.2%). **Not passed**, so the 1-week range is from recent price swings again.
+The sky failed here too (beat 20 of 20 made-up skies before 2023, 7 of 20 after, and scored worse than weekday only).
+Do not move the bar. A new VIX test needs data after 28 Dec 2026.

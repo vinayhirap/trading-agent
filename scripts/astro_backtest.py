@@ -44,22 +44,13 @@ now = pd.Timestamp.now(tz="Asia/Kolkata")
 if (now.hour, now.minute) < (15, 45):
     bars = bars[bars.index.date < now.date()]
 report = backtest.run(bars)
-vix = None
-try:  # only sizes the 1-week range; without it the range comes from recent price swings
-    import yfinance
-
-    got = yfinance.download("^INDIAVIX", start="2007-09-17", auto_adjust=False, progress=False)
-    if not got.empty:
-        vix = got["Close"].squeeze("columns") if isinstance(got["Close"], pd.DataFrame) else got["Close"]
-except Exception as e:
-    print(f"India VIX not available: {type(e).__name__}")
 path = ROOT / "data" / "astro_report.json"
 try:  # the live record carries over from earlier runs; a damaged file stops the run so it is not lost
     saved = json.loads(path.read_text(encoding="utf-8"))
 except FileNotFoundError:
     saved = {}
 log = saved.get("outlook", {}).get("log", [])
-report["outlook"] = outlook.run(bars, log, now.tz_localize(None), vix)
+report["outlook"] = outlook.run(bars, log, now.tz_localize(None))
 report["updated"] = now.strftime("%d %b %Y %H:%M")
 report["source"] = source
 report["session"] = outlook.review(bars, report["outlook"]["log"])
