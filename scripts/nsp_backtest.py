@@ -17,6 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.backtesting.nsp_backtest import IST, prepare, signals, simulate  # noqa: E402
 
 
+FULL_YEAR_DAYS = 330      # less than this is not the one-year test
+
+
+def span_days(report: dict) -> int:
+    try:
+        return (datetime.fromisoformat(report["to"]) - datetime.fromisoformat(report["from"])).days
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
 def download(symbol: str, days: int) -> pd.DataFrame:
     from src.data.adapters.angel_one_adapter import AngelOneAdapter
     from src.data.models import Interval
@@ -57,8 +67,18 @@ def main() -> None:
     enough = result["trades"] >= 50
     beat = result["return_pct"] > result["buy_and_hold_pct"] and result["expectancy_rs"] > 0
     saved = Path(__file__).resolve().parents[1] / "data" / "nsp_backtest.json"
-    saved.write_text(json.dumps({**result, "passed": bool(enough and beat)}, default=float), encoding="utf-8")
-    print("VERDICT:", "PASSED" if enough and beat else "FAILED" if enough else "NOT ENOUGH TRADES")
+    full = span_days(result) >= FULL_YEAR_DAYS
+    try:
+        old = json.loads(saved.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    if not full and span_days(old) >= FULL_YEAR_DAYS:
+        sys.exit(f"Only {span_days(result)} days of candles received. The saved one-year report was kept. "
+                 "Connect Angel One and run again.")
+    saved.write_text(json.dumps({**result, "enough_history": full,
+                                 "passed": bool(full and enough and beat)}, default=float), encoding="utf-8")
+    print("VERDICT:", "NOT ENOUGH HISTORY" if not full else
+          "PASSED" if enough and beat else "FAILED" if enough else "NOT ENOUGH TRADES")
 
 
 if __name__ == "__main__":

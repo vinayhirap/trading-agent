@@ -8,8 +8,11 @@ multibagger predictor: it narrows the universe so you can read annual reports.
 import argparse
 import csv
 import json
+import math
 import sys
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,12 +30,23 @@ RULES = {
 }
 
 
+def usable(value):
+    """The value as a finite number (or yes/no); None when Yahoo sent nothing usable."""
+    if value is None or isinstance(value, bool):
+        return value
+    try:
+        value = float(value)          # Yahoo sometimes sends the text "Infinity"
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
 def score(info: dict) -> tuple[int, int]:
     """Returns (points, number of fields that had data)."""
     points = known = 0
     for field, (test, weight) in RULES.items():
-        value = info.get(field)
-        if value is None or value != value:
+        value = usable(info.get(field))
+        if value is None:
             continue
         known += 1
         points += weight if test(value) else 0
@@ -51,8 +65,8 @@ def detail(symbol: str, info: dict) -> dict:
     """Each rule's value and result, scored only on the rules that apply to this company."""
     checks, points, best = [], 0, 0
     for field, (test, weight) in RULES.items():
-        value = info.get(field)
-        missing = value is None or value != value
+        value = usable(info.get(field))
+        missing = value is None
         unused = symbol in LENDERS and field in ("debtToEquity", "operatingMargins")
         state = "na" if unused else "missing" if missing else "pass" if test(value) else "fail"
         if not unused:
@@ -69,6 +83,7 @@ def fetch(symbol: str) -> dict:
     t = yf.Ticker(f"{symbol}.NS")
     info = dict(t.info or {})
     close = t.history(period="2y", auto_adjust=True)["Close"].dropna()
+    close = close[close.index.date < datetime.now(ZoneInfo("Asia/Kolkata")).date()]   # closed days only
     if len(close) > 252:
         info["above_200dma"] = bool(close.iloc[-1] > close.tail(200).mean())
         info["return_12m"] = float(close.iloc[-1] / close.iloc[-253] - 1)
@@ -85,22 +100,28 @@ def main():
         from run_pipeline_v3 import ASSET_CONFIG
         symbols = ASSET_CONFIG["equity"]["symbols"]
 
-    rows, details = [], []
+    rows, details, failed = [], [], []
     for s in symbols:
         try:
             info = fetch(s)
             pts, known = score(info)
+            if not known:
+                raise ValueError("no data")
             details.append(detail(s, info))
             rows.append((s, pts, known))
             print(f"  {s:<14} score {pts:>2}/11   data {known}/{len(RULES)}")
         except Exception as e:
+            failed.append(s)
             print(f"  {s:<14} failed: {e}")
+    if len(details) * 2 < len(symbols) or not details:
+        sys.exit(f"Only {len(details)} of {len(symbols)} shares returned data. "
+                 "The last saved report was kept. Check your connection and run again.")
     rows.sort(key=lambda r: (-r[1], -r[2]))
     out = ROOT / "data" / "screener_results.csv"
     with out.open("w", newline="") as f:
         csv.writer(f).writerows([("symbol", "score", "fields_with_data"), *rows])
     details.sort(key=lambda d: -d["points"] / d["max"])
-    (ROOT / "data" / "screener_detail.json").write_text(json.dumps({"rows": details}), encoding="utf-8")
+    (ROOT / "data" / "screener_detail.json").write_text(json.dumps({"rows": details, "failed": failed, "asked": len(symbols)}), encoding="utf-8")
     print(f"\nSaved {out}. Banks and NBFCs score badly on debt and margin rules: judge them separately.")
 
 

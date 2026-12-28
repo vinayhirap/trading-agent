@@ -1,82 +1,229 @@
 {% extends "base.html" %}
 {% block title %}Research{% endblock %}
 {% block extra_css %}
-.r-card{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:14px;font-size:13px}
+.r-card{margin-bottom:16px;font-size:13px}
 .r-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
-.r-head h3{font-size:14px;margin:0;flex:1}
+.r-head h3{font-size:14px;margin:0;flex:1 1 220px}
 .r-scroll{overflow-x:auto}
 .r-card table{width:100%;border-collapse:collapse}
-.r-card th,.r-card td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
-.r-pass{color:var(--green)}.r-fail{color:var(--red)}.r-na,.r-missing{color:var(--txt-2)}
+.r-card th.num,.r-card td.num{text-align:right;font-variant-numeric:tabular-nums}
+.r-card td.wrap{white-space:normal;min-width:220px}
+.r-card th button{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.r-pass{color:var(--green)}.r-fail{color:var(--red)}.r-warn{color:var(--gold)}.r-na,.r-missing{color:var(--txt-2)}
+.r-note{color:var(--txt-2);margin:0 0 8px}
 .r-log{white-space:pre-wrap;font-size:11px;color:var(--txt-2);margin-top:8px}
+.r-h2{font-size:13px;font-weight:600;color:var(--txt-2);margin:20px 0 8px}
+.r-chart svg{width:100%;height:150px;display:block;border-bottom:1px solid var(--border)}
+.r-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--txt-2);margin:6px 0}
+.r-find{margin-bottom:8px;max-width:220px;width:100%;padding:6px 10px;background:var(--bg-3);border:1px solid var(--border-2);border-radius:var(--r-sm);color:var(--txt)}
+.r-narrow{max-width:520px}
 {% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Research</div>
-  <div class="page-sub">Shortlists and strategy tests. Nothing here places an order or is advice.</div></div></div>
+  <div class="page-sub">Strategy tests and a long-term shortlist. Nothing here places an order or is advice.</div></div></div>
 <div id="r-job" role="status" aria-live="polite"></div>
-<div class="r-card"><div class="r-head"><h3>Long-term screen</h3><span class="dim" id="t-screener"></span>
+
+<div class="card r-card"><div class="r-head"><h3>Where the evidence stands</h3></div>
+  <p class="r-note">From the reports saved on this computer. A pass only earns paper trading.</p>
+  <div class="r-scroll" id="r-summary"><p class="dim">Loading…</p></div></div>
+
+<div class="r-h2">Strategy tests</div>
+{% for job, title, note, label in [
+  ("swing_nse", "Swing rule, shares listed at the time", "The fairer swing test: includes delisted shares. Needs the NSE store (win\\nse_sync.ps1, then win\\nse_universe.ps1).", "Run test"),
+  ("momentum", "Monthly momentum, shares listed at the time", "Needs the same NSE store. Only the 2% risk version counts.", "Run test"),
+  ("factors", "Quarterly rules, 2012 onwards", "Third-party price history: about 400 MB is downloaded the first time. Do not tune rules after seeing this.", "Run test"),
+  ("swing", "Swing rule, today's large companies", "Quick check only. These companies are the survivors, and NIFTY leaves out dividends, so results look better than they were.", "Run test"),
+  ("nsp", "NSP, NIFTY 50 5-minute, one year", "Needs Angel One for a full year of candles. Do not tune NSP on the same year and call it a pass.", "Run test")] %}
+<div class="card r-card"><div class="r-head"><h3>{{ title }}</h3><span class="dim" id="t-{{ job }}"></span>
+  <button class="btn btn-primary btn-sm r-run" data-job="{{ job }}">{{ label }}</button></div>
+  <p class="r-note">{{ note }}</p><div id="e-{{ job }}"></div><div class="r-scroll" id="b-{{ job }}"></div></div>
+{% endfor %}
+
+<div class="r-h2">Shortlist and data</div>
+<div class="card r-card"><div class="r-head"><h3>Long-term screen</h3><span class="dim" id="t-screener"></span>
   <button class="btn btn-primary btn-sm r-run" data-job="screener">Run screen</button></div>
-  <p class="dim">Rules are not backtested. Today's large companies only. ✓ passed, ✗ failed, ? no data, – not used for lenders.</p>
+  <p class="r-note">Rules are not backtested. Today's large companies only. ✓ passed, ✗ failed, ? no data, – not used for lenders.</p>
+  <div id="e-screener"></div>
+  <input class="r-find" id="r-find" type="search" placeholder="Find a share" aria-label="Find a share">
   <div class="r-scroll" id="b-screener"></div></div>
-<div class="r-card"><div class="r-head"><h3>Swing rule test</h3><span class="dim" id="t-swing"></span>
-  <button class="btn btn-primary btn-sm r-run" data-job="swing">Run test</button></div><div class="r-scroll" id="b-swing"></div></div>
-<div class="r-card"><div class="r-head"><h3>NSP test (NIFTY 50, 5-minute, one year)</h3><span class="dim" id="t-nsp"></span>
-  <button class="btn btn-primary btn-sm r-run" data-job="nsp">Run test</button></div><div class="r-scroll" id="b-nsp"></div></div>
-<div class="r-card"><div class="r-head"><h3>Angel One and Yahoo price check</h3><span class="dim" id="t-compare"></span>
-  <button class="btn btn-primary btn-sm r-run" data-job="compare">Run check</button></div><div class="r-scroll" id="b-compare"></div></div>
+<div class="card r-card"><div class="r-head"><h3>Angel One and Yahoo price check</h3><span class="dim" id="t-compare"></span>
+  <button class="btn btn-primary btn-sm r-run" data-job="compare">Run check</button></div>
+  <p class="r-note">Tests use Yahoo or a snapshot. A mismatch here means a result may rest on wrong prices.</p>
+  <div id="e-compare"></div><div class="r-scroll" id="b-compare"></div></div>
 {% endblock %}
 {% block extra_js %}
 <script>
 const txt = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const table = (head, rows) => `<table><tr>${head.map(h => `<th>${txt(h)}</th>`).join("")}</tr>${rows.join("")}</table>`;
-const row = cells => `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`;
-const passText = ok => `<strong class="${ok ? "r-pass" : "r-fail"}">${ok ? "PASSED: paper trade before real money" : "FAILED: do not trade it"}</strong>`;
+const has = v => v !== null && v !== undefined && v !== "";
+const n2 = v => has(v) && isFinite(v) ? Number(v).toLocaleString("en-IN", {maximumFractionDigits: 2}) : "—";
+const pct = v => has(v) ? n2(v) + "%" : "—";
+const rs = v => has(v) ? (v < 0 ? "−₹" : "₹") + n2(Math.abs(v)) : "—";
+/* cols: [heading, 1 for numbers or "wrap" for long text] ; rows: arrays of ready HTML */
+const table = (cols, rows) => `<table><thead><tr>${cols.map(([h, num]) => `<th scope="col" class="${num === 1 ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${
+  rows.map(r => `<tr>${r.map((c, i) => `<td class="${cols[i][1] === 1 ? "num" : cols[i][1] || ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const badge = (text, cls) => `<strong class="${cls}">${txt(text)}</strong>`;
+const passBadge = ok => ok ? badge("PASSED: paper trade first", "r-pass") : badge("FAILED: do not trade it", "r-fail");
+const why = r => (r.reasons || []).length ? `<p class="r-note">Why: ${txt(r.reasons.join("; "))}.</p>` : "";
 const MARK = {pass: "✓", fail: "✗", missing: "?", na: "–"};
+const FULL_YEAR_DAYS = 330;
+const spanDays = d => (Date.parse(d.to) - Date.parse(d.from)) / 86400000 || 0;
 
+/* first_half / second_half / whole, for both kinds of report */
+function periods(r) {
+  const names = [["first_half", "First half"], ["second_half", "Second half"], ["whole", "Whole period"]].filter(([k]) => r[k]);
+  const fall = s => s.worst_fall_pct ?? s.max_drawdown_pct;
+  return table([["Period"], ["Rule a year", 1], ["NIFTY 50 a year", 1], ["Rule worst fall", 1], ["NIFTY worst fall", 1]],
+    names.map(([k, label]) => [label, pct(r[k].rule.cagr_pct), pct(r[k].nifty.cagr_pct), pct(fall(r[k].rule)), pct(fall(r[k].nifty))]));
+}
+const tradeLine = r => `<p>${txt(r.trades)} trades${has(r.win_rate_pct) ? `, ${pct(r.win_rate_pct)} won` : ""}${has(r.expectancy_rs) ? `, average ${rs(r.expectancy_rs)} a trade after costs` : ""}.</p>`;
+const block = (title, r, note) => `<p><b>${txt(title)}</b> ${note ? badge(r.passed ? "passed (does not count)" : "failed", "r-warn") : passBadge(r.passed)}</p>`
+  + (note ? `<p class="r-note">${txt(note)}</p>` : "") + tradeLine(r) + why(r) + periods(r);
+
+function chart(c) {
+  if (!c) return "";
+  const all = [...c.rule, ...c.nifty], lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const line = (values, colour, dash) => `<polyline fill="none" stroke="var(${colour})" stroke-width="1.6" stroke-dasharray="${dash}" vector-effect="non-scaling-stroke" points="${
+    values.map((v, i) => `${(i / (values.length - 1) * 600).toFixed(1)},${(145 - (v - lo) / span * 140).toFixed(1)}`).join(" ")}"/>`;
+  return `<div class="r-chart"><div class="r-legend"><span style="color:var(--blue)">━ Rule ${n2(c.rule.at(-1))}</span><span style="color:var(--gold)">┅ NIFTY 50 ${n2(c.nifty.at(-1))}</span>
+    <span>₹100 at the start · ${txt(c.from)} to ${txt(c.to)} · axis ${n2(lo)} to ${n2(hi)}</span></div>
+    <svg viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Value of 100 rupees: the rule against NIFTY 50">${line(c.rule, "--blue", "")}${line(c.nifty, "--gold", "5 4")}</svg></div>`;
+}
+
+const RISKY = "Fully invested: breaks your 2% risk limit, so it is information only.";
 const show = {
-  screener(d) {
-    const names = d.rows.length ? d.rows[0].checks.map(c => c.label) : [];
-    return table(["Share", "Score", ...names], d.rows.map(r => row([`<strong>${txt(r.symbol)}</strong>`, `${txt(r.points)}/${txt(r.max)}`,
-      ...r.checks.map(c => `<span class="r-${txt(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : txt(c.value)}</span>`)])));
+  swing_nse: d => block("All shares", d.all) + block("Without shares whose corporate actions are unconfirmed", d.without_doubtful),
+  momentum: d => block("Within your 2% risk limit", d.rules) + block("Fully invested", d.full, RISKY),
+  factors(d) {
+    return `<p class="r-note">Data to ${txt(d.data_to)}.</p>` + table([["Rule"], ["Sizing"], ["Result"], ["Trades", 1], ["A year", 1], ["NIFTY a year", 1], ["Worst fall", 1], ["Why", "wrap"]],
+      Object.entries(d.rules).map(([key, r]) => {
+        const [name, sizing] = key.split("/"), whole = r.whole || r.second_half;
+        return [txt(name.replaceAll("_", " ")), sizing === "full" ? "all invested" : "2% risk",
+          sizing === "full" ? badge(r.passed ? "passed, does not count" : "failed", "r-warn") : badge(r.passed ? "PASSED" : "FAILED", r.passed ? "r-pass" : "r-fail"),
+          n2(r.trades), pct(whole.rule.cagr_pct) + (r.whole ? "" : " *"), pct(whole.nifty.cagr_pct) + (r.whole ? "" : " *"),
+          pct(whole.rule.worst_fall_pct ?? whole.rule.max_drawdown_pct), txt((r.reasons || []).join("; ") || "none")];
+      })) + `<p class="r-note">* second half only. Monthly momentum is compared with NIFTY without dividends.</p>`;
   },
   swing(d) {
-    const half = (name, h) => row([name, `${txt(h.rule.return_pct)}%`, `${txt(h.nifty.return_pct)}%`, `${txt(h.rule.max_drawdown_pct)}%`]);
-    return `<p>${passText(d.passed)} — ${txt(d.trades)} trades, ${txt(d.win_rate_pct)}% won, average ₹${txt(d.expectancy_rs)} per trade. ${txt((d.reasons || []).join("; "))}</p>`
-      + table(["Period", "Rule", "NIFTY 50", "Rule's worst fall"], [half("First half", d.first_half), half("Second half", d.second_half)]);
+    const extra = [has(d.profit_factor) ? `profit factor ${n2(d.profit_factor)} (rupees won for each rupee lost)` : "",
+      has(d.avg_win_rs) ? `average win ${rs(d.avg_win_rs)}` : "", has(d.avg_loss_rs) ? `average loss ${rs(d.avg_loss_rs)}` : ""].filter(Boolean).join(", ");
+    const exits = Object.entries(d.exits || {}).map(([k, v]) => `${k} ${v}`).join(", ");
+    return `<p>${d.passed ? badge("PASSED on a biased list: not proof", "r-warn") : passBadge(false)}</p>` + tradeLine(d) + why(d)
+      + `<p class="r-note">${txt(d.symbols)} shares, ${rs(d.capital)} capital, data to ${txt(d.data_to)}.${(d.skipped || []).length ? " Left out: " + txt(d.skipped.join(", ")) + "." : ""}</p>`
+      + (extra ? `<p class="r-note">${txt(extra)}.</p>` : "") + (exits ? `<p class="r-note">Trades ended by: ${txt(exits)}.</p>` : "")
+      + chart(d.curve) + periods(d);
   },
   nsp(d) {
-    return `<p>${passText(d.passed)}</p>` + table(["Measure", "Value"], [["From", d.from], ["To", d.to], ["Trades", d.trades], ["Won %", d.win_rate_pct],
-      ["Average per trade ₹", d.expectancy_rs], ["Net result ₹", d.net_pnl_rs], ["Charges ₹", d.charges_rs], ["Return %", d.return_pct],
-      ["Buy and hold %", d.buy_and_hold_pct]].map(([k, v]) => row([txt(k), txt(v)])));
+    const short = spanDays(d) < FULL_YEAR_DAYS;
+    return `<p>${short ? badge(`NOT ENOUGH HISTORY: only ${Math.round(spanDays(d))} days, not the one-year test`, "r-warn") : passBadge(d.passed)}</p>`
+      + `<div class="r-narrow">` + table([["Measure"], ["Value", 1]], [["From", txt(d.from)], ["To", txt(d.to)], ["Trades", n2(d.trades)], ["Won", pct(d.win_rate_pct)],
+        ["Average per trade", rs(d.expectancy_rs)], ["Net result", rs(d.net_pnl_rs)], ["Charges", rs(d.charges_rs)], ["Return", pct(d.return_pct)],
+        ["Worst fall", pct(d.max_drawdown_pct)], ["Buy and hold", pct(d.buy_and_hold_pct)], ["Signals too big for 1% risk", n2(d.skipped_too_expensive)]]) + "</div>";
   },
   compare(d) {
-    const wrong = Object.keys(d.wrong_tokens || {});
+    const wrong = Object.keys(d.wrong_tokens || {}), all = Object.entries(d.symbols).sort((a, b) => (a[1].verdict === "MATCH") - (b[1].verdict === "MATCH"));
+    const bad = all.filter(([, r]) => r.verdict !== "MATCH").length;
     return (wrong.length ? `<p class="r-fail">Wrong Angel codes: ${txt(wrong.join(", "))}</p>` : "")
-      + table(["Symbol", "Result", "Days", "Days differing", "Missing", "Split-like"], Object.entries(d.symbols).map(([s, r]) => row([txt(s),
-        `<span class="${r.verdict === "MATCH" ? "r-pass" : "r-fail"}">${txt(r.verdict)}</span>`, txt(r.common_days), txt(r.days_differing),
-        txt(r.missing_in_angel), txt((r.split_like || []).join(", ") || "none")])));
+      + `<p>${bad ? badge(`${bad} of ${all.length} do not match`, "r-fail") : badge(`All ${all.length} match`, "r-pass")}</p>`
+      + table([["Symbol"], ["Result"], ["Days", 1], ["Days differing", 1], ["Missing", 1], ["Split-like days"]], all.map(([s, r]) => [txt(s),
+        badge(r.verdict, r.verdict === "MATCH" ? "r-pass" : "r-fail") + (r.error ? " " + txt(r.error) : ""), txt(r.common_days), txt(r.days_differing),
+        txt(r.missing_in_angel), txt((r.split_like || []).join(", ") || "none")]));
   },
 };
 
+/* The screen can be searched and sorted; -1 keeps the saved order (best score first). */
+let screen = null, sortBy = -1, sortDown = true;
+const known = r => r.checks.filter(c => c.state === "pass" || c.state === "fail").length;
+const applies = r => r.checks.filter(c => c.state !== "na").length;
+function drawScreen() {
+  const body = document.getElementById("b-screener");
+  if (!screen) return;
+  const names = screen.rows.length ? screen.rows[0].checks.map(c => c.label) : [];
+  const q = document.getElementById("r-find").value.trim().toUpperCase();
+  const keys = [r => r.symbol, r => r.points / r.max, r => known(r) / applies(r), ...names.map((_, i) => r => ({pass: 2, fail: 1, missing: 0, na: -1})[r.checks[i].state])];
+  let rows = screen.rows.filter(r => r.symbol.includes(q));
+  if (sortBy >= 0) rows = [...rows].sort((a, b) => { const x = keys[sortBy](a), y = keys[sortBy](b); return (x > y ? 1 : x < y ? -1 : 0) * (sortDown ? -1 : 1); });
+  const head = (label, i, num) => [`<button type="button" data-sort="${i}">${txt(label)}${sortBy === i ? (sortDown ? " ▼" : " ▲") : ""}</button>`, num];
+  body.innerHTML = ((screen.failed || []).length ? `<p class="r-warn">No data for ${txt(screen.failed.join(", "))}. They are not in this list.</p>` : "")
+    + table([head("Share", 0), head("Score", 1, 1), head("Data", 2, 1), ...names.map((n, i) => head(n, i + 3))],
+      rows.map(r => [`<strong>${txt(r.symbol)}</strong>`, `${txt(r.points)}/${txt(r.max)}`,
+        `<span class="${known(r) < applies(r) ? "r-warn" : "r-na"}">${known(r)}/${applies(r)}</span>`,
+        ...r.checks.map(c => `<span class="r-${txt(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : txt(c.value)}</span>`)]));
+}
+document.getElementById("r-find").addEventListener("input", drawScreen);
+document.getElementById("b-screener").addEventListener("click", e => {
+  const b = e.target.closest("[data-sort]");
+  if (!b) return;
+  const i = Number(b.dataset.sort);
+  sortDown = sortBy === i ? !sortDown : true; sortBy = i; drawScreen();
+});
+
+function summary(reports) {
+  const line = (job, name, limit, judge) => {
+    const r = reports[job];
+    let result = badge("Not run on this computer", "r-na"), data = "—", saved = "—";
+    if (r && r.error) result = badge("Report cannot be read: run again", "r-warn");
+    else if (r) {
+      try { result = judge(r.data); data = txt(r.data.data_to || r.data.to || r.data.all?.data_to); } catch (e) { result = badge("Old format: run again", "r-warn"); }
+      saved = txt(r.saved);
+    }
+    return [txt(name), result, data, saved, txt(limit)];
+  };
+  const plain = ok => badge(ok ? "PASSED" : "FAILED", ok ? "r-pass" : "r-fail");
+  document.getElementById("r-summary").innerHTML = table([["Test"], ["Result"], ["Data to"], ["Run on"], ["Keep in mind"]], [
+    line("swing_nse", "Swing rule", "Listed-at-the-time shares; no dividends", d => plain(d.all.passed && d.without_doubtful.passed)),
+    line("momentum", "Monthly momentum", "Chosen knowing it worked in the past", d => plain(d.rules.passed)),
+    line("factors", "Quarterly and monthly rules", "Third-party history", d => {
+      const counted = Object.entries(d.rules).filter(([k]) => k.endsWith("/rules")), ok = counted.filter(([, r]) => r.passed).length;
+      return badge(`${ok} of ${counted.length} passed`, ok ? "r-pass" : "r-fail"); }),
+    line("swing", "Swing rule, large caps", "Survivor list: flatters the rule", d => d.passed ? badge("PASSED, biased list", "r-warn") : plain(false)),
+    line("nsp", "NSP intraday", "One year, one index", d => spanDays(d) < FULL_YEAR_DAYS ? badge("Not enough history", "r-warn") : plain(d.passed)),
+  ]);
+}
+
 let timer;
+const drawn = {};        // redraw a report only when it changes, so scroll and focus stay put
 async function load() {
+  clearTimeout(timer);
   const data = await api("/api/research");
-  if (!data.ok) return;
-  for (const [name, report] of Object.entries(data.reports)) {
-    const body = document.getElementById("b-" + name);
-    document.getElementById("t-" + name).textContent = report ? "Saved " + report.saved : "";
-    try { body.innerHTML = report ? show[name](report.data) : "<p class='dim'>Not run yet.</p>"; }
-    catch (e) { body.innerHTML = "<p class='dim'>This saved report is in an old format. Run it again.</p>"; }
+  if (!data.ok) {
+    document.getElementById("r-job").innerHTML = `<div class="card r-card r-warn">${txt(data.error || "Could not load the reports")}. Trying again.</div>`;
+    timer = setTimeout(load, 5000);
+    return;
   }
   const job = data.job;
-  document.querySelectorAll(".r-run").forEach(b => b.disabled = job.running);
-  document.getElementById("r-job").innerHTML = job.running ? `<div class="r-card">Running ${txt(job.name)} since ${txt(job.started)}. This can take a few minutes.</div>`
-    : job.ok === false ? `<div class="r-card r-fail">${txt(job.name)} failed.<div class="r-log">${txt(job.output)}</div></div>` : "";
-  clearTimeout(timer);
+  summary(data.reports);
+  for (const [name, report] of Object.entries(data.reports)) {
+    const body = document.getElementById("b-" + name);
+    if (!body) continue;
+    const age = report && report.age_days > 30 ? ` (${report.age_days} days old)` : "";
+    const stamp = document.getElementById("t-" + name);
+    stamp.textContent = report && report.saved ? "Saved " + report.saved + age : "";
+    stamp.className = age ? "r-warn" : "dim";
+    document.getElementById("e-" + name).innerHTML = job.name === name && job.ok === false
+      ? `<p class="r-fail">The last run failed${report ? ". The result below is from an earlier run" : ""}.</p><div class="r-log">${txt(job.output)}</div>` : "";
+    const key = JSON.stringify(report && [report.saved, report.data, report.error]);
+    if (drawn[name] === key) continue;
+    drawn[name] = key;
+    try {
+      if (!report) { body.innerHTML = "<p class='dim'>Not run yet.</p>"; if (name === "screener") screen = null; }
+      else if (report.error) body.innerHTML = "<p class='r-warn'>The saved report cannot be read. Run it again.</p>";
+      else if (name === "screener") { screen = report.data; drawScreen(); }
+      else body.innerHTML = show[name](report.data);
+    } catch (e) { body.innerHTML = "<p class='dim'>This saved report is in an old format. Run it again.</p>"; }
+  }
+  document.querySelectorAll(".r-run").forEach(b => {
+    b.disabled = job.running;
+    b.dataset.label ||= b.textContent;
+    b.textContent = job.running && job.name === b.dataset.job ? "Running…" : b.dataset.label;
+  });
+  document.getElementById("r-job").innerHTML = job.running ? `<div class="card r-card">Running ${txt(job.name.replace("_", " "))} since ${txt(job.started)}. This can take several minutes; you may leave this page.</div>`
+    : job.ok === false ? `<div class="card r-card r-fail">The ${txt(job.name.replace("_", " "))} run failed. Details are in its card below.</div>`
+    : job.ok ? `<div class="card r-card">The ${txt(job.name.replace("_", " "))} run finished at ${txt(job.finished)}.<details><summary>Last lines of its output</summary><div class="r-log">${txt(job.output)}</div></details></div>` : "";
   if (job.running) timer = setTimeout(load, 3000);
 }
 
 document.querySelectorAll(".r-run").forEach(b => b.addEventListener("click", async () => {
+  b.disabled = true;
   const reply = await api("/api/research/run/" + b.dataset.job, "POST");
   if (!reply.ok) toast(reply.error || "Could not start", "err");
   load();

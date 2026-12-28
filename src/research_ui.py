@@ -21,11 +21,15 @@ JOBS = {
     "nsp":      (["scripts/nsp_backtest.py", "--symbol", "NIFTY50", "--days", "365",
                   "--capital", "25000", "--scale", "0.01"], "nsp_backtest.json"),
     "compare":  (["scripts/compare_data.py"], "angel/comparison.json"),
+    "swing_nse": (["scripts/swing_nse.py"], "swing_nse_report.json"),
+    "momentum": (["scripts/momentum_nse.py"], "momentum_nse_report.json"),
+    "factors":  (["scripts/factor_rules.py"], "research/factor_rules.json"),
 }
+TIMEOUT = 3600          # the factor test downloads about 400 MB the first time
 
 router = APIRouter(prefix="/api/research", default_response_class=SafeJSONResponse)
 _lock = threading.Lock()
-_job = {"name": None, "running": False, "ok": None, "output": "", "started": None}
+_job = {"name": None, "running": False, "ok": None, "output": "", "started": None, "finished": None}
 
 
 def state() -> dict:
@@ -33,24 +37,29 @@ def state() -> dict:
 
 
 def _report(path: Path):
+    """None when never run; {"error": True} when the file is there but cannot be read."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        saved = datetime.fromtimestamp(path.stat().st_mtime)
+    except FileNotFoundError:
         return None
-    return {"saved": datetime.fromtimestamp(path.stat().st_mtime).strftime("%d %b %Y %H:%M"), "data": data}
+    except (OSError, ValueError):
+        return {"error": True}
+    return {"saved": saved.strftime("%d %b %Y %H:%M"),
+            "age_days": (datetime.now() - saved).days, "data": data}
 
 
 def _run(argv: list[str]) -> None:
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(ROOT)}
     try:
         done = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=1800)
+                              text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT)
         text = done.stdout if done.returncode == 0 else done.stdout + done.stderr
         _job.update(ok=done.returncode == 0, output="\n".join(text.strip().splitlines()[-12:]))
     except Exception as e:
         _job.update(ok=False, output=f"Could not finish ({type(e).__name__}).")
     finally:
-        _job["running"] = False
+        _job.update(running=False, finished=datetime.now().strftime("%H:%M:%S"))
 
 
 @router.get("")
@@ -67,6 +76,6 @@ async def run(name: str):
         if _job["running"]:
             return {"ok": False, "error": f"'{_job['name']}' is still running."}
         _job.update(name=name, running=True, ok=None, output="",
-                    started=datetime.now().strftime("%H:%M:%S"))
+                    started=datetime.now().strftime("%H:%M:%S"), finished=None)
     threading.Thread(target=_run, args=(JOBS[name][0],), daemon=True).start()
     return {"ok": True}

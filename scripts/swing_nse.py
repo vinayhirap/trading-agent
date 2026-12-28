@@ -48,6 +48,7 @@ def run(prices, allowed, names, index_close, capital, leave_out=frozenset()) -> 
     report = judge(equity, index_close, trades)
     report["stopped_trading_exits"] = sum(t["reason"] == "stopped trading" for t in trades)
     report["shares"] = len(keep)
+    report["data_to"] = str(index_close.index[-1].date())
     return report
 
 
