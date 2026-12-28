@@ -16,10 +16,16 @@ from loguru import logger
 
 from scripts._data import daily
 from scripts.screener import RULES, score
+from src.portfolio.files import write_json
 from src.portfolio.review import MAX_WEIGHT, review
+from src.risk.costs import leg_charges
 
 CACHE = Path(__file__).resolve().parents[2] / "data" / "portfolio_analysis.json"
 CHECK_DAYS = 30
+VERSION = 2            # the page asks for a refresh when the saved report is older than this
+STALE_DAYS = 5         # a last price this many days behind NIFTY is out of date
+MAX_SECTOR = 0.40
+MIN_NAMES = 5
 WORKERS = 4
 NEWS_URL = "https://news.google.com/rss/search"
 NOISE = re.compile(r"share price|stock price|market cap|dividend history|seasonal returns", re.I)
@@ -31,7 +37,7 @@ VERDICT = {"EXIT REVIEW": "SELL REVIEW", "TRIM REVIEW": "REDUCE", "HOLD, DO NOT 
 GROUPS = {"Adani": ("ADANIENT", "ADANIPOWER", "ADANIPORTS", "ADANIGREEN", "ADANIENSOL", "ATGL",
                     "AMBUJACEM", "ACC", "NDTV"),
           "Tata": ("TCS", "TATASTEEL", "TATAMOTORS", "TATAPOWER", "TATACONSUM", "TITAN", "TRENT",
-                   "TATAELXSI", "TATACHEM", "TATACOMM")}
+                   "TATAELXSI", "TATACHEM", "TATACOMM", "TMPV", "TMCV")}
 
 
 def yahoo_facts(symbol: str) -> dict:
@@ -222,7 +228,8 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
     if lender:
         points = None
     close = df["close"] if len(df) else market.iloc[:0]
-    base = review(holding["symbol"], close, market, holding["avg_buy_price"], weight, points)
+    avg = holding["avg_buy_price"] or None                     # 0 means bonus or transfer: cost unknown
+    base = review(holding["symbol"], close, market, avg, weight, points)
     verdict, why = VERDICT[base["action"]], [base["why"]]
     if lender:
         why = [base["why"].replace("fundamentals not available", "fundamentals not scored for lenders")]
@@ -244,19 +251,97 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
     if upcoming:
         check = min(check, date.fromisoformat(upcoming) + timedelta(days=1))
         watch.append(f"Read the results due {upcoming}")
-    price = tech["price"] if tech else holding["avg_buy_price"]
-    return {"symbol": holding["symbol"], "verdict": verdict, "why": why,
-            "quantity": holding["quantity"], "avg": holding["avg_buy_price"], "price": price,
-            "value": round(price * holding["quantity"], 2),
-            "pnl": round((price - holding["avg_buy_price"]) * holding["quantity"], 2),
-            "pnl_pct": round((price / holding["avg_buy_price"] - 1) * 100, 1),
+    qty = holding["quantity"]
+    price = round(float(close.iloc[-1]), 2) if len(close) else None
+    as_of = str(close.index[-1].date()) if len(close) else None
+    stale = bool(len(close)) and (market.index[-1] - close.index[-1]).days > STALE_DAYS
+    day_pct = day_change = None
+    if len(close) > 1 and close.index[-1] == market.index[-1]:
+        previous = float(close.iloc[-2])
+        day_pct = round((float(close.iloc[-1]) / previous - 1) * 100, 2)
+        day_change = round((float(close.iloc[-1]) - previous) * qty, 2)
+    value = price * qty if price is not None else (avg or 0) * qty
+    pnl = (price - avg) * qty if price is not None and avg else None
+    sell_cost = leg_charges(price, qty, "SELL")["total"] if price is not None else None
+    return {"symbol": holding["symbol"], "verdict": verdict, "why": why, "quantity": qty,
+            "avg": avg, "price": price, "priced": price is not None, "as_of": as_of, "stale": stale,
+            "value": round(value, 2), "invested": round(avg * qty, 2) if avg else None,
+            "pnl": None if pnl is None else round(pnl, 2),
+            "pnl_pct": None if pnl is None else round((price / avg - 1) * 100, 1),
+            "day_pct": day_pct, "day_change": day_change, "sell_cost": sell_cost,
+            "net_pnl": None if pnl is None else round(pnl - sell_cost, 2),
+            "t1_quantity": holding.get("t1_quantity", 0), "sector": info.get("sector") or "Unknown",
             "weight": round(weight * 100, 1), "tech": tech,
             "pillars": pillars(tech, facts, points, lender) if tech else [],
             "watch": watch, "check_on": str(check), "next_results": upcoming, "news": facts["news"],
             "flags": red_flags(facts["news"])}
 
 
+def merge(holdings: list) -> list:
+    """One row per share. Two rows of one symbol would overwrite each other's weight."""
+    out = {}
+    for h in holdings:
+        symbol, qty, avg = h["symbol"], float(h["quantity"]), float(h.get("avg_buy_price") or 0)
+        if qty <= 0:
+            continue
+        old = out.get(symbol)
+        if not old:
+            out[symbol] = {**h, "quantity": qty, "avg_buy_price": avg}
+            continue
+        total = old["quantity"] + qty
+        # an unknown cost on either side makes the combined cost unknown
+        old["avg_buy_price"] = ((old["avg_buy_price"] * old["quantity"] + avg * qty) / total
+                                if old["avg_buy_price"] and avg else 0)
+        old["quantity"] = total
+        old["t1_quantity"] = old.get("t1_quantity", 0) + h.get("t1_quantity", 0)
+    return list(out.values())
+
+
+def xray(rows: list, sectors: list, groups: dict) -> list:
+    """Spread-of-risk checks, in the style of Ghostfolio's X-ray. Facts, not advice."""
+    out = []
+    add = lambda name, ok, text: out.append({"name": name, "ok": ok, "text": text})
+    top = max(rows, key=lambda r: r["weight"])
+    add("Largest share", top["weight"] <= MAX_WEIGHT * 100,
+        f"{top['symbol']} is {top['weight']}% (limit {MAX_WEIGHT:.0%})")
+    three = sum(sorted((r["weight"] for r in rows), reverse=True)[:3])
+    add("Top three", len(rows) > 3 and three <= 60, f"{three:.0f}% of the portfolio (limit 60%)")
+    add("Number of shares", len(rows) >= MIN_NAMES, f"{len(rows)} held (at least {MIN_NAMES} wanted)")
+    known = [s for s in sectors if s["name"] != "Unknown"]
+    if known:
+        add("Largest sector", known[0]["weight"] <= MAX_SECTOR * 100,
+            f"{known[0]['name']} is {known[0]['weight']}% (limit {MAX_SECTOR:.0%})")
+    else:
+        add("Largest sector", None, "Sector not available")
+    name, weight = max(groups.items(), key=lambda g: g[1])
+    if weight:
+        add("Business group", weight <= MAX_WEIGHT, f"{name} companies are {weight:.0%} (limit {MAX_WEIGHT:.0%})")
+    return out
+
+
+def summary(rows: list) -> dict:
+    """Totals. P&L counts only shares with both a price and a cost, so nothing shows as break-even by default."""
+    costed = [r for r in rows if r["pnl"] is not None]
+    invested = sum(r["invested"] for r in costed)
+    pnl = sum(r["pnl"] for r in costed)
+    day = [r for r in rows if r["day_change"] is not None]
+    day_change = sum(r["day_change"] for r in day)
+    before = sum(r["value"] - r["day_change"] for r in day)
+    return {"total": round(sum(r["value"] for r in rows), 2), "invested": round(invested, 2),
+            "pnl": round(pnl, 2), "pnl_pct": round(pnl / invested * 100, 1) if invested else None,
+            "day_change": round(day_change, 2) if day else None,
+            "day_pct": round(day_change / before * 100, 2) if before else None,
+            "day_count": len(day),
+            "sell_cost": round(sum(r["sell_cost"] for r in costed), 2),
+            "net_pnl": round(sum(r["net_pnl"] for r in costed), 2),
+            "no_price": [r["symbol"] for r in rows if not r["priced"]],
+            "no_cost": [r["symbol"] for r in rows if r["avg"] is None]}
+
+
 def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
+    holdings = merge(holdings)
+    if not holdings:
+        raise RuntimeError("No holdings with a quantity above zero.")
     market = fetch_daily("NIFTY50", 800)
     if market.empty:
         raise RuntimeError("Could not download NIFTY 50 prices. Try again in a few minutes.")
@@ -266,6 +351,8 @@ def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
     values = {h["symbol"]: h["quantity"] * (float(df["close"].iloc[-1]) if len(df) else h["avg_buy_price"])
               for h, df, _ in data}
     total = sum(values.values())
+    if not total:
+        raise RuntimeError("Could not price any holding. Try again in a few minutes.")
     groups = {g: sum(values.get(s, 0) for s in members) / total for g, members in GROUPS.items()}
     rows = []
     for h, df, facts in data:
@@ -273,13 +360,26 @@ def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
         rows.append(analyse(h, df, market["close"], facts, values[h["symbol"]] / total, group))
     order = ["REDUCE", "SELL REVIEW", "HOLD, DON'T ADD", "HOLD", "CAN ADD", "NOT ENOUGH DATA"]
     rows.sort(key=lambda r: (order.index(r["verdict"]), -r["weight"]))
-    warnings = [f"{r['symbol']} is {r['weight']}% of your holdings" for r in rows if r["weight"] > MAX_WEIGHT * 100]
+    by_sector = {}
+    for r in rows:
+        by_sector[r["sector"]] = by_sector.get(r["sector"], 0) + r["value"]
+    sectors = [{"name": n, "weight": round(v / total * 100, 1)}
+               for n, v in sorted(by_sector.items(), key=lambda s: -s[1])]
+    totals = summary(rows)
+
+    warnings = [f"{s}: no price found, so it is counted at cost and left out of P&L" for s in totals["no_price"]]
+    warnings += [f"{s}: no buy price (bonus or transfer?), so it is left out of P&L" for s in totals["no_cost"]]
+    warnings += [f"{r['symbol']}: last price is from {r['as_of']}; it may be suspended or renamed"
+                 for r in rows if r["stale"]]
+    warnings += [f"{r['symbol']}: Groww shows {r['t1_quantity']:g} shares as unsettled (T1). Check the quantity "
+                 "against the Groww app" for r in rows if r["t1_quantity"]]
+    warnings += [f"{r['symbol']} is {r['weight']}% of your holdings" for r in rows if r["weight"] > MAX_WEIGHT * 100]
     warnings += [f"{g} group companies are {w:.0%} of your holdings" for g, w in groups.items() if w > MAX_WEIGHT]
     warnings += [f"{r['symbol']}: a headline mentions a serious problem. Read it: {r['flags'][0]}"
                  for r in rows if r["flags"]]
-    return {"generated_at": datetime.now().isoformat(timespec="seconds"),
-            "prices_to": str(market.index[-1].date()), "total": round(total, 2),
-            "pnl": round(sum(r["pnl"] for r in rows), 2), "warnings": warnings, "rows": rows}
+    return {"version": VERSION, "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "prices_to": str(market.index[-1].date()), **totals, "sectors": sectors,
+            "checks": xray(rows, sectors, groups), "warnings": warnings, "rows": rows}
 
 
 def load() -> dict | None:
@@ -290,5 +390,4 @@ def load() -> dict | None:
 
 
 def save(report: dict) -> None:
-    CACHE.parent.mkdir(exist_ok=True)
-    CACHE.write_text(json.dumps(report), encoding="utf-8")
+    write_json(CACHE, report)
