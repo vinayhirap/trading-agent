@@ -75,3 +75,20 @@ Next: after 50 or more finished live signals, compare them with always UP after 
 
 ## 27 Dec 2026, expected range
 - `outlook.ranges`: 80% band for 1 day, 1 week, 1 month from recent volatility; past prices only. How far, not which way.
+
+## 28 Dec 2026, page review
+Fixed:
+- Medium: a live signal whose target date had no session (a holiday declared late) stayed "waiting" for ever.
+  It now settles on the N-th session that did trade.
+- Low: two signs on the wheel were both labelled "Vris"; empty live table had no message; two runs shared a temp file.
+- Layout: next session first, long tables folded away.
+Added: review of the last finished session (daily calls, expected range, time windows), live score per method,
+almanac for the next session, model chance beside each window call, warning when the report is out of date.
+No method or rule was changed or tuned.
+
+28 Dec (TradingView, not the official NSE file): open 25280.8, close 25352.0, +0.28% on 25280.4.
+Daily astrology reading DOWN (score -1.5): wrong. Momentum DOWN: wrong. 200-day UP: right. Close inside 25011-25549.
+Window calls were all UP: 5 of 8 right on TradingView 5-minute bars. One day says nothing about skill.
+Tithi, nakshatra, Moon sign and Rahu Kaal matched published almanacs.
+
+Not tested: Windows, real Yahoo data for the new review.

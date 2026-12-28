@@ -2,6 +2,7 @@
 python scripts/astro_backtest.py --minute-dir <folder>  1-minute CSVs, also tests hora and Rahu Kaal"""
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -52,6 +53,7 @@ log = saved.get("outlook", {}).get("log", [])
 report["outlook"] = outlook.run(bars, log, now.tz_localize(None))
 report["updated"] = now.strftime("%d %b %Y %H:%M")
 report["source"] = source
+report["session"] = outlook.review(bars, report["outlook"]["log"])
 report["ml"] = ml.run(bars)
 if minutes is not None:
     report["windows"] = backtest.intraday_windows(minutes)
@@ -76,9 +78,10 @@ if model:
         hourly.index = hourly.index.tz_convert("Asia/Kolkata").tz_localize(None)
         hourly = hourly[hourly.index + pd.Timedelta(minutes=5) <= now.tz_localize(None)]  # finished hours only
         report["hourly_forward"] = slots.forward(model, hourly, saved.get("hourly_forward", {}).get("seen"))
+        report["session"]["windows"] = slots.review(model, hourly, bars.index[-1].date())
     elif "hourly_forward" in saved:
         report["hourly_forward"] = saved["hourly_forward"]
-tmp = path.with_suffix(".tmp")
+tmp = path.with_suffix(f".{os.getpid()}.tmp")  # a manual run and the scheduled one must not share it
 tmp.write_text(json.dumps(report, indent=1), encoding="utf-8")
 tmp.replace(path)  # an interrupted run cannot leave half a record
 for r in report["outlook"]["ranges"]:

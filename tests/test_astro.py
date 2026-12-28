@@ -131,3 +131,50 @@ def test_range_holds_about_eight_in_ten_without_later_prices():
     changed.iloc[2000:] *= np.linspace(1, 3, 500)
     assert outlook.ranges(close.iloc[:2000]) == outlook.ranges(changed.iloc[:2000])
     assert outlook.ranges(close.iloc[:2000])[0]["pct"] != outlook.ranges(changed)[0]["pct"]
+
+
+def test_a_call_to_a_day_with_no_session_is_still_settled():
+    from src.astro import outlook
+
+    idx = pd.bdate_range("2026-12-01", "2027-02-10")
+    close = pd.Series(np.arange(len(idx)) + 100.0, index=idx).drop(pd.Timestamp("2027-01-18"))
+    entry = {"asof": "2027-01-15", "horizon": "1 day", "method": "momentum", "signal": "UP",
+             "to": "2027-01-18", "start": 100.0, "move": None}
+    early = [dict(entry)]
+    outlook.settle(early, close[:"2027-01-20"])       # too soon to know the day will never arrive
+    assert early[0]["move"] is None
+    outlook.settle([entry], close)
+    assert entry["to"] == "2027-01-19" and entry["move"] > 0
+    scored = next(r for r in outlook.record([entry]) if (r["horizon"], r["method"]) == ("1 day", "momentum"))
+    assert (scored["finished"], scored["right"], scored["always_up"]) == (1, 1, 1)
+
+
+def test_session_review_scores_each_call_against_the_move():
+    from src.astro import outlook, slots
+
+    idx = pd.bdate_range(end="2026-12-28", periods=900)
+    close = 25_000 + np.sin(np.arange(900)) * 100
+    close[-2:] = 25_280.4, 25_352.0
+    log = [{"asof": "2026-12-24", "horizon": "1 day", "method": "momentum", "signal": "DOWN",
+            "to": "2026-12-28", "start": 25_280.4, "move": 0.28}]
+    got = outlook.review(pd.DataFrame({"open": close, "close": close}, index=idx), log)
+    assert got["move"] == 0.28 and got["calls"] == [{"method": "momentum", "said": "DOWN", "right": False}]
+    assert got["reading"] == {"said": "DOWN", "score": -1.5, "right": False}
+    assert got["range"]["inside"]
+
+    at = pd.date_range("2026-12-28 09:15", "2026-12-28 15:25", freq="5min")
+    bars = pd.DataFrame({"open": np.arange(len(at)) + 1.0, "close": np.arange(len(at)) + 2.0}, index=at)
+    model = {"intercept": 1.0, "weights": {}, "trained_to": "2026-12-24"}
+    rows = slots.review(model, bars, date(2026, 12, 28))
+    assert len(rows) == len(slots.windows(date(2026, 12, 28))) and all(r["right"] and r["said"] == "UP" for r in rows)
+
+
+def test_almanac_names_and_stale_report():
+    from src.astro import web
+
+    assert web.tithi_name(20) == "Krishna Panchami" and web.tithi_name(30).startswith("Amavasya")
+    day = date(2026, 12, 28)
+    p = web.panchang(day, engine.day_hours(day))
+    assert p["tithi"] == "Krishna Panchami" and p["nakshatra"] == "Magha" and p["sunrise"] == "07:09"
+    assert web.last_finished(datetime(2026, 12, 28, 16, 0)) == date(2026, 12, 24)
+    assert web.last_finished(datetime(2026, 12, 28, 17, 0)) == day

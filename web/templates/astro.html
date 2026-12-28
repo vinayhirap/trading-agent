@@ -1,47 +1,71 @@
 {% extends "base.html" %}
 {% block title %}Astrology — AI Trading Agent{% endblock %}
 {% block extra_css %}
-.a-grid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;margin-bottom:20px}
-@media(max-width:800px){.a-grid{grid-template-columns:1fr}}
-.a-wheel{width:100%;max-width:320px;fill:var(--txt-2);font-size:9px}
-.a-wheel circle,.a-wheel line{fill:none;stroke:var(--border)}
-.a-wheel .p{fill:var(--txt-1,currentColor);font-size:11px;font-weight:600}
-.a-verdict{border-left:3px solid var(--red);padding:8px 12px;margin-bottom:18px}
-.a-scroll{overflow-x:auto;font-size:13px}
-.a-scroll table{width:100%;border-collapse:collapse}
-.a-scroll th,.a-scroll td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
-.a-UP{color:var(--green)}.a-DOWN{color:var(--red)}
+.a-page{display:flex;flex-direction:column;gap:14px;min-width:0}
+.a-page .kpi-row{margin-bottom:0}
+.a-note{border-left:3px solid var(--red);background:var(--bg-2);border-radius:var(--r-sm);padding:10px 14px;font-size:14px}
+.a-note.warn{border-left-color:var(--gold)}
+.a-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:1000px){.a-two{grid-template-columns:minmax(0,1fr)}}
+.a-page p{font-size:13px;color:var(--txt-2);margin:0 0 8px}
+.a-page ul{margin:0 0 8px 18px;font-size:13px}
+.a-page h4{font-size:13px;margin:14px 0 6px}
+.a-page details>summary{cursor:pointer;padding:5px 0;font-size:13px}
+details.card>summary{font-weight:600;font-size:14px;padding:0}
+details.card[open]>summary{margin-bottom:12px}
+.a-page td.wrap{white-space:normal;min-width:220px}
+.a-wheel{width:100%;max-width:260px;display:block;margin:0 auto;fill:var(--txt-2);font-size:9px}
+.a-wheel circle,.a-wheel line{fill:none;stroke:var(--border-2)}
+.a-wheel .p{fill:var(--txt);font-size:11px;font-weight:600}
+.a-UP,td.a-UP{color:var(--green)}.a-DOWN,td.a-DOWN{color:var(--red)}
 {% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Astrology</div>
   <div class="page-sub">NIFTY 50 readings from the sidereal sky. Research only; no orders use this.</div></div></div>
-<div class="a-verdict" id="a-verdict" role="status">Loading…</div>
-<h3>Expected NIFTY range</h3><div class="a-scroll" id="a-range">Appears after the next update.</div>
-<h3>Signals by time frame</h3><div class="a-scroll" id="a-sig">Run <code>python scripts/astro_backtest.py</code> to make them.</div>
-<h3>Planetary time windows, next 5 sessions</h3><div class="a-scroll" id="a-hourly"></div>
-<h3>Using overnight US markets</h3><div class="a-scroll" id="a-us">Appears after the next update.</div>
-<h3>Past signals and what happened</h3><div class="a-scroll" id="a-prior"></div>
-<div class="a-grid"><svg class="a-wheel" id="a-wheel" viewBox="-110 -110 220 220" role="img" aria-label="Sidereal planet positions"></svg>
-  <div><h3>Next session</h3><div id="a-next"></div></div></div>
-<h3>Next 10 sessions</h3><div class="a-scroll" id="a-days"></div>
-<h3>Planetary hours, next session (Mumbai)</h3><div class="a-scroll" id="a-hora"></div>
-<h3>Backtest</h3><div class="a-scroll" id="a-test"></div>
+<div class="a-page">
+  <div class="a-note" id="a-verdict" role="status">Loading…</div>
+  <div class="a-note warn" id="a-stale" hidden></div>
+  <div class="kpi-row" id="a-kpi"></div>
+
+  <section class="card"><div class="card-hd">What was said about the last session, and what happened</div>
+    <div id="a-session"><p>Appears after the next update.</p></div></section>
+
+  <div class="a-two">
+    <section class="card"><div class="card-hd">Next session</div><div id="a-next"></div></section>
+    <section class="card"><div class="card-hd">Sky at 09:15 that day</div>
+      <svg class="a-wheel" id="a-wheel" viewBox="-110 -110 220 220" role="img" aria-label="Sidereal planet positions"></svg></section>
+  </div>
+
+  <section class="card"><div class="card-hd">Signals by time frame</div><div id="a-sig"><p>Run <code>python scripts/astro_backtest.py</code> to make them.</p></div></section>
+  <section class="card"><div class="card-hd">Expected NIFTY range</div><div id="a-range"><p>Appears after the next update.</p></div></section>
+  <section class="card"><div class="card-hd">Planetary time windows, next 5 sessions</div><div id="a-hourly"></div></section>
+
+  <details class="card"><summary>Next 10 sessions</summary><div class="tbl-wrap" id="a-days"></div></details>
+  <details class="card"><summary>Planetary hours, next session (Mumbai)</summary><div class="tbl-wrap" id="a-hora"></div></details>
+  <details class="card"><summary>Past signals and what happened</summary><div id="a-prior"></div></details>
+  <details class="card"><summary>Evidence: backtest, machine learning, overnight US markets, planet effects</summary>
+    <div id="a-test"></div><h4>Using overnight US markets</h4><div id="a-us"><p>Appears after the next update.</p></div>
+    <div id="a-effects"></div></details>
+</div>
 {% endblock %}
 {% block extra_js %}
 <script>
 {   // own $ and esc, kept apart from the shared ones
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "—").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-const table = (head, rows) => `<table><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
-const dir = d => `<strong class="a-${esc(d)}">${esc(d)}</strong>`;
+const table = (head, rows, empty = "Nothing yet.") => rows.length ? `<div class="tbl-wrap"><table><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => String(c).startsWith("<td") ? c : `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>` : `<p>${esc(empty)}</p>`;
+const dir = d => `<strong class="a-${esc(String(d).split(" ")[0])}">${esc(d)}</strong>`;
+const mark = ok => ok === null ? "no call" : ok ? `<span class="a-UP">right</span>` : `<span class="a-DOWN">wrong</span>`;
+const signed = v => (v > 0 ? "+" : "") + v + "%";
+const kpi = (label, value, sub) => `<div class="kpi"><div class="kpi-lbl">${esc(label)}</div><div class="kpi-val">${value}</div><div class="kpi-sub">${sub}</div></div>`;
 const xy = (lon, r) => [r * Math.cos(Math.PI - lon * Math.PI / 180), r * Math.sin(Math.PI - lon * Math.PI / 180)];
 
 function wheel(sky) {
-  const signs = "Mesha Vrishabha Mithuna Karka Simha Kanya Tula Vrischika Dhanu Makara Kumbha Meena".split(" ");
+  const signs = "Mesh Vrsh Mith Kark Simh Kany Tula Vrsc Dhan Maka Kumb Meen".split(" ");
   let s = `<circle r="105"/><circle r="82"/>`;
   signs.forEach((n, i) => {
     const [a, b] = xy(i * 30, 82), [c, d] = xy(i * 30, 105), [x, y] = xy(i * 30 + 15, 93);
-    s += `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${n.slice(0, 4)}</text>`;
+    s += `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${n}</text>`;
   });
   [...sky].sort((a, b) => a.lon - b.lon).forEach((p, i) => {
     const [x, y] = xy(p.lon, 70 - (i % 3) * 16);
@@ -50,63 +74,95 @@ function wheel(sky) {
   $("a-wheel").innerHTML = s;
 }
 
-fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 404 ? "the astrology API did not load (404)" : "the astrology API returned error " + r.status); return r.json(); }).then(d => {
-  const rep = d.report, nx = d.forecast[0];
+function session(s) {
+  const rows = [["astrology reading", s.reading.said, s.reading.right],
+    ...s.calls.filter(c => c.method !== "astrology").map(c => [c.method + " (recorded live)", c.said, c.right])];
+  $("a-session").innerHTML = `<p><strong>${esc(s.date)}</strong>: NIFTY ${esc(s.previous)} → ${esc(s.close)} (${dir(s.move > 0 ? "UP" : "DOWN")} ${signed(s.move)}), opened at ${esc(s.open)}.
+    ${s.range ? `The expected range was ${s.range.low} to ${s.range.high}; the close was ${s.range.inside ? "inside" : "outside"} it.` : ""}</p>` +
+    table(["Called by", "Said", "Result"], rows.map(r => [esc(r[0]), dir(r[1]), mark(r[2])])) +
+    (s.windows && s.windows.length ? `<h4>Time windows: ${s.windows.filter(w => w.right).length} of ${s.windows.length} right
+      (${s.windows.filter(w => w.said === "UP").length} of the calls were UP)</h4>` +
+      table(["Time (IST)", "Planet hour", "Call", "NIFTY moved", "Result"],
+        s.windows.map(w => [esc(w.from) + " to " + esc(w.to), esc(w.lord) + (w.rahu ? " (Rahu Kaal)" : ""), dir(w.said), signed(w.move), mark(w.right)])) : "") +
+    "<p>One session is luck either way. Judge a method only after 50 or more live calls.</p>";
+}
+
+fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 401 ? "your login ended, so log in again" : r.status === 404 ? "the astrology API did not load (404)" : "the astrology API returned error " + r.status); return r.json(); }).then(d => {
+  const rep = d.report, nx = d.forecast[0], o = rep && rep.outlook, p = d.panchang;
   if (rep) {
     const n = rep.periods.new;
     $("a-verdict").innerHTML = `<strong>${rep.passed ? "Passed the backtest. Paper trade before any money." : "Failed the backtest. Do not trade on these readings."}</strong><br>
       Since ${esc(rep.split)} the rules called direction right ${n.rules.hit}% of the time; the market rose on ${n.up_days}% of days.`;
     $("a-test").innerHTML = table(["Period", "Hit rate", "p-value", "Rules, a year after costs", "Buy and hold, a year", "Rules worst fall"],
-      Object.entries(rep.periods).map(([k, p]) => [k === "old" ? "Before " + esc(rep.split) : "From " + esc(rep.split), p.rules.hit + "%", p.rules.p_value,
-        p.rules.long_flat.cagr + "%", p.buy_hold.cagr + "%", p.rules.long_flat.max_dd + "%"])) +
+      Object.entries(rep.periods).map(([k, v]) => [k === "old" ? "Before " + esc(rep.split) : "From " + esc(rep.split), v.rules.hit + "%", v.rules.p_value,
+        v.rules.long_flat.cagr + "%", v.buy_hold.cagr + "%", v.rules.long_flat.max_dd + "%"])) +
       `<p>Single-factor search: ${rep.mined.picked} of ${rep.mined.tried} rules looked strong on old data (about ${rep.mined.expected_by_chance} expected by luck); ${rep.mined.held} kept their sign on new data.
       Data: ${esc(rep.source)}, ${esc(rep.from)} to ${esc(rep.to)}.</p>` +
-      (rep.ml ? "<h3>Machine learning on planet positions</h3>" + table(["Planets", "Model", "Random split (flawed test)", "Trained on the past only", "Always saying UP"],
+      (rep.ml ? "<h4>Machine learning on planet positions</h4>" + table(["Planets", "Model", "Random split (flawed test)", "Trained on the past only", "Always saying UP"],
         rep.ml.map(m => [esc(m.sky), esc(m.model), m.random_split + "%", m.walk_forward + "%", m.always_up + "%"])) : "");
   } else {
     $("a-verdict").innerHTML = "<strong>Not tested on this machine.</strong> Run <code>python scripts/astro_backtest.py</code>.";
   }
+  if (d.stale) {
+    $("a-stale").hidden = false;
+    $("a-stale").innerHTML = `The signals below use prices up to ${esc(o.asof)}, but the session of ${esc(d.due)} has finished.
+      Run <code>python scripts/astro_backtest.py</code>, or check the scheduled task.`;
+  }
+
+  const band = o && o.ranges && o.ranges.find(r => r.horizon === "1 day" && r.to === nx.date);
+  const live = o && o.record && o.record.find(r => r.horizon === "1 day" && r.method === "astrology");
+  $("a-kpi").innerHTML =
+    kpi("Reading for " + nx.date, dir(nx.direction), `${esc(nx.weekday)}, score ${nx.score}`) +
+    kpi("Expected close", band ? `${band.low} – ${band.high}` : "—", band ? "8 closes in 10 landed inside" : "waits for the update after the last close") +
+    kpi("Astrology 1-day, live", live && live.finished ? `${live.right} of ${live.finished}` : "—", live && live.finished ? `always UP: ${live.always_up} of ${live.finished}` : "no finished calls yet") +
+    kpi("Rahu Kaal", d.rahu_kaal.map(esc).join(" – "), "IST, " + esc(nx.date));
+  if (rep && rep.session) session(rep.session);
+
   wheel(d.sky);
+  $("a-next").innerHTML = `<p><strong>${esc(nx.weekday)} ${esc(nx.date)}</strong>: ${dir(nx.direction)} (score ${nx.score})</p>
+    <ul>${nx.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` +
+    table(["Almanac (Mumbai)", "At 09:15"], [["Tithi", esc(p.tithi)], ["Nakshatra", esc(p.nakshatra)], ["Moon sign", esc(p.moon_sign)],
+      ["Sunrise to sunset", esc(p.sunrise) + " to " + esc(p.sunset)], ["During market hours", p.changes.length ? p.changes.map(esc).join("<br>") : "no change of tithi or nakshatra"]]);
+
   const h = d.hourly;
   if (h) {
     const fw = rep && rep.hourly_forward;
     $("a-hourly").innerHTML = `<p><strong>${h.test.hit > h.test.usual + 1 ? "Paper trade only." : "No edge: do not trade these."}</strong> On unseen years: ${h.test.hit}% right over ${h.test.calls} windows; the usual direction at that time of day scored ${h.test.usual}%.
-      Since ${esc(h.trained_to)} (live): ${fw && fw.calls ? fw.hit + "% of " + fw.calls + " windows" : "no finished windows yet"}.</p>` +
-      h.days.map((x, i) => `<details${i ? "" : " open"}><summary>${esc(x.date)}</summary>` + table(["Time (IST)", "Planet hour", "Window starts because", "Call"],
-        x.calls.map(c => [esc(c.from) + " to " + esc(c.to), esc(c.lord) + (c.rahu ? " (Rahu Kaal)" : ""), esc(c.began), dir(c.said)])) + "</details>").join("") +
-      "<h4>What NIFTY did under each planet</h4>" + table(["Period", "Windows", "Closed higher", "Move against usual for that time (0.01%)", "Strength (t)"],
-        h.effects.map(x => [esc(x.what), x.windows, x.up + "%", x.move_bp, x.t])) + "<p>A t between -2 and 2 is what chance alone usually gives.</p>";
+      Since ${esc(h.trained_to)} (live): ${fw && fw.calls ? fw.hit + "% of " + fw.calls + " windows" : "no finished windows yet"}. A chance near 50% means the call is close to a coin toss.</p>` +
+      h.days.map((x, i) => `<details${i ? "" : " open"}><summary>${esc(x.date)}</summary>` + table(["Time (IST)", "Planet hour", "Window starts because", "Call", "Model's chance of UP"],
+        x.calls.map(c => [esc(c.from) + " to " + esc(c.to), esc(c.lord) + (c.rahu ? " (Rahu Kaal)" : ""), esc(c.began), dir(c.said), c.chance + "%"])) + "</details>").join("");
+    $("a-effects").innerHTML = "<h4>What NIFTY did under each planet</h4>" + table(["Period", "Windows", "Closed higher", "Move against usual for that time (0.01%)", "Strength (t)"],
+      h.effects.map(x => [esc(x.what), x.windows, x.up + "%", x.move_bp, x.t])) + "<p>A t between -2 and 2 is what chance alone usually gives.</p>";
   }
   const u = rep && rep.drivers;
   if (u) {
     $("a-us").innerHTML = table(["What is predicted", "Hit rate", "Always UP", "Days tested", "Return a year after costs"],
       u.rows.map(r => [esc(r.what), r.hit + "%", r.always_up + "%", r.days, r.net_a_year === null ? "cannot be traded as called" : r.net_a_year + "%"])) +
-      "<p>Opening calls recorded before 09:15:</p>" + (u.log.length ? table(["Date", "Said", "Model confidence", "Actual gap"],
-        u.log.slice(-20).reverse().map(x => [esc(x.date), dir(x.said), x.sure + "%", x.gap === null ? "waiting" : x.gap + "%"])) : "<p>None yet. The 08:00 update adds one.</p>");
+      "<p>Opening calls recorded before 09:15:</p>" + table(["Date", "Said", "Model confidence", "Actual gap"],
+        u.log.slice(-20).reverse().map(x => [esc(x.date), dir(x.said), x.sure + "%", x.gap === null ? "waiting" : x.gap + "%"]),
+        "None yet. One is added only when the update runs between 03:00 and 09:15, so the computer must be on then.");
   }
-  const o = rep && rep.outlook;
   if (o) {
-    const right = (said, move) => said === "NO VIEW" ? "—" : (said === "UP") === (move > 0) ? "right" : "wrong";
+    const right = (said, move) => said === "NO VIEW" ? "—" : mark((said === "UP") === (move > 0));
     if (o.ranges) $("a-range").innerHTML = `<p>From ${esc(o.close)} on ${esc(o.asof)}. This says how far the close may move, not which way. About 1 close in 5 lands outside.</p>` +
       table(["Time frame", "By the close of", "Low", "High", "Either side", "Held in the past", "Held since 2023"],
         o.ranges.map(r => [esc(r.horizon), esc(r.to), r.low, r.high, r.pct + "%", r.held_all + "%", r.held_recent + "%"]));
+    const scored = r => { const x = (o.record || []).find(y => y.horizon === r.horizon && y.method === r.method); return x && x.finished ? `${x.right} of ${x.finished}` : "—"; };
     $("a-sig").innerHTML = `<p>From the NIFTY close of ${esc(o.close)} on ${esc(o.asof)}. Hit rates are since 2023. Updated ${esc(rep.updated || "by hand")}.</p>` +
-      table(["Time frame", "Method", "Signal", "Covers", "Hit rate", "Always UP", "Return a year", "Buy and hold", "Use it?"],
-        o.rows.map(r => [esc(r.horizon), esc(r.method), dir(r.signal), esc(r.from) + " to " + esc(r.to), r.recent.hit + "%", r.recent.always_up + "%",
-          r.recent.cagr + "%", r.recent.buy_hold + "%", r.edge ? "Paper trade only" : "No: no proven edge"]));
+      table(["Time frame", "Method", "Signal", "Covers", "Hit rate", "Always UP", "Return a year", "Buy and hold", "Live, right", "Use it?"],
+        o.rows.map(r => [esc(r.horizon), esc(r.method), dir(r.signal), r.from === r.to ? esc(r.from) : esc(r.from) + " to " + esc(r.to), r.recent.hit + "%", r.recent.always_up + "%",
+          r.recent.cagr + "%", r.recent.buy_hold + "%", scored(r), r.edge ? "Paper trade only" : "No: no proven edge"]));
     $("a-prior").innerHTML = "<p>Recorded live, before the result was known:</p>" +
       table(["Signalled on", "Time frame", "Method", "Said", "Until", "Actual move", "Result"],
         o.log.slice(-45).reverse().map(x => [esc(x.asof), esc(x.horizon), esc(x.method), dir(x.signal), esc(x.to),
-          x.move === null ? "waiting" : x.move + "%", x.move === null ? "—" : right(x.signal, x.move)])) +
+          x.move === null ? "waiting" : signed(x.move), x.move === null ? "—" : right(x.signal, x.move)]), "No live signals recorded yet.") +
       "<p>Rebuilt from history (backtest, not live):</p>" +
       o.rows.map(r => `<details><summary>${esc(r.horizon)}, ${esc(r.method)}</summary>` + table(["From", "To", "Said", "Actual move", "Result"],
-        r.prior.map(p => [esc(p.from), esc(p.to), dir(p.said), p.move + "%", right(p.said, p.move)])) + "</details>").join("");
+        r.prior.map(q => [esc(q.from), esc(q.to), dir(q.said), signed(q.move), right(q.said, q.move)])) + "</details>").join("");
   }
-  $("a-next").innerHTML = `<p>${esc(nx.weekday)} ${esc(nx.date)}: ${dir(nx.direction)} (score ${nx.score})</p>
-    <ul>${nx.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul><p>Rahu Kaal ${d.rahu_kaal.join(" to ")} IST</p>`;
   $("a-days").innerHTML = table(["Date", "Reading", "Score", "Nakshatra", "Moon sign", "Reasons"],
     d.forecast.map(f => [esc(f.date) + " " + esc(f.weekday.slice(0, 3)) + (f.holidays_known ? "" : " (holidays unchecked)"),
-      dir(f.direction), f.score, esc(f.nakshatra), esc(f.moon_sign), f.why.map(esc).join("<br>")]));
+      dir(f.direction), f.score, esc(f.nakshatra), esc(f.moon_sign), `<td class="wrap">${f.why.map(esc).join("; ")}</td>`]));
   $("a-hora").innerHTML = table(["From", "To", "Lord"], d.horas.map(h => [h.from, h.to, esc(h.lord)]));
 }).catch(e => { $("a-verdict").textContent = `Could not load: ${e.message}. To see the cause, run this in the project folder: python -c "from src.astro.web import astro; astro()"`; });
 }

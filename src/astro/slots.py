@@ -156,7 +156,18 @@ def calls(model: dict, d: date) -> list[dict]:
     for w in windows(d):
         p = chance_up(model, w)
         out.append({"from": w[0].strftime("%H:%M"), "to": w[1].strftime("%H:%M"), "lord": w[2], "rahu": w[3],
-                    "began": w[4], "said": "UP" if p > 0.5 else "DOWN"})
+                    "began": w[4], "said": "UP" if p > 0.5 else "DOWN", "chance": round(p * 100, 1)})
+    return out
+
+
+def review(model: dict, bars: pd.DataFrame, d: date) -> list[dict]:
+    """Each finished window of one session against what NIFTY did inside it. bars: 5-minute open/close."""
+    day = bars[bars.index.date == d]
+    out = []
+    for w, call in zip(windows(d), calls(model, d)):
+        r = move(day, w) if len(day) and day.index[-1] + timedelta(minutes=5) >= w[1] else None
+        if r is not None:
+            out.append({**call, "move": round(r * 100, 2), "right": (call["said"] == "UP") == (r > 0)})
     return out
 
 

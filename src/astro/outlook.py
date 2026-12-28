@@ -97,9 +97,55 @@ def run(bars: pd.DataFrame, log: list | None = None, now: datetime | None = None
                     now is None or now < datetime.combine(days[0], time(9, 15))):
                 log.append({"asof": str(asof), "horizon": horizon, "method": method, "signal": word,
                             "to": str(days[-1]), "start": out["close"], "move": None})
+    settle(log, close)
+    out["log"] = log
+    out["record"] = record(log)
+    return out
+
+
+def settle(log: list, close: pd.Series) -> None:
+    """Fill in what happened. A target date that turns out to have had no session (a holiday declared
+    late) is replaced by the N-th session that did trade, so the call does not wait for ever."""
     levels = {str(d.date()): float(v) for d, v in close.items()}
     for x in log:
-        if x["move"] is None and x["to"] in levels:
-            x["move"] = round((levels[x["to"]] / x["start"] - 1) * 100, 2)
-    out["log"] = log
+        if x["move"] is not None:
+            continue
+        end = x["to"]
+        if end not in levels:
+            after = [d for d in levels if d > x["asof"]]
+            n = HORIZONS[x["horizon"]]
+            # three later sessions first: a day the data source is only late with will have arrived
+            if len(after) < n or sum(d > x["to"] for d in after) < 3:
+                continue
+            end = x["to"] = after[n - 1]
+        x["move"] = round((levels[end] / x["start"] - 1) * 100, 2)
+
+
+def record(log: list) -> list[dict]:
+    """The live score of each method: calls made before the result was known, and finished."""
+    out = []
+    for horizon in HORIZONS:
+        for method in ("200-day trend", "momentum", "astrology"):
+            done = [x for x in log if x["horizon"] == horizon and x["method"] == method and x["move"] is not None]
+            out.append({"horizon": horizon, "method": method, "finished": len(done),
+                        "right": sum((x["signal"] == "UP") == (x["move"] > 0) for x in done),
+                        "always_up": sum(x["move"] > 0 for x in done)})
     return out
+
+
+def review(bars: pd.DataFrame, log: list) -> dict:
+    """What was said about the latest finished session, and what NIFTY did."""
+    close = bars["close"]
+    day = close.index[-1]
+    before, now = float(close.iloc[-2]), float(close.iloc[-1])
+    move = round((now / before - 1) * 100, 2)
+    score = engine.score(engine.features(day.date()))[0]
+    calls = [{"method": x["method"], "said": x["signal"], "right": (x["signal"] == "UP") == (x["move"] > 0)}
+             for x in log if x["horizon"] == "1 day" and x["to"] == str(day.date()) and x["move"] is not None]
+    band = next((r for r in ranges(close.iloc[:-1]) if r["horizon"] == "1 day"), None)  # earlier prices only
+    return {"date": str(day.date()), "close": round(now, 2), "previous": round(before, 2), "move": move,
+            "open": round(float(bars["open"].iloc[-1]), 2), "calls": calls,
+            "reading": {"said": engine.direction(score), "score": score,
+                        "right": None if score == 0 else (score > 0) == (move > 0)},
+            "range": band and {"low": band["low"], "high": band["high"],
+                               "inside": bool(band["low"] <= now <= band["high"])}}
