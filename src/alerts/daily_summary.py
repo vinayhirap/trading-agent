@@ -423,13 +423,12 @@ _PREFS_FILE = Path(__file__).resolve().parents[2] / "data" / "notification_prefs
 
 # Default categories — all enabled by default
 _DEFAULT_PREFS = {
-    "daily_summary":   {"enabled": True,  "label": "Daily Summary",    "desc": "3:35 PM market wrap"},
-    "signal_alert":    {"enabled": True,  "label": "Signal Alerts",    "desc": "BUY/SELL signals"},
-    "price_alert":     {"enabled": True,  "label": "Price Alerts",     "desc": "Threshold crossings"},
-    "trade_executed":  {"enabled": True,  "label": "Trade Executed",   "desc": "Paper & live fills"},
-    "regime_change":   {"enabled": True,  "label": "Regime Change",    "desc": "HMM regime switches"},
-    "fii_dii_extreme": {"enabled": True,  "label": "FII/DII Extreme",  "desc": "Flow > ±2000 Cr"},
-    "system_alert":    {"enabled": True,  "label": "System Alerts",    "desc": "Errors & warnings"},
+    "daily_summary":   {"enabled": True,  "label": "Daily Summary",    "desc": "Market wrap from 3:35 PM IST"},
+    "signal_alert":    {"enabled": True,  "label": "Signal Alerts",    "desc": "Model BUY or SELL signals"},
+    "price_alert":     {"enabled": True,  "label": "Price Alerts",     "desc": "The alerts set on this page"},
+    "trade_executed":  {"enabled": True,  "label": "Trade Executed",   "desc": "Paper orders and stop or target exits"},
+    "regime_change":   {"enabled": True,  "label": "Regime Change",    "desc": "A symbol's market regime changes"},
+    "fii_dii_extreme": {"enabled": True,  "label": "FII/DII Extreme",  "desc": "A flow above 2,000 crore either way"},
 }
 
 
@@ -473,7 +472,9 @@ class NotificationPrefs:
     def _save(self) -> bool:
         try:
             _PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            _PREFS_FILE.write_text(_json.dumps(self._prefs, indent=2))
+            part = _PREFS_FILE.with_name(_PREFS_FILE.name + ".part")   # never half-written
+            part.write_text(_json.dumps(self._prefs, indent=2))
+            os.replace(part, _PREFS_FILE)
             return True
         except Exception as e:
             logger.error(f"NotificationPrefs save failed: {e}")

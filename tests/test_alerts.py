@@ -71,10 +71,10 @@ def test_undelivered_alert_is_kept_and_retried(phone, manager, monkeypatch):
     manager.add_alert("RELIANCE", "ABOVE", 100)
     ok = requests.post
     monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(requests.ConnectTimeout()))
-    assert manager.check_now() == [] and manager.get_alerts()
+    assert manager.check_now() == [] and manager.get_alerts()[0]["delivery"] == "retrying"
     monkeypatch.setattr(requests, "post", ok)
     manager.check_now()
-    assert len(phone) == 1 and not manager.get_alerts()
+    assert len(phone) == 1 and not manager.get_alerts()[0]["active"]
 
 
 def test_timeout_after_sending_is_not_retried(phone, monkeypatch):
@@ -189,3 +189,77 @@ def test_tradingview_message_is_retried(phone, monkeypatch, failures, delivered,
 def test_today_page_is_in_the_menu():
     from pathlib import Path
     assert '"/static/today/index.html"' in Path("web/templates/base.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind,threshold", [("ABOVE", 0), ("RSI_OVERSOLD", 500), ("price_above", 5)])
+def test_impossible_alerts_are_refused(manager, kind, threshold):
+    with pytest.raises(ValueError):
+        manager.add_alert("RELIANCE", kind, threshold)
+
+
+def test_same_alert_twice_is_refused_and_long_note_is_cut(manager):
+    manager.add_alert("RELIANCE", "ABOVE", 200, note="x" * 9000)
+    with pytest.raises(ValueError, match="already exists"):
+        manager.add_alert("reliance", "ABOVE", 200)
+    assert len(manager.get_alerts()[0]["note"]) == pam.MAX_NOTE
+
+
+@pytest.mark.parametrize("switched_on,delivery", [(True, "not_set_up"), (False, "off")])
+def test_unsent_alert_stays_visible_and_says_so(manager, monkeypatch, tmp_path, switched_on, delivery):
+    from config.settings import settings
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setattr(ds, "_PREFS_FILE", tmp_path / "prefs.json")
+    ds.NotificationPrefs.load().set("price_alert", switched_on)
+    manager.add_alert("RELIANCE", "ABOVE", 100)
+    manager.check_now()
+    row = manager.get_alerts()[0]
+    assert (row["active"], row["delivery"], row["fired_value"]) == (False, delivery, 101.0)
+
+
+def test_percent_alert_made_without_a_price_takes_the_first_one(phone, manager):
+    manager.price = 0.0
+    manager._last_price = lambda s: 0.0
+    manager.add_alert("RELIANCE", "PCT_CHANGE", 2)
+    manager.price = 100.0
+    manager.check_now()
+    assert manager.get_alerts()[0]["ref_price"] == 100.0 and not phone
+    manager.price = 103.0
+    manager.check_now()
+    assert len(phone) == 1
+
+
+def test_old_alerts_expire_and_never_fire(phone, manager):
+    manager.add_alert("RELIANCE", "ABOVE", 100)
+    manager._alerts[0].created_at = "2020-01-01 10:00 IST"
+    assert manager.check_now() == [] and manager.get_alerts()[0]["expired"] and not phone
+
+
+def test_damaged_alert_file_is_kept(manager):
+    pam.ALERTS_FILE.write_text("{broken")
+    assert pam.PriceAlertManager().get_alerts() == []
+    assert pam.ALERTS_FILE.with_name("alerts.json.bad").read_text() == "{broken"
+
+
+@pytest.mark.parametrize("symbol,value,text", [("NIFTY50", 24000, "24,000.00"), ("USDINR", 83.2525, "₹83.2525"),
+                                               ("SBIN", 800, "₹800.00")])
+def test_values_are_shown_in_the_right_unit(symbol, value, text):
+    assert pam.format_value(symbol, value) == text
+
+
+def test_daily_rsi_moves_with_the_live_price(monkeypatch):
+    days = pd.date_range(end=datetime.now(IST).date(), periods=60, freq="D", tz=IST).tz_convert("UTC")
+    closes = [100 + (i % 3) for i in range(60)]                     # last bar is today's, still forming
+    m = pam.PriceAlertManager.__new__(pam.PriceAlertManager)
+    m._dm = type("D", (), {"get_ohlcv": lambda *a, **k: pd.DataFrame({"close": closes}, index=days)})()
+    monkeypatch.setattr(price_store, "get", lambda s, fallback=True: 110.0)
+    high = m._get_rsi("RELIANCE")
+    monkeypatch.setattr(price_store, "get", lambda s, fallback=True: 90.0)
+    assert high > 65 and m._get_rsi("RELIANCE") < 35
+
+
+def test_page_sends_alert_types_the_server_accepts():
+    import re
+    from pathlib import Path
+    page = Path("web/templates/alerts.html").read_text(encoding="utf-8")
+    options = re.search(r'id="a-type".*?</select>', page, re.S).group(0)
+    assert set(re.findall(r'value="(\w+)"', options)) == set(pam.ALERT_TYPES)

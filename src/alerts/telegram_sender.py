@@ -142,7 +142,7 @@ class TelegramSender:
         self._enabled  = bool(self.bot_token and self.chat_id)
 
         if self._enabled:
-            logger.info(f"TelegramSender ready | chat_id={self.chat_id}")
+            logger.debug("TelegramSender ready")
         else:
             logger.info("TelegramSender: not configured (add to .env)")
 
