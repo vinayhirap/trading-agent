@@ -40,6 +40,7 @@ data/paper_trades.backup-*.json
 
 data/groww_holdings.json
 data/paper_trades.json
+data/paper_trades.json.*
 
 # Local logs and personal data
 pipeline_out.txt

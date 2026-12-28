@@ -11,9 +11,12 @@ Simulates:
 This is your default execution engine. Switch to LiveBroker only after
 3+ months of profitable paper trading.
 """
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass, field
+from functools import wraps
 from pathlib import Path
 import json
 import os
@@ -38,6 +41,49 @@ STAMP_DUTY           = 0.00015    # 0.015% on buy side
 
 def _today_ist() -> str:
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+
+
+_LOCK = threading.RLock()     # threads of this process; the lock file covers other processes
+_depth = 0
+
+
+def _lock_file(handle, timeout: float = 10.0) -> None:
+    give_up = time.monotonic() + timeout
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            if time.monotonic() > give_up:
+                raise TimeoutError("The paper ledger is busy in another process. Try again.")
+            time.sleep(0.05)
+
+
+@contextmanager
+def _ledger_lock(path: Path):
+    """One reader or writer of the ledger at a time. Re-entrant: exits call execute()."""
+    global _depth
+    with _LOCK:
+        if _depth:
+            yield False
+            return
+        with open(path.with_name(path.name + ".lock"), "a+b") as handle:
+            _lock_file(handle)          # closing the file releases it
+            _depth = 1
+            try:
+                yield True
+            finally:
+                _depth = 0
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def notify_exit(record, reason: str, pnl: float) -> None:
@@ -89,6 +135,18 @@ class PaperPortfolio:
     dd_reviewed:    int = 0      # closed trades already reviewed after a drawdown lock
 
 
+def _writes(method):
+    """Lock the ledger and re-read it, so a change made elsewhere is not overwritten."""
+    @wraps(method)
+    def run(self, *args, **kwargs):
+        with _ledger_lock(self.LOG_PATH) as outer:
+            # only when someone else has written since this copy last read or saved
+            if outer and self.LOG_PATH.exists() and self.LOG_PATH.read_bytes() != self._seen:
+                self.portfolio = self._load_or_create(self.portfolio.initial_capital)
+            return method(self, *args, **kwargs)
+    return run
+
+
 class PaperBroker:
     """
     Realistic paper trading execution engine.
@@ -117,7 +175,8 @@ class PaperBroker:
         self.slippage_pct    = slippage_pct
         self.is_intraday     = is_intraday
         self.LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        self.portfolio = self._load_or_create(initial_capital)
+        with _ledger_lock(self.LOG_PATH):
+            self.portfolio = self._load_or_create(initial_capital)
         logger.debug(
             f"PaperBroker ready | "
             f"cash=₹{self.portfolio.cash:,.0f} | "
@@ -126,6 +185,7 @@ class PaperBroker:
 
     # ── Main execute method ───────────────────────────────────────────────────
 
+    @_writes
     def execute(self, order: TradeOrder, current_price: float, on: str | None = None,
                 reason: str = "manual") -> ExecutionRecord:
         """
@@ -206,6 +266,7 @@ class PaperBroker:
         )
         return record
 
+    @_writes
     def check_exits(self, prices: dict[str, float]) -> list[ExecutionRecord]:
         """Sell any holding whose stop or target the given prices have reached."""
         done = []
@@ -234,6 +295,7 @@ class PaperBroker:
                 record, why, self.portfolio.closed_trades[-1]["pnl"])).start()
         return done
 
+    @_writes
     def missed_exits(self, bars: dict, apply: bool = False) -> list[dict]:
         """
         Stops and targets reached while the dashboard was closed, from daily candles.
@@ -273,6 +335,7 @@ class PaperBroker:
                 break
         return found
 
+    @_writes
     def raise_stop(self, symbol: str, stop: float, price: float) -> None:
         """Move a stop up. Never down: that would add risk to a trade already taken."""
         pos = self.portfolio.positions.get(symbol)
@@ -294,6 +357,7 @@ class PaperBroker:
         net = (fill - pos["entry_price"]) * pos["quantity"] - charges - pos.get("entry_charges", 0.0)
         return {"net_pnl": round(net, 2), "exit_charges": round(charges, 2)}
 
+    @_writes
     def mark_reviewed(self) -> None:
         """Lift a drawdown lock after the owner has looked at the trades."""
         self.portfolio.dd_reviewed = len(self.portfolio.closed_trades)
@@ -411,9 +475,10 @@ class PaperBroker:
         logger.info(f"Position reduced: {symbol} net PnL=₹{pnl:+.2f}")
 
     def _load_or_create(self, initial_capital: float) -> PaperPortfolio:
+        self._seen = None
         if self.LOG_PATH.exists():
-            with open(self.LOG_PATH) as f:
-                data = json.load(f)
+            self._seen = self.LOG_PATH.read_bytes()
+            data = json.loads(self._seen)
             p = PaperPortfolio(
                 cash=data["cash"],
                 initial_capital=data["initial_capital"],
@@ -447,6 +512,7 @@ class PaperBroker:
             f.flush()
             os.fsync(f.fileno())
         os.replace(part, self.LOG_PATH)
+        self._seen = self.LOG_PATH.read_bytes()
 
     def _backup(self) -> None:
         """Keep the ledger as it was before the first change of each day."""
@@ -471,6 +537,7 @@ class PaperBroker:
             "timestamp": r.timestamp.isoformat(),
         }
 
+    @_writes
     def reset(self, initial_capital: float = None) -> None:
         """Reset paper portfolio to initial state."""
         capital = initial_capital or self.portfolio.initial_capital
