@@ -1,12 +1,12 @@
 """What the Today page shows. Pure functions over data passed in, so they can be tested."""
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
 from src.research.rules import GRID, STOP_ATR, features, pick
 from src.risk.costs import leg_charges
 from src.risk.guard import day_loss, max_quantity, open_risk
-from src.risk.protections import MAX_DRAWDOWN, entry_block, max_drawdown
+from src.risk.protections import MAX_DRAWDOWN, entry_block, max_drawdown, whole_trades
 
 NEEDED_TRADES, NEEDED_DAYS = 50, 90
 
@@ -81,9 +81,12 @@ def candidates(data: dict, rule: str, portfolio, capital: float, today: date,
 
 def journal(portfolio, today: date, rule_passed: bool) -> dict:
     closed, capital = portfolio.closed_trades, portfolio.initial_capital
-    pnl = [t["pnl"] for t in closed]
-    first = min((t["timestamp"][:10] for t in portfolio.trade_log), default=None)
-    days = (today - date.fromisoformat(first)).days if first else 0
+    trades = whole_trades(closed, getattr(portfolio, "positions", None))
+    pnl = [t["pnl"] for t in trades]
+    ist = timezone(timedelta(hours=5, minutes=30))      # stored in UTC: an early order is not "yesterday"
+    first = min((datetime.fromisoformat(t["timestamp"]).astimezone(ist).date()
+                 for t in portfolio.trade_log), default=None)
+    days = (today - first).days if first else 0
     expectancy = round(sum(pnl) / len(pnl), 2) if pnl else None
     drawdown = max_drawdown(closed, capital)
     checks = {
@@ -94,7 +97,7 @@ def journal(portfolio, today: date, rule_passed: bool) -> dict:
         f"Drawdown stayed under {MAX_DRAWDOWN:.0%}": bool(pnl) and drawdown < MAX_DRAWDOWN,
     }
     wins, losses = [p for p in pnl if p > 0], [p for p in pnl if p <= 0]
-    multiples = [t["pnl"] / t["risk_rs"] for t in closed if t.get("risk_rs")]
+    multiples = [t["pnl"] / t["risk_rs"] for t in trades if t.get("risk_rs")]
 
     def mean(values):
         return round(sum(values) / len(values), 2) if values else None

@@ -1762,6 +1762,57 @@ def api_quotes():
     return {"ok": True, "quotes": dashboard.previous_closes()}
 
 
+# ── Paper portfolio ────────────────────────────────────────────────────────
+@api.get("/paper")
+async def api_paper():
+    try:
+        from config.settings import settings
+        from src.execution.paper_broker import PaperBroker
+        from web import portfolio_view
+
+        broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+        held = broker.portfolio.positions
+        data = portfolio_view.view(broker, rupee_prices(held), rupee_prices(held, max_age=STALE_AFTER),
+                                   datetime.now(IST).date())
+        return {"ok": True, **data}
+    except Exception as e:
+        logger.warning(f"paper portfolio: {type(e).__name__}: {e}")
+        return {"ok": False, "error": "The paper account could not be read."}
+
+
+@api.post("/paper/stop")
+async def api_raise_stop(request: Request):
+    # on the event loop like a trade, so the two cannot write the ledger at once
+    try:
+        from config.settings import settings
+        from src.execution.paper_broker import PaperBroker
+
+        body = await request.json()
+        symbol, stop = str(body.get("symbol", "")).upper(), float(body.get("stop", 0))
+        broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+        price = rupee_prices([symbol], max_age=STALE_AFTER).get(symbol)
+        if not price:
+            return {"ok": False, "error": f"No recent price for {symbol}, so the stop was not changed."}
+        broker.raise_stop(symbol, stop, price)
+        return {"ok": True}
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    except Exception as e:
+        logger.warning(f"raise stop: {type(e).__name__}: {e}")
+        return {"ok": False, "error": "The stop could not be changed."}
+
+
+@api.get("/paper/trades.csv")
+async def api_paper_csv():
+    from config.settings import settings
+    from src.execution.paper_broker import PaperBroker
+    from web import portfolio_view
+
+    text = portfolio_view.trades_csv(PaperBroker(initial_capital=settings.INITIAL_CAPITAL))
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=paper_trades.csv"})
+
+
 # ── Candles for the Charts page ──────────────────────────────────────────────
 @api.get("/candles")
 def api_candles(symbol: str = "NIFTY50", interval: str = "1d"):

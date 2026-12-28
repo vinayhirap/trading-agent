@@ -95,3 +95,18 @@ event loop.
 Prices from a shut exchange read "last close" and are not marked stale (crypto and forex keep their age).
 The regime description ("Buy dips", "Trade RSI extremes") is no longer shown: no test supports it. It is
 still in `src/analysis/regime_detector.py`. Checked with synthetic data only.
+
+## 28 Dec 2026: Paper portfolio audit (branch `chat/ui`)
+| Severity | Flaw, now fixed |
+|---|---|
+| High | Each part sale counted as a trade: it inflated the 50-trade test and could fire "3 losses in a row" (reproduced) |
+| High | After a failed read, the next price tick repainted old figures |
+| Medium | Open profit left out every charge |
+| Medium | Ledger path depended on the start folder; no backup of the ledger |
+| Low | Paper days counted on UTC dates |
+
+Changed outside the UI: `paper_broker.py` (absolute path, daily backup, keeps 14; `opened_at` and
+`exit_reason` on sales; `raise_stop`), `protections.whole_trades`, `research/today.journal`.
+New: `/api/paper`, `/api/paper/stop` (up only), `/api/paper/trades.csv`, NIFTY 50 comparison.
+Sales recorded before this change have no `opened_at`, so each still counts as one trade.
+Not tested: Windows, real NIFTY candles, your existing ledger.

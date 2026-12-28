@@ -52,6 +52,16 @@ function toast(msg, type = "inf", ms = 4500) {
   setTimeout(() => el.remove(), ms);
 }
 
+/* Account value after each sale, against the starting capital. */
+function equityCurve(v) {
+  if (v.length < 3) return `<div class="dim" style="font-size:12px;margin:6px 0">The profit curve appears after two sales.</div>`;
+  const lo = Math.min(...v), hi = Math.max(...v), y = x => (54 - (x - lo) / (hi - lo || 1) * 50).toFixed(1);
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * 260).toFixed(1)},${y(x)}`).join(" ");
+  return `<svg viewBox="0 0 260 58" width="100%" height="58" role="img" aria-label="Account value after each closed trade; the dashed line is the starting capital">
+    <line x1="0" x2="260" y1="${y(v[0])}" y2="${y(v[0])}" stroke="var(--border-3)" stroke-dasharray="4"/>
+    <polyline fill="none" stroke="${v[v.length - 1] >= v[0] ? "var(--green)" : "var(--red)"}" stroke-width="1.5" points="${pts}"/></svg>`;
+}
+
 /* ── Prices ──────────────────────────────────────────────────── */
 /* A message may hold one symbol (a tick) or all of them. Pages always get the merged snapshot. */
 const Market = {prices: {}, heardAt: {}, usdinr: null, connected: false, status: null};

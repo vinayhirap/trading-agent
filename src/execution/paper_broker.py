@@ -21,7 +21,7 @@ import threading
 from loguru import logger
 
 from src.risk.costs import leg_charges
-from src.risk.protections import entry_block
+from src.risk.protections import entry_block, whole_trades
 from src.risk.models import TradeOrder, OrderStatus, OrderSide
 
 
@@ -104,7 +104,9 @@ class PaperBroker:
         record = broker.execute(approved_order, current_price=1350)
     """
 
-    LOG_PATH = Path("data/paper_trades.json")
+    # in the project folder, whichever folder the app is started from
+    LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "paper_trades.json"
+    BACKUPS_KEPT = 14
 
     def __init__(
         self,
@@ -124,7 +126,8 @@ class PaperBroker:
 
     # ── Main execute method ───────────────────────────────────────────────────
 
-    def execute(self, order: TradeOrder, current_price: float, on: str | None = None) -> ExecutionRecord:
+    def execute(self, order: TradeOrder, current_price: float, on: str | None = None,
+                reason: str = "manual") -> ExecutionRecord:
         """
         Simulate execution of an approved TradeOrder.
         Returns an ExecutionRecord with full cost breakdown.
@@ -172,7 +175,7 @@ class PaperBroker:
                 raise ValueError(f"Cannot sell {order.quantity} {order.symbol}: holding {held}")
             net_cost = trade_value - charges["total"]
             self.portfolio.cash += net_cost
-            self._close_position(order.symbol, order.quantity, fill_price, charges["total"], on)
+            self._close_position(order.symbol, order.quantity, fill_price, charges["total"], on, reason)
 
         record = ExecutionRecord(
             execution_id    = str(uuid.uuid4())[:8],
@@ -223,9 +226,9 @@ class PaperBroker:
                 quantity=pos["quantity"], entry_price=fill_at, stop_loss=stop,
                 target_price=target, status=OrderStatus.APPROVED, confidence=0.0,
             )
-            record = self.execute(order, current_price=fill_at)
-            done.append(record)
             why = "stop-loss" if fill_at <= stop else "target"
+            record = self.execute(order, current_price=fill_at, reason=why)
+            done.append(record)
             # in a thread: the caller runs on the web server's event loop
             threading.Thread(target=notify_exit, daemon=True, args=(
                 record, why, self.portfolio.closed_trades[-1]["pnl"])).start()
@@ -265,9 +268,31 @@ class PaperBroker:
                         created_at=datetime.now(timezone.utc), side=OrderSide.SELL,
                         quantity=pos["quantity"], entry_price=float(price), stop_loss=stop,
                         target_price=target, status=OrderStatus.APPROVED, confidence=0.0,
-                    ), current_price=float(price), on=str(day.date()))
+                    ), current_price=float(price), on=str(day.date()),
+                        reason="stop-loss" if note == "stop" else note)
                 break
         return found
+
+    def raise_stop(self, symbol: str, stop: float, price: float) -> None:
+        """Move a stop up. Never down: that would add risk to a trade already taken."""
+        pos = self.portfolio.positions.get(symbol)
+        if not pos:
+            raise ValueError(f"No open position in {symbol}.")
+        old = pos.get("stop_loss") or 0
+        if not stop > old:
+            raise ValueError(f"A stop can only be raised. It is now {old:.2f}.")
+        if not stop < price:
+            raise ValueError(f"The stop must be below the current price, {price:.2f}.")
+        pos["stop_loss"] = round(stop, 2)
+        self._save()
+
+    def value_if_sold(self, symbol: str, price: float) -> dict:
+        """What selling the whole position now would leave, after slippage and every charge."""
+        pos = self.portfolio.positions[symbol]
+        fill = price * (1 - self.slippage_pct)
+        charges = self._calculate_charges(fill * pos["quantity"], OrderSide.SELL, pos["quantity"], fill)["total"]
+        net = (fill - pos["entry_price"]) * pos["quantity"] - charges - pos.get("entry_charges", 0.0)
+        return {"net_pnl": round(net, 2), "exit_charges": round(charges, 2)}
 
     def mark_reviewed(self) -> None:
         """Lift a drawdown lock after the owner has looked at the trades."""
@@ -302,7 +327,7 @@ class PaperBroker:
 
         total_value = self.portfolio.cash + positions_value
         total_pnl   = total_value - self.portfolio.initial_capital
-        pnls   = [t["pnl"] for t in self.portfolio.closed_trades]
+        pnls   = [t["pnl"] for t in whole_trades(self.portfolio.closed_trades, self.portfolio.positions)]
         wins   = [p for p in pnls if p > 0]
         losses = [p for p in pnls if p <= 0]
 
@@ -360,7 +385,7 @@ class PaperBroker:
         }
 
     def _close_position(self, symbol: str, quantity: int, fill_price: float, charges: float,
-                        on: str | None = None) -> None:
+                        on: str | None = None, reason: str = "manual") -> None:
         pos = self.portfolio.positions[symbol]
         share = quantity / pos["quantity"]
         entry_charges = pos.get("entry_charges", 0.0) * share
@@ -375,6 +400,7 @@ class PaperBroker:
             "entry_price": pos["entry_price"], "exit_price": fill_price,
             "pnl": round(pnl, 2), "pnl_pct": round(pnl / (pos["entry_price"] * quantity) * 100, 2),
             "charges": round(charges + entry_charges, 2), "date": on or _today_ist(),
+            "opened_at": pos.get("opened_at"), "exit_reason": reason,
         })
         pos["quantity"]     -= quantity
         pos["entry_charges"] = pos.get("entry_charges", 0.0) - entry_charges
@@ -405,6 +431,7 @@ class PaperBroker:
 
     def _save(self) -> None:
         # write beside, then swap: a crash mid-write must not destroy the ledger
+        self._backup()
         part = self.LOG_PATH.with_name(self.LOG_PATH.name + ".part")
         with open(part, "w") as f:
             json.dump({
@@ -420,6 +447,20 @@ class PaperBroker:
             f.flush()
             os.fsync(f.fileno())
         os.replace(part, self.LOG_PATH)
+
+    def _backup(self) -> None:
+        """Keep the ledger as it was before the first change of each day."""
+        if not self.LOG_PATH.exists():
+            return
+        stem = self.LOG_PATH.stem
+        copy = self.LOG_PATH.with_name(f"{stem}.backup-{_today_ist()}.json")
+        try:
+            if not copy.exists():
+                copy.write_bytes(self.LOG_PATH.read_bytes())
+                for old in sorted(self.LOG_PATH.parent.glob(f"{stem}.backup-*.json"))[:-self.BACKUPS_KEPT]:
+                    old.unlink()
+        except OSError as e:          # a failed copy must not block the trade
+            logger.warning(f"Ledger backup failed: {type(e).__name__}")
 
     def _record_to_dict(self, r: ExecutionRecord) -> dict:
         return {

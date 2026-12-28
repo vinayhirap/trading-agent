@@ -1,64 +1,173 @@
 {% extends "base.html" %}
 {% block title %}Paper portfolio{% endblock %}
+{% block extra_css %}
+.line{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:13px;border-bottom:1px solid var(--border)}
+.block{margin-bottom:14px}
+dialog{margin:auto;background:var(--bg-2);color:var(--txt);border:1px solid var(--border-3);border-radius:var(--r);padding:18px;width:min(340px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+summary{cursor:pointer;font-weight:600}
+{% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Paper portfolio</div>
-  <div class="page-sub">Open positions are valued at the live price. Your real holdings are under <a href="/holdings" style="text-decoration:underline">My holdings</a>.</div></div>
-  <a href="/trade" class="btn btn-primary">New paper order</a></div>
+  <div class="page-sub">Practice money only. Your real holdings are under <a href="/holdings" style="text-decoration:underline">My holdings</a>.</div></div>
+  <div class="page-actions"><a href="/api/paper/trades.csv" class="btn btn-ghost" download>Download sales (CSV)</a><a href="/trade" class="btn btn-primary">New paper order</a></div></div>
+<div class="note" id="fail" hidden></div>
 <div class="kpi-row">
   <div class="kpi"><div class="kpi-lbl">Account value</div><div class="kpi-val" id="k-value">—</div><div class="kpi-sub" id="k-cap"></div></div>
-  <div class="kpi"><div class="kpi-lbl">Total profit or loss</div><div class="kpi-val" id="k-pnl">—</div><div class="kpi-sub" id="k-pct"></div></div>
+  <div class="kpi"><div class="kpi-lbl">Total profit or loss</div><div class="kpi-val" id="k-total">—</div><div class="kpi-sub" id="k-pct"></div></div>
+  <div class="kpi"><div class="kpi-lbl">Open, if sold now</div><div class="kpi-val" id="k-open">—</div><div class="kpi-sub">After slippage and all charges</div></div>
+  <div class="kpi"><div class="kpi-lbl">Booked from sales</div><div class="kpi-val" id="k-booked">—</div><div class="kpi-sub">After charges</div></div>
   <div class="kpi"><div class="kpi-lbl">Cash</div><div class="kpi-val" id="k-cash">—</div></div>
-  <div class="kpi"><div class="kpi-lbl">Closed trades</div><div class="kpi-val" id="k-closed">—</div><div class="kpi-sub" id="k-win"></div></div>
-  <div class="kpi"><div class="kpi-lbl">Average per trade, after charges</div><div class="kpi-val" id="k-exp">—</div></div>
   <div class="kpi"><div class="kpi-lbl">Charges paid</div><div class="kpi-val" id="k-charges">—</div></div>
 </div>
-<div class="card" style="margin-bottom:14px"><div class="card-hd">Open positions</div><div class="tbl-wrap"><table>
-  <thead><tr><th>Share</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Live</th><th class="r">Stop</th><th class="r">Target</th><th class="r">Profit or loss</th><th></th></tr></thead>
-  <tbody id="open"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table></div></div>
-<div class="card"><div class="card-hd">Closed trades, last 50</div><div class="tbl-wrap"><table>
-  <thead><tr><th>Share</th><th>Date</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Exit</th><th class="r">Charges</th><th class="r">Profit or loss</th><th class="r">%</th></tr></thead>
-  <tbody id="closed"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table></div></div>
+
+<div class="card block"><div class="card-hd">Open positions</div><div class="tbl-wrap"><table>
+  <thead><tr><th>Share</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Price</th><th class="r">If sold now</th><th class="r">Of account</th><th class="r">Stop</th><th class="r">Target</th><th class="r">Days</th><th></th></tr></thead>
+  <tbody id="open"><tr><td colspan="10" class="empty">Loading…</td></tr></tbody></table></div></div>
+
+<div class="g2 block" style="align-items:start">
+  <div class="card"><div class="card-hd">Results</div><div id="curve"></div><div id="stats" class="dim">Loading…</div></div>
+  <div class="gap">
+    <div class="card"><div class="card-hd">Against holding the NIFTY 50</div><div id="bench" class="dim">Loading…</div></div>
+    <div class="card"><div class="card-hd">Booked by month</div><div id="months" class="dim">Loading…</div></div>
+  </div>
+</div>
+
+<div class="card block"><div class="card-hd">Closed trades <input class="inp" id="q" placeholder="Find a share" aria-label="Find a share" style="width:160px"></div>
+  <div class="tbl-wrap"><table>
+  <thead><tr><th>Share</th><th>Closed</th><th class="r">Days</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Exit</th><th>Closed by</th><th class="r">Charges</th><th class="r">Profit or loss</th><th class="r">%</th><th class="r">R</th></tr></thead>
+  <tbody id="closed"><tr><td colspan="11" class="empty">Loading…</td></tr></tbody></table></div>
+  <div class="dim" style="font-size:12px;margin-top:8px">A position sold in parts counts once, after the last part is sold. R is the result divided by the money at risk when bought.</div></div>
+
+<details class="card"><summary>Order history, newest 100</summary><div class="tbl-wrap" id="orders" style="margin-top:10px"></div></details>
+
+<dialog id="stopbox">
+  <div class="card-hd">Raise the stop for <span id="s-sym"></span></div>
+  <label class="lbl" for="s-val">New stop-loss ₹</label><input class="inp" id="s-val" type="number" step="0.05" min="0">
+  <p class="dim" id="s-hint" style="margin:8px 0 14px;font-size:12px"></p>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn btn-ghost" id="s-no">Cancel</button><button type="button" class="btn btn-primary" id="s-yes">Raise stop</button></div>
+</dialog>
 {% endblock %}
 {% block extra_js %}
 <script>
-let p = null;
+let p = null, nifty = null;
+const BY = {"stop-loss": "Stop-loss", target: "Target", manual: "You"};
+const table = (head, body) => `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+const live = x => { const m = Market.prices[x.symbol]; return x.price != null && m && m.raw === m.display ? m.display : x.price; };
+
+/* Open rows and the figures that move with the price. */
 function paint() {
   if (!p) return;
-  let value = p.cash;
-  $("open").innerHTML = p.positions.map(x => {
-    const px = x.priced && Market.prices[x.symbol] ? Market.prices[x.symbol].display : x.current;
-    value += x.quantity * px;
-    const pnl = x.priced ? (px - x.entry) * x.quantity : null;
-    const old = x.priced && feedAge(x.symbol) > STALE_AFTER;
-    return `<tr><td class="ui">${esc(x.symbol)}</td><td class="r">${x.quantity}</td><td class="r">${num(x.entry)}</td>
-      <td class="r ${old ? "dim" : ""}">${x.priced ? num(px) + (old ? " (stale)" : "") : "no price"}</td>
-      <td class="r">${x.stop_loss ? num(x.stop_loss) : "—"}</td><td class="r">${x.target ? num(x.target) : "—"}</td>
-      <td class="r ${tone(pnl)}">${pnl == null ? "unknown" : signed(pnl, 2)}</td>
-      <td><a class="btn btn-ghost btn-sm" href="/trade?sym=${encodeURIComponent(x.symbol)}&side=SELL">Exit</a></td></tr>`;
-  }).join("") || `<tr><td colspan="8" class="empty">No open positions.</td></tr>`;
-  const pnl = value - p.capital, unknown = p.positions.some(x => !x.priced);
+  let value = p.cash, open = 0, unknown = 0;
+  const rows = p.positions.map(x => {
+    const px = live(x), old = x.price != null && isStale(x.symbol);
+    // the server worked out the sale at its price; a later tick moves it by the price difference
+    const net = x.net_pnl == null ? null : x.net_pnl + (px - x.price) * x.quantity * 0.9995;
+    x.now = px;
+    value += x.quantity * (px ?? x.entry);
+    if (net == null) unknown++; else open += net;
+    return {x, px, net, old};
+  });
+  $("open").innerHTML = rows.map(({x, px, net, old}) => `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(x.symbol)}">${esc(x.symbol)}</a></td><td class="r">${x.quantity}</td>
+      <td class="r">${num(x.entry)}</td><td class="r ${old ? "dim" : ""}">${px == null ? "no price" : num(px) + (isClosed(x.symbol) ? " (last close)" : old ? " (stale)" : "")}</td>
+      <td class="r ${tone(net)}">${net == null ? "unknown" : signed(net, 2)}</td><td class="r"></td>
+      <td class="r">${x.stop ? num(x.stop) : "—"}${px && x.stop ? ` <span class="dim">${num((px - x.stop) / px * 100, 1)}%</span>` : ""}
+        <button type="button" class="btn btn-ghost btn-sm" data-stop="${esc(x.symbol)}">Raise</button></td>
+      <td class="r">${x.target ? num(x.target) : "—"}</td><td class="r">${x.days_held ?? "—"}</td>
+      <td><a class="btn btn-ghost btn-sm" href="/trade?sym=${encodeURIComponent(x.symbol)}&side=SELL">Exit</a></td></tr>`).join("")
+    || `<tr><td colspan="10" class="empty">No open positions. <a href="/trade" style="text-decoration:underline">Place a paper order</a>.</td></tr>`;
+  // shares of the account are worked out once every position has been added up
+  [...$("open").rows].forEach((tr, i) => { if (rows[i]) tr.cells[5].textContent = num(rows[i].x.quantity * (rows[i].px ?? rows[i].x.entry) / value * 100, 0) + "%"; });
+  const total = value - p.capital;
   $("k-value").textContent = rupees(value);
-  $("k-pnl").textContent = signed(pnl, 2); $("k-pnl").className = "kpi-val " + tone(pnl);
-  $("k-pct").textContent = num(pnl / p.capital * 100) + "%" + (unknown ? ", some positions shown at entry" : "");
+  $("k-total").textContent = signed(total, 2); $("k-total").className = "kpi-val " + tone(total);
+  $("k-pct").textContent = num(total / p.capital * 100) + "%" + (unknown ? `, ${unknown} without a price` : ", before sale charges");
+  $("k-open").textContent = p.positions.length ? signed(open, 2) : "₹0"; $("k-open").className = "kpi-val " + tone(open);
+  paintBench(total);
+}
+
+function paintBench(total) {
+  if (!p.first_trade) { $("bench").textContent = "Starts with your first paper order."; return; }
+  if (!nifty) return;
+  const from = [...nifty].reverse().find(c => c.time <= p.first_trade), to = nifty[nifty.length - 1];
+  if (!from || from === to) { $("bench").textContent = "Needs at least one full trading day after your first order."; return; }
+  const index = (to.close / from.close - 1) * 100, mine = total / p.capital * 100, pct = v => `<span class="${tone(v)}">${v > 0 ? "+" : ""}${num(v)}%</span>`;
+  $("bench").innerHTML = `<div class="line"><span>Your paper account</span><span>${pct(mine)}</span></div><div class="line"><span>NIFTY 50</span><span>${pct(index)}</span></div>
+    <div class="line"><strong>${mine > index ? "Ahead by" : "Behind by"}</strong><strong class="${tone(mine - index)}">${num(Math.abs(mine - index))} points</strong></div>
+    <div style="font-size:12px;margin-top:6px">From ${esc(from.time)} to ${esc(to.time)}. NIFTY is price only: no dividends, no costs.</div>`;
+}
+
+function paintClosed() {
+  if (!p) return;
+  const q = $("q").value.trim().toUpperCase();
+  $("closed").innerHTML = p.trades.filter(t => t.symbol.includes(q)).map(t => `<tr><td class="ui">${esc(t.symbol)}</td><td>${esc(t.date)}</td><td class="r">${t.days_held ?? "—"}</td>
+    <td class="r">${t.quantity}</td><td class="r">${num(t.entry)}</td><td class="r">${num(t.exit)}</td><td>${esc(BY[t.reason] || "—")}</td><td class="r">${num(t.charges)}</td>
+    <td class="r ${tone(t.pnl)}">${signed(t.pnl, 2)}</td><td class="r ${tone(t.pnl_pct)}">${num(t.pnl_pct)}</td><td class="r ${tone(t.r)}">${num(t.r)}</td></tr>`).join("")
+    || `<tr><td colspan="11" class="empty">${q ? "No closed trade matches." : "No closed trades yet."}</td></tr>`;
+}
+
+function paintResults() {
+  const s = p.stats, line = (label, v) => `<div class="line"><span class="dim">${label}</span><span>${v}</span></div>`;
+  const money = v => v == null ? "—" : signed(v, 2);
+  $("curve").innerHTML = equityCurve(p.equity);
+  $("stats").className = "";
+  $("stats").innerHTML = line("Closed trades", s.closed) + line("Won", s.win_rate == null ? "—" : num(s.win_rate, 1) + "%")
+    + line("Average per trade, after charges", money(s.expectancy)) + line("Average win", money(s.avg_win)) + line("Average loss", money(s.avg_loss))
+    + line("Gains divided by losses", num(s.profit_factor)) + line("Average R", num(s.avg_r)) + line("Average days held", num(s.avg_days, 1))
+    + line("Best trade", money(s.best)) + line("Worst trade", money(s.worst)) + line("Worst fall in booked value", s.closed ? num(s.max_drawdown_pct) + "%" : "—");
+  $("months").className = "";
+  $("months").innerHTML = p.months.map(m => `<div class="line"><span class="dim">${esc(m.month)}</span><span class="${tone(m.pnl)}">${money(m.pnl)}</span></div>`).join("") || `<span class="dim">Nothing sold yet.</span>`;
+  $("orders").innerHTML = p.orders.length ? table(`<th>When</th><th>Share</th><th>Side</th><th class="r">Qty</th><th class="r">Fill</th><th class="r">Charges</th>`,
+    p.orders.map(o => `<tr><td>${o.time ? new Date(o.time).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"}) : "—"}</td>
+      <td class="ui">${esc(o.symbol)}</td><td class="${o.side === "BUY" ? "up" : "dn"}">${esc(o.side)}</td><td class="r">${o.quantity}</td><td class="r">${num(o.fill)}</td><td class="r">${num(o.charges)}</td></tr>`).join(""))
+    : `<div class="empty">No orders yet.</div>`;
 }
 
 async function load() {
-  const d = await api("/api/portfolio");
-  if (!d.ok || d.portfolio.error) { $("open").innerHTML = `<tr><td colspan="8" class="empty">Paper account unavailable.</td></tr>`; return; }
-  p = d.portfolio;
+  const d = await api("/api/paper");
+  $("fail").hidden = d.ok;
+  if (!d.ok) {   // clear the figures, so old ones cannot pass as current
+    p = null;
+    $("fail").textContent = (d.error || "The paper account could not be read.") + " Nothing on this page is current.";
+    for (const id of ["k-value","k-total","k-open","k-booked","k-cash","k-charges"]) $(id).textContent = "—";
+    for (const id of ["k-cap","k-pct","curve","stats","bench","months","orders"]) $(id).textContent = "";
+    $("open").innerHTML = $("closed").innerHTML = `<tr><td colspan="11" class="empty">Unavailable.</td></tr>`;
+    return;
+  }
+  p = d;
   $("k-cap").textContent = "Started with " + rupees(p.capital);
   $("k-cash").textContent = rupees(p.cash);
-  $("k-closed").textContent = p.n_closed;
-  $("k-win").textContent = p.win_rate == null ? "" : num(p.win_rate, 1) + "% won";
-  $("k-exp").textContent = p.expectancy == null ? "—" : signed(p.expectancy, 2);
-  $("k-charges").textContent = rupees(p.total_charges, 2);
-  $("closed").innerHTML = p.closed_trades.map(t => `<tr><td class="ui">${esc(t.symbol)}</td><td>${esc(t.date || "—")}</td><td class="r">${t.quantity}</td>
-    <td class="r">${num(t.entry_price)}</td><td class="r">${num(t.exit_price)}</td><td class="r">${num(t.charges)}</td>
-    <td class="r ${tone(t.pnl)}">${signed(t.pnl, 2)}</td><td class="r ${tone(t.pnl_pct)}">${num(t.pnl_pct)}</td></tr>`).join("")
-    || `<tr><td colspan="8" class="empty">No closed trades yet.</td></tr>`;
-  paint();
+  $("k-charges").textContent = rupees(p.charges, 2);
+  $("k-booked").textContent = signed(p.stats.realised, 2); $("k-booked").className = "kpi-val " + tone(p.stats.realised);
+  paintResults(); paintClosed(); paint();
 }
+
+async function loadNifty() {
+  const d = await api("/api/candles?symbol=NIFTY50&interval=1d");
+  if (d.ok) { nifty = d.candles; paint(); }
+  else if (p?.first_trade) $("bench").textContent = "NIFTY 50 history is not available now.";
+}
+
+$("q").oninput = paintClosed;
+$("open").addEventListener("click", e => {
+  const sym = e.target.closest("[data-stop]")?.dataset.stop;
+  const x = sym && p.positions.find(q => q.symbol === sym);
+  if (!x) return;
+  $("s-sym").textContent = sym;
+  $("s-val").value = "";
+  $("s-hint").textContent = `Now ${x.stop ? num(x.stop) : "none"}. It must be higher than that and below the price, ${x.now == null ? "unknown" : num(x.now)}. A stop cannot be lowered.`;
+  $("stopbox").showModal();
+});
+$("s-no").onclick = () => $("stopbox").close();
+$("s-yes").onclick = async () => {
+  $("s-yes").disabled = true;
+  const d = await api("/api/paper/stop", "POST", {symbol: $("s-sym").textContent, stop: parseFloat($("s-val").value) || 0});
+  $("s-yes").disabled = false;
+  if (!d.ok) return toast(d.error || "The stop could not be changed.", "err");
+  $("stopbox").close(); toast("Stop raised.", "ok"); load();
+};
 window.addEventListener("prices", paint);
 every(10000, load);
+every(300000, loadNifty);
 </script>
 {% endblock %}
