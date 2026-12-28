@@ -44,8 +44,8 @@ ANGEL_TOKENS: dict[str, tuple[str, str]] = {
     # ── NSE Indices ──────────────────────────────────────────────────────────
     "NIFTY50":    ("NSE", "99926000"),
     "BANKNIFTY":  ("NSE", "99926009"),
-    "NIFTYIT":    ("NSE", "99926037"),
-    "FINNIFTY":   ("NSE", "99926025"),
+    "NIFTYIT":    ("NSE", "99926008"),
+    "FINNIFTY":   ("NSE", "99926037"),
     "SENSEX":     ("BSE", "99919000"),
     # ── NSE Equities ─────────────────────────────────────────────────────────
     "RELIANCE":   ("NSE", "2885"),
@@ -74,6 +74,7 @@ ANGEL_TOKENS: dict[str, tuple[str, str]] = {
     "DRREDDY":    ("NSE", "881"),
     "BAJAJFINSV": ("NSE", "16675"),
     "ASIANPAINT": ("NSE", "236"),
+    "M&M":        ("NSE", "2031"),
     # Forex (CDS exchange — rolls monthly, auto-managed by mcx_token_manager)
     "USDINR":  ("CDS", "1518"),   # USDINR26508FUT expiry 08May2026
     "EURINR":  ("CDS", "1497"),   # EURINR26508FUT expiry 08May2026
@@ -89,8 +90,6 @@ ANGEL_TOKENS: dict[str, tuple[str, str]] = {
     "ALUMINIUM":  ("MCX", "488790"),
 }
 
-# Fix duplicate tuple for FINNIFTY
-ANGEL_TOKENS["FINNIFTY"] = ("NSE", "99926025")
 
 
 class AngelOneAdapter(BaseDataAdapter):

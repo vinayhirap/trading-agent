@@ -23,9 +23,9 @@ from src.streaming.price_store import price_store
 NSE_TOKENS: dict[str, tuple[str, str]] = {
     "NIFTY50":    ("NSE", "99926000"),
     "BANKNIFTY":  ("NSE", "99926009"),
-    "NIFTYIT":    ("NSE", "99926037"),
+    "NIFTYIT":    ("NSE", "99926008"),
     "SENSEX":     ("BSE", "99919000"),
-    "FINNIFTY":   ("NSE", "99926025"),
+    "FINNIFTY":   ("NSE", "99926037"),
     "RELIANCE":   ("NSE", "2885"),
     "TCS":        ("NSE", "11536"),
     "HDFCBANK":   ("NSE", "1333"),
