@@ -578,3 +578,27 @@ def test_shares_get_signals(watch):
     shares = ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"]
     empty = [s for s in shares if "No data" in page.inner_text(f"[data-sig='{s}']")]
     assert not empty, f"the signal engine never covers these shares: {', '.join(empty)}"
+
+
+def test_closed_market_disables_buy_but_not_sell(context, watch):
+    """With NSE shut the ticket refuses to start a buy and says why; selling stays available"""
+    watch.page.route("**/api/market-status", lambda r: r.fulfill(
+        json={"ok": True, "status": {"nse_open": False, "mcx_open": False}}))
+    page = watch.open("/trade", 4000)
+    expect(page.locator("#place")).to_be_disabled()
+    expect(page.locator("#place")).to_contain_text("NSE closed")
+    page.click("#btn-sell")
+    expect(page.locator("#place")).to_be_enabled()
+    watch.check()
+
+
+@pytest.mark.parametrize("passed", [False, True])
+def test_failed_ml_model_is_collapsed_on_the_ticket(watch, passed):
+    """A model that failed every test shows one line beside the order form, not its scores"""
+    report = {"stocks": {}, "asof": "2026-12-24", "missing_inputs": [], "universe": 0,
+              "horizons": {k: {"label": k, "passed": passed} for k in ("swing", "medium", "long")}}
+    watch.page.route("**/static/ml/predictions.json", lambda r: r.fulfill(json=report))
+    page = watch.open("/trade", 4000)
+    box = page.locator(".ml-box")
+    expect(box).to_contain_text("ML ranking" if passed else "failed its test")
+    watch.check()

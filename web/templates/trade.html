@@ -53,14 +53,23 @@
 {% endblock %}
 {% block extra_js %}
 <script>
-let side = "BUY", following = true, held = {}, armed = null, chargeTimer, lastCharges = "", risk = null, positions = {}, capital = 0, charges = null, armedAt = 0;
+let side = "BUY", following = true, held = {}, armed = null, sending = false, chargeTimer, lastCharges = "", risk = null, positions = {}, capital = 0, charges = null, armedAt = 0;
 const val = id => parseFloat($(id).value) || 0;
 
 $("t-sym").innerHTML = PAPER_SYMS.map(s => `<option>${s}</option>`).join("");
 
 function disarm() {
   clearTimeout(armed); armed = null;
-  $("place").textContent = "Review order"; $("place").className = "btn btn-block btn-primary";
+  $("place").className = "btn btn-block btn-primary";
+  paintPlace();
+}
+
+/* A buy cannot fill while the market is shut, so say so before the review, not after it. */
+function paintPlace() {
+  if (armed || sending) return;
+  const shut = side === "BUY" && isClosed($("t-sym").value);
+  $("place").disabled = shut;
+  $("place").textContent = shut ? "NSE closed: paper buys resume when it opens" : "Review order";
 }
 
 function setSide(s) {
@@ -82,6 +91,7 @@ function setSymbol() {
 
 function onPrice() {
   const sym = $("t-sym").value, p = Market.prices[sym], age = feedAge(sym);
+  paintPlace();
   $("quote").textContent = p ? fmtDisplay(sym, p.display, p.label) : "No price";
   $("quote-age").textContent = !p ? "" : isClosed(sym) ? "NSE closed: last close" : age > STALE_AFTER ? "Stale: a buy will be refused" : "Updated " + Math.round(age) + " s ago";
   $("quote-age").className = isStale(sym) ? "dn" : "dim";
@@ -167,10 +177,12 @@ $("place").onclick = async () => {
   }
   if (Date.now() - armedAt < 700) return;   // a double-click must not skip the review
   disarm();
+  sending = true;
   $("place").disabled = true;
   const d = await api("/api/trade/execute", "POST", {symbol: sym, side, quantity: qty, price,
     sl: side === "BUY" ? sl : 0, target: side === "BUY" ? target : 0, mode: "paper"});
-  $("place").disabled = false;
+  sending = false;
+  paintPlace();
   $("result").className = d.ok ? "up" : "dn";
   $("result").textContent = d.ok ? `Filled ${qty} ${sym} at ${rupees(d.fill_price, 2)}, charges ${rupees(d.charges, 2)}.` : d.error || "Order failed.";
   await loadOrders(); paintRisk();

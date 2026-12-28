@@ -14,6 +14,11 @@
 
   const status = ML.KEYS.map(k => `${rep.horizons[k].label}: ${ML.verdict(rep.horizons[k])}`).join(" · ");
   const head = `<h4>ML ranking <a href="/static/ml/index.html">full accuracy report</a></h4><p>${status}</p>${ML.warnings(rep)}`;
+  // beside an order form, a model that failed its test must not look like advice
+  if (path === "/trade" && ML.KEYS.every(k => !rep.horizons[k].passed)) {
+    box.innerHTML = 'ML model failed its test, so no score is shown here. <a href="/static/ml/index.html">Report</a>';
+    return;
+  }
   const select = document.getElementById(path === "/trade" ? "t-sym" : path === "/charts" ? "sym-sel" : "_none");
 
   function paint() {
