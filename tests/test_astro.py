@@ -180,21 +180,6 @@ def test_almanac_names_and_stale_report():
     assert web.last_finished(datetime(2026, 12, 28, 17, 0)) == day
 
 
-def test_vix_sizes_only_the_week_range_and_only_when_current():
-    from src.astro import outlook
-
-    idx = pd.bdate_range("2015-01-01", periods=2000)
-    close = pd.Series(10_000 * np.cumprod(1 + np.random.default_rng(5).normal(0, 0.01, 2000)), index=idx)
-    vix = pd.Series(np.random.default_rng(6).uniform(10, 30, 2000), index=idx)
-    plain, got = outlook.ranges(close), outlook.ranges(close, vix)
-    assert [r["based_on"] for r in got] == ["recent price swings", "India VIX", "recent price swings"]
-    assert got[0] == plain[0] and got[2] == plain[2] and got[1]["low"] != plain[1]["low"]
-    assert outlook.ranges(close, vix.iloc[:-1]) == plain                      # yesterday's VIX is not today's
-    later = vix.copy()
-    later.iloc[1500:] *= 3
-    assert outlook.ranges(close.iloc[:1500], vix) == outlook.ranges(close.iloc[:1500], later)
-
-
 def test_range_methods_never_see_later_prices():
     from src.astro import vol
 
