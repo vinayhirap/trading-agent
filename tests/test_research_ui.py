@@ -75,7 +75,7 @@ def test_nsp_needs_a_year_and_a_short_run_keeps_a_full_report(tmp_path, monkeypa
     result = {"from": start, "to": "2026-12-24", "trades": 60, "return_pct": 3, "buy_and_hold_pct": 1,
               "expectancy_rs": 5, "trade_list": [], "monthly_net_rs": {}}
     monkeypatch.setattr(nsp_backtest, "__file__", str(tmp_path / "scripts" / "x.py"))
-    monkeypatch.setattr(nsp_backtest, "download", lambda *a: None)
+    monkeypatch.setattr(nsp_backtest, "download", lambda *a: pd.DataFrame(index=pd.DatetimeIndex([start, "2026-12-24"])))
     monkeypatch.setattr(nsp_backtest, "prepare", lambda raw: raw)
     monkeypatch.setattr(nsp_backtest, "signals", lambda df: [])
     monkeypatch.setattr(nsp_backtest, "simulate", lambda *a: dict(result))
@@ -120,3 +120,12 @@ def test_page_names_every_position_size():
     page = (research_ui.ROOT / "web" / "templates" / "research.html").read_text(encoding="utf-8")
     labels = page.split("const SIZING = {")[1].split("}")[0]
     assert all(f"{size}:" in labels for size in [*factors.SIZING, "rules"])
+
+
+def test_nsp_refuses_candles_with_a_hole():
+    days = pd.bdate_range("2026-01-01", "2026-12-24")
+    nsp_backtest.check_complete(days)
+    with pytest.raises(SystemExit, match="missing"):
+        nsp_backtest.check_complete(days[(days < "2026-03-01") | (days > "2026-05-01")])
+    with pytest.raises(SystemExit, match="missing"):
+        nsp_backtest.check_complete(days, pd.Timestamp("2027-02-01").to_pydatetime())

@@ -119,7 +119,7 @@ const show = {
   nsp(d) {
     const short = spanDays(d) < FULL_YEAR_DAYS;
     return `<p>${short ? badge(`NOT ENOUGH HISTORY: only ${Math.round(spanDays(d))} days, not the one-year test`, "r-warn") : passBadge(d.passed)}</p>`
-      + `<div class="r-narrow">` + table([["Measure"], ["Value", 1]], [["From", txt(d.from)], ["To", txt(d.to)], ["Trades", n2(d.trades)], ["Won", pct(d.win_rate_pct)],
+      + `<div class="r-narrow">` + table([["Measure"], ["Value", 1]], [["From", txt(d.from)], ["To", txt(d.to)], ["Days with candles", n2(d.trading_days)], ["Trades", n2(d.trades)], ["Won", pct(d.win_rate_pct)],
         ["Average per trade", rs(d.expectancy_rs)], ["Net result", rs(d.net_pnl_rs)], ["Charges", rs(d.charges_rs)], ["Return", pct(d.return_pct)],
         ["Worst fall", pct(d.max_drawdown_pct)], ["Buy and hold", pct(d.buy_and_hold_pct)], ["Signals too big for 1% risk", n2(d.skipped_too_expensive)]]) + "</div>";
   },

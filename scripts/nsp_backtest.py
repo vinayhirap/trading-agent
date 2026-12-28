@@ -7,6 +7,7 @@ Backtest NSP on 5-minute candles.
 import argparse
 import json
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -27,6 +28,21 @@ def span_days(report: dict) -> int:
         return 0
 
 
+MAX_HOLE_DAYS = 10         # no run of market holidays is this long
+TRIES = 4
+
+
+def check_complete(index: pd.DatetimeIndex, until: datetime | None = None) -> None:
+    """Stop if a stretch of candles is missing: a test with holes is a different test."""
+    days = sorted({t.date() for t in index})
+    if until is not None:
+        days.append(until.date())
+    for before, after in zip(days, days[1:]):
+        if (after - before).days > MAX_HOLE_DAYS:
+            sys.exit(f"Candles are missing between {before} and {after}. "
+                     "The last saved report was kept. Run again.")
+
+
 def download(symbol: str, days: int) -> pd.DataFrame:
     from src.data.adapters.angel_one_adapter import AngelOneAdapter
     from src.data.models import Interval
@@ -38,13 +54,19 @@ def download(symbol: str, days: int) -> pd.DataFrame:
     first = end - timedelta(days=days)
     while end > first:                       # request in chunks the API accepts
         start = max(first, end - timedelta(days=60))
-        part = adapter.fetch_ohlcv(symbol, Interval.M5, start, end)
+        for attempt in range(1, TRIES + 1):  # a refused request comes back empty
+            part = adapter.fetch_ohlcv(symbol, Interval.M5, start, end)
+            if (part is not None and not part.empty) or attempt == TRIES:
+                break
+            time.sleep(2 * attempt)
         if part is not None and not part.empty:
             parts.append(part)
         end = start
     if not parts:
         sys.exit("No candles received.")
-    return pd.concat(parts)
+    candles = pd.concat(parts).sort_index()
+    check_complete(candles.index, datetime.now(IST))
+    return candles
 
 
 def main() -> None:
@@ -58,6 +80,8 @@ def main() -> None:
 
     raw = pd.read_csv(args.csv, index_col=0, parse_dates=True) if args.csv else download(args.symbol, args.days)
     df = prepare(raw)
+    if args.csv:
+        check_complete(df.index)
     result = simulate(df, signals(df), args.capital, args.scale)
     result.pop("trade_list")
     monthly = result.pop("monthly_net_rs")
@@ -75,7 +99,8 @@ def main() -> None:
     if not full and span_days(old) >= FULL_YEAR_DAYS:
         sys.exit(f"Only {span_days(result)} days of candles received. The saved one-year report was kept. "
                  "Connect Angel One and run again.")
-    saved.write_text(json.dumps({**result, "enough_history": full,
+    saved.write_text(json.dumps({**result, "trading_days": len(set(df.index.date)),
+                                 "enough_history": full,
                                  "passed": bool(full and enough and beat)}, default=float), encoding="utf-8")
     print("VERDICT:", "NOT ENOUGH HISTORY" if not full else
           "PASSED" if enough and beat else "FAILED" if enough else "NOT ENOUGH TRADES")

@@ -31,3 +31,8 @@ Open:
 Follow-up, 28 Dec 2026, from the owner's real reports:
 - High (mine): `full10` rows were labelled "2% risk", and the verdict table counted only monthly momentum.
 - Low (mine): "Data to" was blank for monthly momentum.
+
+Second follow-up, 28 Dec 2026:
+- High: NSP skipped a failed Angel download chunk silently (380 trades one run, 570 the next, same dates).
+  It now retries, refuses data with a hole over 10 days, and saves the number of days with candles.
+  This replaces the "holes inside the year" item above.
