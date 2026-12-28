@@ -144,9 +144,9 @@ fetch("/api/astro").then(r => { if (!r.ok) throw new Error(r.status === 401 ? "y
   }
   if (o) {
     const right = (said, move) => said === "NO VIEW" ? "—" : mark((said === "UP") === (move > 0));
-    if (o.ranges) $("a-range").innerHTML = `<p>From ${esc(o.close)} on ${esc(o.asof)}. This says how far the close may move, not which way. About 1 close in 5 lands outside.</p>` +
-      table(["Time frame", "By the close of", "Low", "High", "Either side", "Held in the past", "Held since 2023"],
-        o.ranges.map(r => [esc(r.horizon), esc(r.to), r.low, r.high, r.pct + "%", r.held_all + "%", r.held_recent + "%"]));
+    if (o.ranges) $("a-range").innerHTML = `<p>From ${esc(o.close)} on ${esc(o.asof)}. This says how far the close may move, not which way. About 1 close in 5 lands outside. The sky was tested for the size of moves too and added nothing.</p>` +
+      table(["Time frame", "By the close of", "Low", "High", "Either side", "Based on", "Held in the past", "Held since 2023"],
+        o.ranges.map(r => [esc(r.horizon), esc(r.to), r.low, r.high, r.pct + "%", esc(r.based_on || "recent price swings"), r.held_all + "%", r.held_recent + "%"]));
     const scored = r => { const x = (o.record || []).find(y => y.horizon === r.horizon && y.method === r.method); return x && x.finished ? `${x.right} of ${x.finished}` : "—"; };
     $("a-sig").innerHTML = `<p>From the NIFTY close of ${esc(o.close)} on ${esc(o.asof)}. Hit rates are since 2023. Updated ${esc(rep.updated || "by hand")}.</p>` +
       table(["Time frame", "Method", "Signal", "Covers", "Hit rate", "Always UP", "Return a year", "Buy and hold", "Live, right", "Use it?"],

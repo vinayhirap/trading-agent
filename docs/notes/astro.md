@@ -92,3 +92,14 @@ Window calls were all UP: 5 of 8 right on TradingView 5-minute bars. One day say
 Tithi, nakshatra, Moon sign and Rahu Kaal matched published almanacs.
 
 Not tested: Windows, real Yahoo data for the new review.
+
+## 28 Dec 2026, range and move-size tests (rules: astro_prereg.md, committed before the run)
+TradingView NSE:NIFTY from 2006-10-06 and INDIAVIX from 2010-07-23, to 28 Dec 2026.
+Interval score, lower is better (old / new):
+- 1 day: current 3.513 / 2.837, range 3.491 / 2.811, vix 3.441 / 2.752, blend 3.436 / 2.865. None passed.
+- 1 week: current 8.183 / 6.713, range 8.176 / 6.591, vix 7.917 / 6.432, blend 7.983 / 6.494. **vix passed.**
+- Sky and size of the next move: **failed.** Score with sky 3.535 / 2.884 against weekday only 3.446 / 2.852;
+  beat 18 of 20 made-up skies before 2023 and 8 of 20 after.
+Used: India VIX for the 1-week range only. After the run (not part of the rule): block-bootstrap 90% interval
+of the gain 1.4% to 5.4% before 2023, 1.8% to 6.9% after; better in 11 of 13 years.
+The margin over the 3% bar is small before 2023. Re-run `scripts/astro_vol.py` on Yahoo data to confirm.
