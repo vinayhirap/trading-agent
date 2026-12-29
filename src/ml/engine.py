@@ -45,10 +45,11 @@ def cost_fraction(trade_value: float) -> float:
     return round_trip(price, price, qty) / (price * qty) + 2 * SLIPPAGE
 
 
-def build_panel(items, calendar: pd.DatetimeIndex, grid_start="2006-01-01", keep_cols_after=None):
-    """items: iterable of (symbol, status, frame). Returns rows on the weekly grid plus the latest day."""
+def build_panel(items, calendar: pd.DatetimeIndex, grid_start="2006-01-01", keep_cols_after=None, phase=0):
+    """items: iterable of (symbol, status, frame). Returns rows on the weekly grid plus the latest day.
+    The grid counts from a fixed start, so new prices never move past sample dates. phase (0 to STEP-1) shifts it."""
     last = calendar[-1]
-    grid = set(calendar[::-1][::STEP])          # anchored on the newest day
+    grid = set(calendar[calendar >= pd.Timestamp(grid_start)][phase::STEP]) | {last}
     hz = list(HORIZONS.values())
     parts = []
     for symbol, status, df in items:
@@ -172,23 +173,27 @@ def daily_fall(oos, h, top, cost, closes: dict, calendar, offset=0) -> float:
 
 
 def evaluate(oos, h, cost, bench, calendar, closes) -> dict:
-    oos = oos[oos["date"] >= bench.index[0]]
+    """oos: one out-of-sample table, or a list with one per weekly grid. Every start day of each is tested."""
+    tables_in = [oos] if isinstance(oos, pd.DataFrame) else oos
+    tables_in = [o[o["date"] >= bench.index[0]] for o in tables_in]
     per_year = 250 / h
-    ic = oos.dropna().groupby("date")[["score", f"fwd{h}"]].apply(lambda g: g["score"].corr(g[f"fwd{h}"], "spearman"))
-    mom_ic = oos.dropna().groupby("date")[["mom12_1", f"fwd{h}"]].apply(
-        lambda g: g["mom12_1"].corr(g[f"fwd{h}"], "spearman"))
-    blocks = ic.iloc[::h // STEP]                      # non-overlapping windows only
+    def rank_corr(col):
+        return [o.dropna().groupby("date")[[col, f"fwd{h}"]].apply(
+            lambda g: g[col].corr(g[f"fwd{h}"], "spearman")) for o in tables_in]
+    by_grid = rank_corr("score")
+    ic, mom_ic = pd.concat(by_grid), pd.concat(rank_corr("mom12_1"))
+    blocks = by_grid[0].iloc[::h // STEP]             # non-overlapping windows of one grid only
     t = float(blocks.mean() / (blocks.std(ddof=1) / np.sqrt(len(blocks)))) if len(blocks) > 2 else 0.0
     res = {"ic": round(float(ic.mean()), 3), "momentum_ic": round(float(mom_ic.mean()), 3),
            "ic_t": round(t, 2), "ic_positive_pct": round(float((ic > 0).mean()) * 100, 1),
            "periods": int(len(blocks)), "from": str(ic.index.min().date()), "to": str(ic.index.max().date()),
            "cost_pct": round(cost * 100, 2), "top": {}}
-    offsets = sorted({0, (h // STEP) // 3, 2 * (h // STEP) // 3})
+    starts = [(o, off) for o in tables_in for off in range(h // STEP)]
     for top in TOP:
         runs, moms, tables = [], [], []
-        for off in offsets:
-            p = portfolio(oos, "score", h, top, cost, bench, calendar, off)
-            m = portfolio(oos, "mom12_1", h, top, cost, bench, calendar, off)
+        for o, off in starts:
+            p = portfolio(o, "score", h, top, cost, bench, calendar, off)
+            m = portfolio(o, "mom12_1", h, top, cost, bench, calendar, off)
             runs.append({"model": _curve(p["picks"].to_numpy(), per_year),
                          "nifty": _curve(p["nifty"].to_numpy(), per_year),
                          "universe": _curve(p["universe"].to_numpy(), per_year)})
@@ -197,11 +202,13 @@ def evaluate(oos, h, cost, bench, calendar, closes) -> dict:
         med = lambda k, f: round(float(np.median([r[k][f] for r in runs])), 1)
         p = pd.concat(tables)
         recent = p[p["date"] > p["date"].max() - pd.DateOffset(years=5)]
-        yearly = tables[0].assign(year=tables[0]["date"].dt.year).groupby("year")[["picks", "nifty"]] \
-            .apply(lambda g: (1 + g).prod() - 1)
+        yearly = pd.concat([t.assign(year=t["date"].dt.year).groupby("year")[["picks", "nifty"]]
+                            .apply(lambda g: (1 + g).prod() - 1) for t in tables]).groupby(level=0).median()
+        falls = [daily_fall(o, h, top, cost, closes, calendar, off) for o, off in starts]
         res["top"][str(top)] = {
             **{f"{k}_{f}": med(k, f) for k in ("model", "nifty", "universe") for f in ("cagr_pct", "max_dd_pct")},
-            "daily_max_dd_pct": max(daily_fall(oos, h, top, cost, closes, calendar, o) for o in offsets),
+            "daily_max_dd_pct": max(falls), "daily_min_dd_pct": min(falls), "starts": len(starts),
+            "best_start_cagr_pct": max(r["model"]["cagr_pct"] for r in runs),
             "worst_start_cagr_pct": min(r["model"]["cagr_pct"] for r in runs),
             "momentum_cagr_pct": round(float(np.median([m["cagr_pct"] for m in moms])), 1),
             "picks_beat_median_pct": round(float(p["beat"].mean()) * 100, 1),
@@ -310,19 +317,30 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         days = pd.concat([f[2]["date"] for f in frames]).value_counts()
         calendar = pd.DatetimeIndex(sorted(days[days >= 100].index))
         closes = {sym: df.set_index("date")["close"] for sym, _, df in frames}
-        return build_panel(frames, calendar), calendar, closes
+        return frames, calendar, closes
 
-    panel, calendar, closes = _cached(cache and cache / "panel.pkl", prepare)
+    frames, calendar, closes = _cached(cache and cache / "base.pkl", prepare)
+    panel, oos_by = None, {key: [] for key in HORIZONS}
+    for phase in range(STEP):
+        log(f"Training on weekly grid {phase + 1} of {STEP} ...")
+        grid = _cached(cache and cache / f"panel_{phase}.pkl",
+                       lambda: build_panel(frames, calendar, phase=phase))
+        for key, h in HORIZONS.items():
+            oos_by[key].append(_cached(cache and cache / f"oos_{key}_{phase}.pkl",
+                                       lambda: walk_forward(grid, calendar, h)))
+        if phase == 0:
+            panel = grid          # today's ranks and the live record use this one
+    del frames
     cost = cost_fraction(trade_value)
     report = {"run_at": datetime.now().isoformat(timespec="seconds"), "asof": str(calendar[-1].date()),
               "trade_value": trade_value, "universe": UNIVERSE, "horizons": {},
               "missing_inputs": missing_inputs(panel, calendar[-1])}
     stocks, ledger_rows = {}, []
     for key, h in HORIZONS.items():
-        log(f"Testing {LABELS[key]} model year by year ...")
-        oos = _cached(cache and cache / f"oos_{key}.pkl", lambda: walk_forward(panel, calendar, h))
-        res = evaluate(oos, h, cost, bench, calendar, closes)
-        res.update(label=LABELS[key], days=h, buckets=calibration(oos, h))
+        log(f"Testing {LABELS[key]} from every start day ...")
+        oos = oos_by[key][0]
+        res = evaluate(oos_by[key], h, cost, bench, calendar, closes)
+        res.update(label=LABELS[key], days=h, buckets=calibration(pd.concat(oos_by[key], ignore_index=True), h))
         res["rules"] = strategy.compare(oos, panel, h, STEP, trade_value * 3, cost_fraction, closes, calendar, bench)
         report["horizons"][key] = res
         now = predict_latest(panel, calendar, h)

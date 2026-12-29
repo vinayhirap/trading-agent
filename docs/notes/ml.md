@@ -120,3 +120,9 @@ suggestions, tab kept in the address, yearly numbers.
 Needs one `python scripts/ml.py` run to fill the new NIFTY figure.
 Open: turnover and decile-spread charts (Low); keep rule ignores rebalancing costs of kept shares (Low); a live pick
 that stops trading stays "open" for ever (Low).
+
+## Start days (29 Dec 2026)
+Sample dates were counted back from the newest day, so one new day moved all past dates (High). The grid now counts from
+2006-01-01, all 5 weekly grids are trained and every start day is tested. Headline return is the median, the fall check
+uses the worst. Still single-grid: the holding-rules table and the live record. A run does about 5 times the model work.
+Also open: strategy.compare crashes if either side of 2020 has under 250 days (Low, not reachable with real data).

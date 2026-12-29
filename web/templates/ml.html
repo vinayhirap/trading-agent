@@ -105,7 +105,7 @@
         ["Picks that beat the typical share", "picks_beat_median_pct"], ["Periods that made money", "periods_up_pct"],
         ["Periods that beat NIFTY 50", "beat_nifty_pct"], ["Buying every covered share, a year", "universe_cagr_pct"],
         ["12-month momentum, a year", "momentum_cagr_pct"]].map(([n, f]) => [n, pct(t3[f]), pct(h.top["20"][f])]))
-        + `<p class="dim">Ranking skill was above zero on ${pct(h.ic_positive_pct)} of test dates.</p>`)}
+        + `${t3.starts ? `<p class="dim">${t3.starts} starting days tested. Top 3 a year ran from ${pct(t3.worst_start_cagr_pct)} to ${pct(t3.best_start_cagr_pct)}; its worst fall from ${pct(t3.daily_min_dd_pct)} to ${pct(t3.daily_max_dd_pct)}. The headline return is the middle one; the fall checked is the worst one. The holding-rules table below still uses one grid.</p>` : ""}<p class="dim">Ranking skill was above zero on ${pct(h.ic_positive_pct)} of test dates.</p>`)}
       ${card("Holding rules compared", rules(h))}
       ${card("Live test of the keep rule", forward(h))}
       <p class="dim">${h.label}: ${h.periods} separate periods, ${h.from} to ${h.to}. Cost ${h.cost_pct}% a round trip. Backtests are past results and do not promise returns.</p>`;
