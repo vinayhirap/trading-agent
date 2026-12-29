@@ -125,11 +125,13 @@ const show = {
   },
   compare(d) {
     const wrong = Object.keys(d.wrong_tokens || {}), all = Object.entries(d.symbols).sort((a, b) => (a[1].verdict === "MATCH") - (b[1].verdict === "MATCH"));
-    const bad = all.filter(([, r]) => r.verdict !== "MATCH").length;
+    const count = v => all.filter(([, r]) => r.verdict === v).length;
+    const ok = count("MATCH"), differ = count("CHECK"), unchecked = all.length - ok - differ;
     return (wrong.length ? `<p class="r-fail">Wrong Angel codes: ${txt(wrong.join(", "))}</p>` : "")
-      + `<p>${bad ? badge(`${bad} of ${all.length} do not match`, "r-fail") : badge(`All ${all.length} match`, "r-pass")}</p>`
+      + `<p>${differ ? badge(`${differ} of ${ok + differ} compared do not match`, "r-fail") : ok ? badge(`All ${ok} compared match`, "r-pass") : badge("Nothing was compared", "r-warn")}</p>`
+      + (unchecked ? `<p class="r-warn">${unchecked} of ${all.length} could not be checked, so they are neither a match nor a mismatch. Run the check again after market hours.</p>` : "")
       + table([["Symbol"], ["Result"], ["Days", 1], ["Days differing", 1], ["Missing", 1], ["Split-like days"]], all.map(([s, r]) => [txt(s),
-        badge(r.verdict, r.verdict === "MATCH" ? "r-pass" : "r-fail") + (r.error ? " " + txt(r.error) : ""), txt(r.common_days), txt(r.days_differing),
+        badge(r.verdict, r.verdict === "MATCH" ? "r-pass" : r.verdict === "CHECK" ? "r-fail" : "r-warn") + (r.error ? " " + txt(r.error) : ""), txt(r.common_days), txt(r.days_differing),
         txt(r.missing_in_angel), txt((r.split_like || []).join(", ") || "none")]));
   },
 };
