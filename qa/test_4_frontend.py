@@ -547,7 +547,7 @@ def test_charts_controls(watch):
     """Changing chart symbol or time frame updates the price and the TradingView link"""
     page = watch.open("/charts", 2000)
     page.select_option("#sym-sel", "SBIN")
-    page.select_option("#tf-sel", index=1)
+    page.click("#tf-seg [data-tf='15m']")
     page.wait_for_timeout(1000)
     assert "SBIN" in page.get_attribute("#tv-link", "href")
     expect(page.locator("#px")).to_have_text(re.compile(r"\d"))
