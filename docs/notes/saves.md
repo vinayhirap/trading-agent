@@ -52,6 +52,9 @@ The code returns **90**; the correct answer is **120** (payouts 30000, 21000, 12
 - The `pcr` docstring says high PCR is bearish; the module header and analyzer say the opposite. Make them agree.
 - Done when: the test fails before the fix, passes after, and the page text claims no tested direction.
 
+Also show on the options pages (item 84): SEBI's FY26 figure that about 90% of option buyers lost money
+(source in "Links and resources checked").
+
 ## T2. Option-chain logger (items 11, 31, 45, 47, 58, 75)
 - Save NIFTY and BANKNIFTY chains (strike, OI, change, LTP, IV, spot, expiry, time) at 09:30, 12:00, 15:00 into
   `data/options/` (git-ignored). Use the existing fetch; record the source; a failed fetch is logged, never filled in.
@@ -307,6 +310,24 @@ HAVE = already in the tool; PARK = needs data or a venue we lack; NO = do not bu
 | 151 | US shares via NSE IX | REF: outside this tool |
 | 152 | "Comment your doubt" | NA |
 
-## Not done when this was written
-No rule above was tested and no code was changed. Reels, links and third-party sites named in the PDF were not opened.
-Only the CAS timings, GMP advisory and LTCG rates were checked online. No live Angel One or NSE request was made.
+## Links and resources checked, 28 Dec 2026
+All 152 clickable links in the PDF are Instagram posts; none could be opened. Sites named in the text were checked by
+web search only (the build machine cannot reach them). GitHub repositories were checked directly.
+
+| Items | Finding | Source |
+|---|---|---|
+| 84 | Newer SEBI study (Aug 2026): 87.7% of individual F&O traders lost in FY26; option buyers, and capital under Rs 1 lakh, about 90%. The PDF's 91% is FY25. | https://www.sebi.gov.in/sebi_data/attachdocs/aug-2026/1787233601328.pdf |
+| 123, 130, 138, 145 | Press reports of the RBI Alert List include MetaTrader 4 and 5, FXTM and Vantage; an earlier version lists Exness. Check the current list on rbi.org.in. | gulfnews.com, rbi.org.in |
+| 123 | traderscheme.com: ScamAdviser trust score 0; other scanners say suspicious. | scamadviser.com |
+| 64 | ROE IQ is paid (Rs 1,999 a month listed). TradingView has an "Options expected move" indicator; check the plan and NSE support. | roeiq.com, tradingview.com |
+| 132 | Chartonix AI is paid after 3 free uploads; plans from Rs 899 a month. Calls itself educational. | chartonixai.com |
+| 69 | "Breakout Probability (Expo)" is credited to Zeiierman, not LuxAlgo as the PDF says. | tradingview.com/script/OogbBAqF |
+| 88 | TopStockResearch exists, with free and paid plans. | topstockresearch.com |
+| 151 | NSE IX Global Access is live for US shares under RBI's LRS. | NSE IX reports |
+| 90, 100, 110 | vectorbt: Commons Clause. NautilusTrader: LGPL-3.0. Fincept Terminal: AGPL-3.0 (copy ideas only). backtrader: last commit April 2023. ccxt: MIT. OpenBB: Apache-2.0 (per its licence file header). | github.com |
+
+Not confirmed: swingsetupai.com (4), vembit.com (86), order-block.com (13), sidetick.in (124), harlantrades.com (74),
+the chart sites in item 93, the indicator internals and repainting, the "AI Fund" (105) and "Trader Skill" (101) repos.
+
+## Not done
+No rule was tested and no code changed. Reels, videos, PDFs behind comment keywords, Telegram and DM material were not seen.
