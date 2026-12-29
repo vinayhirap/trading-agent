@@ -16,9 +16,10 @@ Rules to keep:
 
 Not verified: live Angel One feed, Windows, real market hours. Browser checks used synthetic data.
 
-Open, outside this area:
-- Low: `verdict()` in app.js matches BUY before PUT, so "BUY PUT" shows as a buy (option suggestions off by default).
-- Medium, unconfirmed: the Angel One session may not renew after expiry; charts would then use Yahoo.
-- Low: trade markers come from `recent_trades` (last 20 fills across all symbols).
+## 2026-12-29, open items
+- Medium, fixed: candle requests did not log in again after Angel One rejected the token (AG8001/AB1010). One re-login per 10 minutes at most. Not tried against the real service.
+- Low, fixed (`web/static/js/app.js`, shared by all pages): "BUY PUT" showed as a buy.
+- Low, fixed: trade markers now use `/api/paper` (last 100 orders, not 20).
 
-Next: check against the live feed in market hours; consider caching candles to disk.
+Still open: the other candle callers (`src/data/angel_history.py`, `src/integrations/intraday.py`) do not log in again.
+Next: check against the live feed in market hours.

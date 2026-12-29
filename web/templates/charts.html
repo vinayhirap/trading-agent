@@ -156,7 +156,7 @@ function findLevels() {
   plan = {stop: near(s.stop_loss), target: near(s.target)};
 }
 function levelList() {
-  const list = held ? [["Paper entry", held.entry, "#e9edf2"], ["Paper stop", held.stop_loss, DOWN], ["Paper target", held.target, UP]]
+  const list = held ? [["Paper entry", held.entry, "#e9edf2"], ["Paper stop", held.stop, DOWN], ["Paper target", held.target, UP]]
     : plan ? [["Signal stop", plan.stop, DOWN], ["Signal target", plan.target, UP]] : [];
   return list.filter(([, price]) => price > 0);
 }
@@ -181,7 +181,7 @@ function paintMarkers() {
   const marks = [];
   for (const f of fills) {
     if (f.symbol !== symbol() || !rows.length) continue;
-    const at = Date.parse(f.timestamp); if (!at) continue;
+    const at = Date.parse(f.time); if (!at) continue;
     const day = new Date(at).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"});
     const seconds = at / 1000 + IST_OFFSET;
     const bar = tf === "1d" ? rows.find(r => r.time === day)
@@ -336,9 +336,9 @@ function paintClock() {
 }
 
 async function loadAccount() {
-  const d = await api("/api/portfolio");
-  if (!d.ok || !d.portfolio || d.portfolio.error) return;       // keep what was last known
-  positions = d.portfolio.positions || []; fills = d.portfolio.recent_trades || [];
+  const d = await api("/api/paper");
+  if (!d.ok) return;                                  // keep what was last known
+  positions = d.positions; fills = d.orders;          // the last 100 orders
   drawLines(); paintMarkers();
 }
 
