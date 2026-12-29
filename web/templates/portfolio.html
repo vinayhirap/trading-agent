@@ -53,7 +53,7 @@ summary{cursor:pointer;font-weight:600}
 let p = null, nifty = null;
 const BY = {"stop-loss": "Stop-loss", target: "Target", manual: "You"};
 const table = (head, body) => `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
-const live = x => { const m = Market.prices[x.symbol]; return x.price != null && m && m.raw === m.display ? m.display : x.price; };
+const live = x => { const m = Market.prices[x.symbol]; return x.price != null && m && sameUnit(m) ? m.display : x.price; };
 
 /* Open rows and the figures that move with the price. */
 function paint() {

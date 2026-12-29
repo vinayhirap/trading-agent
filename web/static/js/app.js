@@ -116,6 +116,9 @@ function flush() {
   window.dispatchEvent(new CustomEvent("prices", {detail: {prices: Market.prices, usdinr: Market.usdinr}}));
 }
 
+/* The shown price is the feed's own, give or take rounding (no currency conversion). */
+const sameUnit = p => Math.abs(p.display - p.raw) <= Math.abs(p.raw) * 0.0005;
+
 /* ── Signals (pushed by the server) ──────────────────────────── */
 const Signals = {data: {}, at: null};
 function onSignals(fn) {

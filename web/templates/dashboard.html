@@ -58,7 +58,7 @@ try { const saved = JSON.parse(localStorage.getItem("watchlist")); if (Array.isA
 const save = () => { try { localStorage.setItem("watchlist", JSON.stringify(list)); } catch (e) { /* not kept */ } };
 
 /* ── Account ─────────────────────────────────────────────────── */
-const livePrice = p => { const m = Market.prices[p.symbol]; return p.price != null && m && m.raw === m.display ? m.display : p.price; };
+const livePrice = p => { const m = Market.prices[p.symbol]; return p.price != null && m && sameUnit(m) ? m.display : p.price; };
 const stalePos = p => p.price == null || isStale(p.symbol);
 
 function paintAccount() {

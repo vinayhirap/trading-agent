@@ -14,7 +14,8 @@
   <strong style="font-size:22px" data-px="NIFTY50" id="px">—</strong><span id="sig" class="dim">Waiting for signals…</span>
 </div>
 <div class="card" style="padding:8px">
-  <div class="dim" id="src" role="status" style="padding:2px 6px 6px;font-size:12px">Loading candles…</div>
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:2px 6px 6px;font-size:12px">
+    <span class="dim" id="src" role="status">Loading candles…</span><span id="clock"></span></div>
   <div id="chart" style="height:max(360px,56vh)"></div>
 </div>
 {% endblock %}
@@ -41,7 +42,7 @@ const volume = chart.addHistogramSeries({priceScaleId: "vol", priceFormat: {type
 chart.priceScale("vol").applyOptions({scaleMargins: {top: .82, bottom: 0}});
 const ema20 = chart.addLineSeries({...quiet, color: "#6aa5ff"}), ema50 = chart.addLineSeries({...quiet, color: "#e8b04b"});
 
-let rows = [], source = "", asked = "", lines = [], positions = [];
+let rows = [], source = "", shown = "", asked = "", lines = [], positions = [];
 
 function ema(n) {
   const k = 2 / (n + 1); let v = null;
@@ -59,31 +60,89 @@ function drawLines() {
   if (!held && l && (v.side === "buy" || v.side === "sell")) { add(l.stop, "#f2707a", "Signal stop"); add(l.target, "#35c795", "Signal target"); }
 }
 
+/* The broker's history can lag the live price by a few seconds: keep what has been seen live. */
+function keepLive(fetched) {
+  const newest = fetched[fetched.length - 1];
+  for (const mine of rows) {
+    if (!mine.live || !newest) continue;
+    if (mine.time > newest.time) fetched.push(mine);
+    else if (mine.time === newest.time) Object.assign(newest,
+      {high: Math.max(newest.high, mine.high), low: Math.min(newest.low, mine.low), close: mine.close, live: true});
+  }
+  return fetched;
+}
+
+const barColour = r => r.close >= r.open ? "rgba(53,199,149,.35)" : "rgba(242,112,122,.35)";
+
 async function load(fit) {
   const sym = $("sym-sel").value, tf = $("tf-sel").value, key = asked = sym + tf;
   const d = await api(`/api/candles?symbol=${sym}&interval=${tf}`);
   if (key !== asked) return;                       // a newer choice is loading
-  rows = d.ok ? d.candles : [];
-  source = d.ok ? d.source : "";
+  if (!d.ok && shown === key && rows.length) {     // a refresh failed: keep the chart, say so
+    $("src").textContent = "History could not be refreshed. " + (d.error || ""); $("src").className = "dn"; return;
+  }
+  rows = d.ok ? (shown === key ? keepLive(d.candles) : d.candles) : [];
+  shown = key; source = d.ok ? d.source : "";
   $("src").textContent = d.ok ? `Source: ${d.source}. Prices in ${d.unit}. ${d.note || ""}` : d.error || "No candles.";
   $("src").className = d.ok ? "dim" : "dn";
   bars.setData(rows);
-  volume.setData(rows.map(r => ({time: r.time, value: r.volume, color: r.close >= r.open ? "rgba(53,199,149,.35)" : "rgba(242,112,122,.35)"})));
+  volume.setData(rows.map(r => ({time: r.time, value: r.volume || 0, color: barColour(r)})));
   ema20.setData(ema(20)); ema50.setData(ema(50));
   chart.timeScale().applyOptions({timeVisible: tf in SECONDS});
   if (fit) chart.timeScale().fitContent();
   drawLines();
 }
 
-/* Move the newest candle with the live price, only when both come from Angel One. */
+/* Live only with Angel One history, a price in the same unit, an open market and a recent tick. */
+const liveQuote = () => {
+  const sym = $("sym-sel").value, p = Market.prices[sym];
+  return source === "Angel One" && p && sameUnit(p) && !isClosed(sym) && feedAge(sym) <= 10 ? p : null;
+};
+
+/* The start of the candle that a price seen now belongs to, counted on from the last one. */
+function currentSlot(tf, last) {
+  if (tf in SECONDS) {
+    const t = Math.floor(Date.now() / 1000) + 19800;   // the chart's times are Indian clock time
+    return last.time + Math.floor((t - last.time) / SECONDS[tf]) * SECONDS[tf];
+  }
+  const today = todayIST();
+  if (tf === "1d") return today;
+  const d = new Date(today + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);   // Monday of this week
+  return d.toISOString().slice(0, 10);
+}
+
 function tick() {
-  const tf = $("tf-sel").value, p = Market.prices[$("sym-sel").value], last = rows[rows.length - 1];
-  if (!last || !p || source !== "Angel One" || p.raw !== p.display || feedAge($("sym-sel").value) > 10) return;
-  const current = tf === "1d" ? last.time === todayIST()
-    : tf in SECONDS && Date.now() / 1000 + 19800 - last.time < SECONDS[tf];
-  if (!current) return;
-  Object.assign(last, {close: p.display, high: Math.max(last.high, p.display), low: Math.min(last.low, p.display)});
+  const p = liveQuote();
+  let last = rows[rows.length - 1];
+  if (!p || !last) return;
+  const slot = currentSlot($("tf-sel").value, last), px = p.display;
+  if (slot < last.time) return;
+  if (slot > last.time) {   // a new candle starts at this price
+    last = {time: slot, open: px, high: px, low: px, close: px, volume: 0, live: true};
+    rows.push(last);
+  } else Object.assign(last, {close: px, high: Math.max(last.high, px), low: Math.min(last.low, px), live: true});
   bars.update(last);
+  volume.update({time: last.time, value: last.volume || 0, color: barColour(last)});
+  for (const [series, n] of [[ema20, 20], [ema50, 50]]) { const v = ema(n).pop(); if (v) series.update(v); }
+}
+
+/* Says whether the chart is moving, and how long the current candle has left. */
+function paintClock() {
+  const sym = $("sym-sel").value, tf = $("tf-sel").value, el = $("clock"), last = rows[rows.length - 1];
+  if (!last) { el.textContent = ""; return; }
+  if (!liveQuote()) {
+    el.className = "dim";
+    el.textContent = isClosed(sym) ? "Market closed" : source !== "Angel One" ? "Not live: history only" : "Waiting for a new price";
+    return;
+  }
+  el.className = "up";
+  let text = "● Live";
+  if (tf in SECONDS) {
+    const left = SECONDS[tf] - ((Math.floor(Date.now() / 1000) + 19800 - last.time) % SECONDS[tf]);
+    text += ` · candle closes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  }
+  el.textContent = text;
 }
 
 function paintSignal() {
@@ -98,13 +157,14 @@ function change() {
   const sym = $("sym-sel").value;
   $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(TV[sym] || "NSE:" + sym);
   $("px").dataset.px = sym; $("px").textContent = "—"; paintPrices();
-  rows = []; bars.setData([]); volume.setData([]); ema20.setData([]); ema50.setData([]);
+  rows = []; shown = ""; source = ""; $("clock").textContent = ""; bars.setData([]); volume.setData([]); ema20.setData([]); ema50.setData([]);
   $("src").textContent = "Loading candles…"; $("src").className = "dim";
   paintSignal(); load(true);
 }
 $("sym-sel").addEventListener("change", change);
 $("tf-sel").onchange = change;
 window.addEventListener("prices", tick);
+setInterval(paintClock, 1000);
 onSignals(paintSignal);
 api("/api/portfolio").then(d => { positions = d.ok && d.portfolio.positions || []; drawLines(); });
 change();
