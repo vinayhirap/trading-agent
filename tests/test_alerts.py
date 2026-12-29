@@ -257,6 +257,30 @@ def test_daily_rsi_moves_with_the_live_price(monkeypatch):
     assert high > 65 and m._get_rsi("RELIANCE") < 35
 
 
+def test_pause_and_edit(phone, manager):
+    aid = manager.add_alert("RELIANCE", "ABOVE", 100)
+    manager.update_alert(aid, paused=True)
+    assert manager.check_now() == [] and not phone
+    manager.update_alert(aid, threshold=200, note="new", paused=False)
+    assert manager.check_now() == []
+    manager.price = 201.0
+    assert len(manager.check_now()) == 1 and len(phone) == 1
+    with pytest.raises(ValueError):
+        manager.update_alert(aid, threshold=300)          # already triggered
+
+
+def test_day_change_uses_the_previous_close(phone, manager):
+    manager._prev_close = lambda s: 0.0
+    manager.add_alert("RELIANCE", "DAY_CHANGE", 3)
+    assert manager.check_now() == [] and manager.get_alerts()[0]["waiting"]
+    manager._prev_close = lambda s: 100.0
+    assert manager.check_now() == []                      # 1% so far
+    manager.price = 96.0
+    assert len(manager.check_now()) == 1
+    with pytest.raises(ValueError, match="NSE and MCX"):
+        manager.add_alert("BTC", "DAY_CHANGE", 3)
+
+
 def test_page_sends_alert_types_the_server_accepts():
     import re
     from pathlib import Path

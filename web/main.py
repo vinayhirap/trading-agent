@@ -879,6 +879,18 @@ async def api_alert_add(request: Request):
         return {"ok": False, "error": str(e)}
 
 
+@api.post("/alert/update")
+async def api_alert_update(request: Request):
+    body = await request.json()
+    try:
+        from src.alerts.price_alert_manager import alert_manager
+        alert_manager.update_alert(str(body["id"]), **{k: body[k] for k in
+                                   ("threshold", "note", "fire_once", "paused") if k in body})
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 @api.post("/alert/delete")
 async def api_alert_delete(request: Request):
     body = await request.json()
@@ -940,7 +952,7 @@ async def api_accuracy(symbol: str = None, asset_class: str = None):
 
 
 @api.get("/alerts")
-async def api_alerts_list():
+def api_alerts_list():   # not async: a day-change alert asks the broker for the previous close
     try:
         from src.alerts.price_alert_manager import alert_manager
         return {"ok": True, "alerts": alert_manager.get_alerts()}
@@ -1102,7 +1114,7 @@ async def api_config_status():
             "news_api":   bool(getattr(s, "NEWS_API_KEY", None)),
             "gnews":      bool(getattr(s, "GNEWS_API_KEY", None)),
             "coinswitch": bool(getattr(s, "COINSWITCH_API_KEY", None)),
-            "telegram":   bool(getattr(s, "TELEGRAM_BOT_TOKEN", None)),
+            "telegram":   bool(getattr(s, "TELEGRAM_BOT_TOKEN", None) and getattr(s, "TELEGRAM_CHAT_ID", None)),
             "angel":      bool(getattr(s, "ANGEL_API_KEY", None)),
         }}
     except Exception as e:
