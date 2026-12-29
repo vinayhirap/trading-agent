@@ -40,6 +40,7 @@
         <option value="ABOVE">Price is at or above</option>
         <option value="BELOW">Price is at or below</option>
         <option value="PCT_CHANGE">Price moves up or down by %</option>
+        <option value="DAY_CHANGE">Price moves % from yesterday's close</option>
         <option value="RSI_OVERBOUGHT">Daily RSI is at or above</option>
         <option value="RSI_OVERSOLD">Daily RSI is at or below</option>
       </select></div>
@@ -89,7 +90,7 @@
 
 {% block extra_js %}
 <script>
-let alerts = [], tokenSet = null;
+let alerts = [], tokenSet = null, editing = null;
 const DELIVERY = {sent: "message sent", off: "not sent: price alerts are switched off",
   not_set_up: "not sent: Telegram is not set up", retrying: "message not delivered yet, trying again"};
 const isRsi = t => t.startsWith("RSI");
@@ -102,6 +103,7 @@ function value(a, v) {
 function condition(a) {
   const t = a.alert_type;
   if (t === "PCT_CHANGE") return `moves ${num(a.threshold)}% from ${a.ref_price ? fmtDisplay(a.symbol, a.ref_price, "") : "the first price seen"}`;
+  if (t === "DAY_CHANGE") return `moves ${num(a.threshold)}% from the previous close`;
   if (isRsi(t)) return `daily RSI at or ${t === "RSI_OVERBOUGHT" ? "above" : "below"} ${num(a.threshold)}`;
   return `at or ${t === "ABOVE" ? "above" : "below"} ${fmtDisplay(a.symbol, a.threshold, "")}`;
 }
@@ -115,11 +117,27 @@ function progress(a) {
   }
   if (a.alert_type === "PCT_CHANGE" && a.ref_price)
     return `${now}<div class="al-sub">${num(Math.abs(a.price / a.ref_price - 1) * 100)}% so far</div>`;
+  if (a.alert_type === "DAY_CHANGE") return a.prev_close
+    ? `${now}<div class="al-sub">${num(Math.abs(a.price / a.prev_close - 1) * 100)}% today</div>`
+    : `${now}<div class="al-sub">${esc(a.waiting)}</div>`;
   return now;
 }
 
+function editForm(a) {
+  return `<div class="al-row">
+    <div class="al-main"><b>${esc(a.symbol)}</b>
+      <label class="lbl">${isRsi(a.alert_type) ? "RSI" : /CHANGE/.test(a.alert_type) ? "Move (%)" : "Level"}
+        <input class="inp" id="e-thresh" type="number" min="0" step="any" value="${a.threshold}"></label>
+      <label class="lbl">Note <input class="inp" id="e-note" maxlength="200" value="${esc(a.note)}"></label>
+      <label class="al-check"><input type="checkbox" id="e-once" ${a.fire_once ? "checked" : ""}> Stop after the first message</label></div>
+    <button class="btn btn-primary btn-sm" data-save="${esc(a.id)}">Save</button>
+    <button class="btn btn-ghost btn-sm" data-cancel="1">Cancel</button>
+  </div>`;
+}
+
 function row(a) {
-  const info = [a.fire_once ? "one time" : "repeats"];
+  if (a.active && a.id === editing) return editForm(a);
+  const info = [a.paused ? "paused" : "", a.fire_once ? "one time" : "repeats"];
   if (a.fired_at) info.push(`reached ${a.fired_at} at ${value({...a, type: a.alert_type}, a.fired_value)}`, DELIVERY[a.delivery] || "");
   else if (a.delivery === "retrying") info.push(DELIVERY.retrying);
   if (a.expired) info.push("expired without triggering");
@@ -128,11 +146,14 @@ function row(a) {
       ${a.note ? `<div style="font-size:13px">${esc(a.note)}</div>` : ""}
       <div class="al-sub">${esc(info.filter(Boolean).join(", "))}</div></div>
     ${a.active ? `<div class="al-now">${progress(a)}</div>` : `<button class="btn btn-ghost btn-sm" data-again="${esc(a.id)}">Set again</button>`}
+    ${a.active ? `<button class="btn btn-ghost btn-sm" data-pause="${esc(a.id)}">${a.paused ? "Resume" : "Pause"}</button>
+    <button class="btn btn-ghost btn-sm" data-edit="${esc(a.id)}">Edit</button>` : ""}
     <button class="btn btn-ghost btn-sm" data-del="${esc(a.id)}" aria-label="Delete ${esc(a.symbol)} alert">Delete</button>
   </div>`;
 }
 
-async function loadAlerts() {
+async function loadAlerts(force) {
+  if (editing && force !== true) return;       // do not wipe what is being typed
   const data = await api("/api/alerts");
   if (!data.ok) {
     $("alert-list").innerHTML = `<div class="empty">Could not load alerts. ${esc(data.error || "")}</div>`;
@@ -146,7 +167,19 @@ async function loadAlerts() {
 }
 
 document.querySelector(".al-grid").addEventListener("click", async e => {
-  const del = e.target.dataset.del, again = e.target.dataset.again;
+  const {del, again, pause, edit, save, cancel} = e.target.dataset;
+  if (edit || cancel) { editing = edit || null; loadAlerts(true); return; }
+  if (pause || save) {
+    const a = alerts.find(x => x.id === (pause || save));
+    const change = pause ? {id: pause, paused: !a.paused} : {id: save,
+      threshold: parseFloat($("e-thresh").value), note: $("e-note").value, fire_once: $("e-once").checked};
+    const res = await api("/api/alert/update", "POST", change);
+    if (!res.ok) { toast(res.error || "Not saved", "err"); return; }
+    if (save) editing = null;
+    toast(save ? "Saved" : a.paused ? "Resumed" : "Paused", "ok");
+    loadAlerts(!!save);
+    return;
+  }
   if (!del && !again) return;
   e.target.disabled = true;
   if (again) {
@@ -178,7 +211,7 @@ async function addAlert() {
 function hint() {
   const sym = $("a-sym").value, type = $("a-type").value, p = Market.prices[sym];
   const points = PTS_SYMS.has(sym);
-  $("thresh-lbl").textContent = isRsi(type) ? "RSI (between 0 and 100)" : type === "PCT_CHANGE" ? "Move (%)"
+  $("thresh-lbl").textContent = isRsi(type) ? "RSI (between 0 and 100)" : type.endsWith("CHANGE") ? "Move (%)"
     : points ? "Index level (points)" : FOREX_USD.has(sym) ? "Price ($)" : "Price (₹)";
   if (!p || !p.display) { $("price-hint").textContent = "No price for this symbol yet."; return; }
   const state = isClosed(sym) ? "last price, market closed" : isStale(sym) ? "old price" : "now";

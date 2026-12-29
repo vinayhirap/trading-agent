@@ -44,7 +44,6 @@ Open:
 - Medium (prices): `price_store.update_batch` can replace a fresh Angel price with a fallback one, and a
   delayed fallback quote counts as fresh because age is measured from the fetch. Read in code, not reproduced.
 - Medium: NSP and TradingView messages ignore the page switches.
-- Low (`web/main.py`): `/api/config-status` checks the token only, not the chat id.
-- Not built (need routes in `web/main.py`): pause, edit, day-change % alerts.
+- Added 28 Dec: pause, edit, day-change % (needs the Angel One previous close; NSE and MCX only).
 - No check for splits or bonuses.
 

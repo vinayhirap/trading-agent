@@ -57,6 +57,7 @@ ALERT_TYPES = {
     "PCT_CHANGE":      "Price moves ±% from reference",
     "RSI_OVERSOLD":    "RSI drops below threshold",
     "RSI_OVERBOUGHT":  "RSI rises above threshold",
+    "DAY_CHANGE":     "Price moved X% from the previous close",
 }
 
 
@@ -76,6 +77,7 @@ class PriceAlert:
     fire_once:    bool = True  # delete after firing?
     armed:        bool = True  # a repeating alert fires again only after its condition has cleared
     expired:      bool = False
+    paused:       bool = False
     fired_at:     str = ""     # last time the condition was met
     fired_value:  float = 0.0
     delivery:     str = ""     # sent / off / not_set_up / retrying
@@ -145,6 +147,8 @@ class PriceAlertManager:
             raise ValueError("The threshold must be above zero.")
         if alert_type.startswith("RSI") and threshold >= 100:
             raise ValueError("RSI is between 0 and 100.")
+        if alert_type == "DAY_CHANGE" and (symbol in ("BTC", "ETH", "SOL", "XRP", "BNB") or symbol in ("USDINR", "EURUSD", "GBPUSD")):
+            raise ValueError("Day change alerts need a previous close from the broker: NSE and MCX symbols only.")
         with self._lock:
             active = [a for a in self._alerts if a.active]
         if len(active) >= MAX_ACTIVE:
@@ -176,6 +180,32 @@ class PriceAlertManager:
         logger.info(f"Alert added: {alert.symbol} {alert.alert_type} @ {alert.threshold}")
         return alert.id
 
+    def update_alert(self, alert_id: str, threshold=None, note=None, fire_once=None, paused=None) -> None:
+        """Change a waiting alert. A new level or a resume starts it afresh."""
+        with self._lock:
+            active = [a for a in self._alerts if a.active]
+            alert = next((a for a in active if a.id == alert_id), None)
+            if alert is None:
+                raise ValueError("That alert is no longer waiting.")
+            if threshold is not None:
+                threshold = float(threshold)
+                if not 0 < threshold < float("inf") or (alert.alert_type.startswith("RSI") and threshold >= 100):
+                    raise ValueError("Enter a number above zero (RSI below 100).")
+                if any(a is not alert and (a.symbol, a.alert_type, a.threshold)
+                       == (alert.symbol, alert.alert_type, threshold) for a in active):
+                    raise ValueError("That alert already exists.")
+                if threshold != alert.threshold:
+                    alert.threshold, alert.armed, alert.delivery = threshold, True, ""
+            if note is not None:
+                alert.note = str(note).strip()[:MAX_NOTE]
+            if fire_once is not None:
+                alert.fire_once = bool(fire_once)
+            if paused is not None:
+                if alert.paused and not paused:
+                    alert.armed = True
+                alert.paused = bool(paused)
+            self._save()
+
     def delete_alert(self, alert_id: str) -> bool:
         """Remove alert by ID. Returns True if found."""
         with self._lock:
@@ -199,6 +229,10 @@ class PriceAlertManager:
                     price = self._get_price(a.symbol)
                     prices[a.symbol] = (price or None, "" if price else self._why_no_price(a.symbol))
                 row["price"], row["waiting"] = prices[a.symbol]
+                if a.alert_type == "DAY_CHANGE":
+                    row["prev_close"] = self._prev_close(a.symbol) or None
+                    if row["price"] and not row["prev_close"]:
+                        row["waiting"] = "Needs the Angel One previous close"
             out.append(row)
         return out
 
@@ -256,7 +290,7 @@ class PriceAlertManager:
         fired_list = []
         changed = self._expire()
         with self._lock:
-            active = [a for a in self._alerts if a.active]
+            active = [a for a in self._alerts if a.active and not a.paused]
 
         if not active:
             if changed:
@@ -284,12 +318,20 @@ class PriceAlertManager:
             if alert.alert_type.startswith("RSI") and rsi is None:
                 continue
 
-            met, actual_val = self._check_alert(alert, price, rsi)
+            if alert.alert_type == "DAY_CHANGE":
+                prev = self._prev_close(alert.symbol)
+                if not prev:
+                    continue
+                if alert.fired_at and not alert.fired_at.startswith(datetime.now(IST).strftime("%d %b %Y")):
+                    alert.armed = True         # a new day, a new move
+                met, actual_val = self._check_alert(alert, price, rsi, prev)
+            else:
+                met, actual_val = self._check_alert(alert, price, rsi)
             if not met:
                 if not alert.armed:
                     alert.armed, changed = True, True
                 continue
-            if not alert.armed or alert not in self._alerts:   # already told, or just deleted
+            if not alert.armed or alert.paused or alert not in self._alerts:  # told, paused or deleted
                 continue
 
             fa = self._fire_alert(alert, actual_val, price)
@@ -308,7 +350,7 @@ class PriceAlertManager:
         return fired_list
 
     def _check_alert(
-        self, alert: PriceAlert, price: float, rsi: float
+        self, alert: PriceAlert, price: float, rsi: float, prev_close: float = 0.0
     ) -> tuple[bool, float]:
         """
         Check if alert condition is met.
@@ -326,6 +368,12 @@ class PriceAlertManager:
             if alert.ref_price <= 0:
                 return False, price
             pct = abs((price - alert.ref_price) / alert.ref_price * 100)
+            return pct >= alert.threshold, pct
+
+        elif t == "DAY_CHANGE":
+            if prev_close <= 0:
+                return False, price
+            pct = abs(price / prev_close - 1) * 100
             return pct >= alert.threshold, pct
 
         elif t == "RSI_OVERSOLD":
@@ -347,6 +395,7 @@ class PriceAlertManager:
             "ABOVE":          f"📈 Price is at or above {level}",
             "BELOW":          f"📉 Price is at or below {level}",
             "PCT_CHANGE":     f"⚡ Price moved {actual_val:.1f}% from {format_value(alert.symbol, alert.ref_price)}",
+            "DAY_CHANGE":     f"⚡ Price is {actual_val:.1f}% from the previous close",
             "RSI_OVERSOLD":   f"🟢 Daily RSI oversold: {actual_val:.1f} ≤ {alert.threshold:g}",
             "RSI_OVERBOUGHT": f"🔴 Daily RSI overbought: {actual_val:.1f} ≥ {alert.threshold:g}",
         }
@@ -405,7 +454,7 @@ class PriceAlertManager:
             sender = make_telegram_sender_from_settings(settings)
             if not sender.is_configured:
                 return "not_set_up"
-            key = f"price:{alert.id}"
+            key = f"price:{alert.id}:{alert.threshold:g}"
             if sender.send_once(key, 30 * 86400 if alert.fire_once else REPEAT_GAP, msg):
                 return "sent"
             # a one-time message already claimed went out before a crash or restart
@@ -439,6 +488,18 @@ class PriceAlertManager:
         if convert_price(symbol, raw, 2.0) == raw:
             return float(raw)
         return convert_price(symbol, raw, rate) if rate else 0.0
+
+    def _prev_close(self, symbol: str) -> float:
+        """Previous close from the broker, only when the live price is from the broker too."""
+        try:
+            from src.streaming.price_store import price_store
+            from web.dashboard import previous_closes
+            if price_store.source(symbol) != "angel":
+                return 0.0
+            return float(previous_closes().get(symbol, {}).get("prev_close") or 0)
+        except Exception as e:
+            logger.debug(f"previous close {symbol}: {type(e).__name__}")
+            return 0.0
 
     def _why_no_price(self, symbol: str) -> str:
         from src.analysis.realtime_advisor import market_open_for

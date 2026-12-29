@@ -352,7 +352,7 @@ def test_add_and_delete_alert(watch, api):
     message = toast_text(page)
     assert "Alert created" in message, f"page said: {message}"
     expect(page.locator("#alert-list")).to_contain_text("qa-note")
-    page.locator("#alert-list button").first.click()
+    page.locator("#alert-list [data-del]").first.click()
     expect(page.locator("#alert-list")).not_to_contain_text("qa-note")
     watch.check()
 
