@@ -31,6 +31,7 @@ def main():
     print("Loading the NSE store...")
     store = nse_store.load_prices(adjusted=True)
     universe = nse_universe.load()
+    nse_universe.check_matches(universe, store)
     market = daily("NIFTY50", (pd.Timestamp.now() - store["date"].min()).days + 5)
     if market.empty:
         sys.exit("Could not download NIFTY 50. Try again in a few minutes.")
@@ -48,6 +49,7 @@ def main():
         equity, trades = backtest(prices, close, args.capital, members, sizing)
         r = results[sizing] = judge(equity, close, trades)
         r["data_to"] = str(close.index[-1].date())
+        r["universe_checked"] = True
         print(f"\n{title}: {'PASSED' if r['passed'] else 'FAILED'}")
         print(f"  {r['trades']} trades, win rate {r['win_rate_pct']}%, expectancy Rs {r['expectancy_rs']}")
         for half in ("first_half", "second_half"):

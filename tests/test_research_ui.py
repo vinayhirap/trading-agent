@@ -129,3 +129,20 @@ def test_nsp_refuses_candles_with_a_hole():
         nsp_backtest.check_complete(days[(days < "2026-03-01") | (days > "2026-05-01")])
     with pytest.raises(SystemExit, match="missing"):
         nsp_backtest.check_complete(days, pd.Timestamp("2027-02-01").to_pydatetime())
+
+
+def test_universe_from_an_older_store_is_refused():
+    from src.data import nse_store, nse_universe
+
+    def store(rows):
+        table = pd.DataFrame(rows, columns=["symbol", "isin", "date"])
+        table["date"] = pd.to_datetime(table["date"])
+        table["sid"] = nse_store.assign_ids(table)
+        return table
+
+    old = store([("INFY", "INE1", "2026-12-24"), ("TCS", "INE2", "2026-12-24")])
+    universe = old.rename(columns={"date": "as_of"})[["as_of", "sid", "symbol"]]
+    nse_universe.check_matches(universe, old)
+    new = store([("INFY", "INE1", "2026-12-24"), ("TCS", "INE2", "2026-12-24"), ("AAA", "INE9", "2026-12-28")])
+    with pytest.raises(SystemExit, match="does not match"):
+        nse_universe.check_matches(universe, new)

@@ -49,6 +49,7 @@ def run(prices, allowed, names, index_close, capital, leave_out=frozenset()) -> 
     report["stopped_trading_exits"] = sum(t["reason"] == "stopped trading" for t in trades)
     report["shares"] = len(keep)
     report["data_to"] = str(index_close.index[-1].date())
+    report["universe_checked"] = True
     return report
 
 
@@ -74,6 +75,7 @@ def main():
     print("Loading the NSE store...")
     store = nse_store.load_prices(adjusted=True)
     universe = nse_universe.load()
+    nse_universe.check_matches(universe, store)
     market = daily("NIFTY50", (pd.Timestamp.now() - store["date"].min()).days + 5)
     if market.empty:
         sys.exit("Could not download NIFTY 50. Try again in a few minutes.")

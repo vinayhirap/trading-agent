@@ -38,3 +38,7 @@ Second follow-up, 28 Dec 2026:
   This replaces the "holes inside the year" item above.
 
 29 Dec 2026: Medium (mine): symbols Angel One refused were counted as price mismatches. They now show as not checked.
+Critical: `swing_nse.py` and `momentum_nse.py` did not check that `universe.csv` matches the price store.
+Ids are renumbered on every rebuild, so results after any rebuild could use the wrong companies
+(win rate 8.7% one day, 26% the next). Both now stop, and older reports show as not valid.
+Open: every NSE-store figure since `universe.csv` was made (26 Dec) needs a rerun, including in other notes.

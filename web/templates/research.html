@@ -93,9 +93,11 @@ const RISKY = "Fully invested: breaks your 2% risk limit, so it is information o
 /* only these sizings stay inside your limits (2% risk a trade, 3 positions) and count */
 const SIZING = {limits: "2% risk", rules: "2% risk", full: "all invested", full10: "10 shares, all invested"};
 const counts = key => ["limits", "rules"].includes(key.split("/")[1]);
+/* NSE-store reports made before the universe check may have tested the wrong companies */
+const STALE = "NOT VALID: made without checking the company list. Run win\\nse_universe.ps1, then this test.";
 const show = {
-  swing_nse: d => block("All shares", d.all) + block("Without shares whose corporate actions are unconfirmed", d.without_doubtful),
-  momentum: d => block("Within your 2% risk limit", d.rules) + block("Fully invested", d.full, RISKY),
+  swing_nse: d => !d.all.universe_checked ? `<p>${badge(STALE, "r-warn")}</p>` : block("All shares", d.all) + block("Without shares whose corporate actions are unconfirmed", d.without_doubtful),
+  momentum: d => !d.rules.universe_checked ? `<p>${badge(STALE, "r-warn")}</p>` : block("Within your 2% risk limit", d.rules) + block("Fully invested", d.full, RISKY),
   factors(d) {
     return `<p class="r-note">Data to ${txt(d.data_to)}.</p>` + table([["Rule"], ["Sizing"], ["Result"], ["Trades", 1], ["A year", 1], ["NIFTY a year", 1], ["Worst fall", 1], ["Why", "wrap"]],
       Object.entries(d.rules).map(([key, r]) => {
@@ -176,8 +178,8 @@ function summary(reports) {
   };
   const plain = ok => badge(ok ? "PASSED" : "FAILED", ok ? "r-pass" : "r-fail");
   document.getElementById("r-summary").innerHTML = table([["Test"], ["Result"], ["Data to"], ["Run on"], ["Keep in mind"]], [
-    line("swing_nse", "Swing rule", "Listed-at-the-time shares; no dividends", d => plain(d.all.passed && d.without_doubtful.passed)),
-    line("momentum", "Monthly momentum", "Chosen knowing it worked in the past", d => plain(d.rules.passed)),
+    line("swing_nse", "Swing rule", "Listed-at-the-time shares; no dividends", d => d.all.universe_checked ? plain(d.all.passed && d.without_doubtful.passed) : badge("Not valid: run again", "r-warn")),
+    line("momentum", "Monthly momentum", "Chosen knowing it worked in the past", d => d.rules.universe_checked ? plain(d.rules.passed) : badge("Not valid: run again", "r-warn")),
     line("factors", "Quarterly and monthly rules", "Third-party history", d => {
       const counted = Object.entries(d.rules).filter(([k]) => counts(k)), ok = counted.filter(([, r]) => r.passed).length;
       return badge(`${ok} of ${counted.length} passed`, ok ? "r-pass" : "r-fail"); }),

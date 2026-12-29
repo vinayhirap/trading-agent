@@ -4,6 +4,8 @@ Which stocks were the most traded at each month end, using only what was known t
 Membership is decided on the last trading day of a month and applies from the next trading day.
 Stocks that were later delisted stay in the months where they qualified.
 """
+import sys
+
 import pandas as pd
 
 from src.data import nse_store
@@ -36,6 +38,18 @@ def build(prices: pd.DataFrame, top: int = 200, window: int = 126, min_traded: f
         for rank, (sid, s) in enumerate(ok.nlargest(top, "turnover").iterrows(), 1):
             rows.append((day, rank, int(sid), today.at[sid, "symbol"], round(s["turnover"] / 1e7, 2)))
     return pd.DataFrame(rows, columns=["as_of", "rank", "sid", "symbol", "turnover_cr"])
+
+
+def check_matches(universe: pd.DataFrame, table: pd.DataFrame) -> None:
+    """
+    Stop if universe.csv was made from another build of the store. Company ids are numbered
+    again on every rebuild, so an old file silently points at other companies.
+    """
+    stored = set(zip(table["sid"], table["symbol"]))
+    if not set(zip(universe["sid"], universe["symbol"])) <= stored:
+        sys.exit("universe.csv does not match the price store. Run win\\nse_universe.ps1, then run this again.")
+    if universe["as_of"].max() < table["date"].max() - pd.Timedelta(days=70):
+        sys.exit("universe.csv is out of date. Run win\\nse_universe.ps1, then run this again.")
 
 
 def members(universe: pd.DataFrame, day) -> pd.DataFrame:
