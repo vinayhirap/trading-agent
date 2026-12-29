@@ -85,9 +85,10 @@ def notify(alert: dict, data_dir: Path, nse_dir: Path, limits, send) -> None:
 
 def send_with_retry(text: str) -> bool:
     """A rejected or unreachable send is tried again. A timeout is not: it may have arrived."""
+    from src.alerts.daily_summary import NotificationPrefs
     from src.alerts.telegram_sender import TelegramSender
     sender = TelegramSender()
-    if not sender.is_configured:
+    if not sender.is_configured or not NotificationPrefs.load().is_enabled("signal_alert"):
         return False
     for wait in (0, 5, 30):
         time.sleep(wait)

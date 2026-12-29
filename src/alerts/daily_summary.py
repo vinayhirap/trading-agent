@@ -424,7 +424,7 @@ _PREFS_FILE = Path(__file__).resolve().parents[2] / "data" / "notification_prefs
 # Default categories — all enabled by default
 _DEFAULT_PREFS = {
     "daily_summary":   {"enabled": True,  "label": "Daily Summary",    "desc": "Market wrap from 3:35 PM IST"},
-    "signal_alert":    {"enabled": True,  "label": "Signal Alerts",    "desc": "Model BUY or SELL signals"},
+    "signal_alert":    {"enabled": True,  "label": "Signal Alerts",    "desc": "Model, NSP and TradingView signals"},
     "price_alert":     {"enabled": True,  "label": "Price Alerts",     "desc": "The alerts set on this page"},
     "trade_executed":  {"enabled": True,  "label": "Trade Executed",   "desc": "Paper orders and stop or target exits"},
     "regime_change":   {"enabled": True,  "label": "Regime Change",    "desc": "A symbol's market regime changes"},

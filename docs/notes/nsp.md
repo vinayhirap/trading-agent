@@ -7,3 +7,4 @@
 - Checked: all 10 weekday holidays for 2027 match NSE circular CMTR78111 (22 Dec 2026).
 - Checked on synthetic candles: backtest signals do not change when later candles are removed.
 - Do not tune NSP on the same year and call it a pass.
+\n## 29 Dec 2026\n- NSP messages now obey the Signal Alerts switch on the Alerts page (NSP_ALERTS=1 is still required).\n
