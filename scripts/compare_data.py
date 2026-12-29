@@ -7,6 +7,7 @@ Compare Angel One and Yahoo daily prices. Reads only; places no orders.
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,7 @@ from src.data import angel_history as ah  # noqa: E402
 from src.data.adapters.angel_one_adapter import ANGEL_TOKENS, AngelOneAdapter  # noqa: E402
 
 OUT = ROOT / "data" / "angel"
+RETRY_WAIT = 30
 
 
 def main() -> None:
@@ -38,22 +40,35 @@ def main() -> None:
     if wrong:
         print("WRONG hard-coded tokens (ours, Angel's):", wrong)
 
-    report = {}
-    for symbol in [s.upper() for s in args.symbols]:
+    def check(symbol: str) -> dict:
         try:
             found = ah.find_token(master, symbol)
             if not found:
-                report[symbol] = {"verdict": "NO TOKEN"}
-            else:
-                candles = ah.fetch_daily(adapter._smart_api, *found, args.days)
-                candles.to_csv(OUT / f"{symbol}.csv")
-                report[symbol] = ah.compare(candles, daily(symbol, args.days))
+                return {"verdict": "NO TOKEN"}
+            candles = ah.fetch_daily(adapter._smart_api, *found, args.days)
+            candles.to_csv(OUT / f"{symbol}.csv")
+            return ah.compare(candles, daily(symbol, args.days))
         except RuntimeError as e:
-            report[symbol] = {"verdict": "FAILED", "error": str(e)}
-        r = report[symbol]
+            return {"verdict": "FAILED", "error": str(e)}
+
+    def show(symbol: str, r: dict) -> None:
         print(f"{symbol:12} {r['verdict']:8} days={r.get('common_days', '-')} "
               f"differ={r.get('days_differing', '-')} missing={r.get('missing_in_angel', '-')} "
               f"split_like={r.get('split_like', '-')}")
+
+    report = {}
+    for symbol in [s.upper() for s in args.symbols]:
+        report[symbol] = check(symbol)
+        show(symbol, report[symbol])
+    for round_no in (1, 2):                     # Angel One refuses requests when it is busy
+        refused = [s for s, r in report.items() if r["verdict"] == "FAILED"]
+        if not refused:
+            break
+        print(f"{len(refused)} refused. Waiting {RETRY_WAIT} seconds, then trying them again ({round_no} of 2).")
+        time.sleep(RETRY_WAIT)
+        for symbol in refused:
+            report[symbol] = check(symbol)
+            show(symbol, report[symbol])
 
     (OUT / "comparison.json").write_text(json.dumps({"wrong_tokens": wrong, "symbols": report}, indent=2))
     counts = {}
