@@ -119,3 +119,29 @@ def test_old_portfolio_route_shows_no_price_as_missing(monkeypatch):
     out = connector.get_portfolio_with_live_prices()
     assert out.holdings[0].current_price is None and out.holdings[0].pnl is None
     assert out.source == "partial" and out.total_value == 0
+
+
+@pytest.mark.parametrize("price,quantity,cost", [(76.79, 1, 6.48), (500, 2, 30.7), (2960, 6, 63.0)])
+def test_groww_selling_cost(price, quantity, cost):
+    from src.portfolio.fees import sell_cost
+    assert sell_cost(price, quantity) == pytest.approx(cost, abs=0.6)
+
+
+def test_a_lagging_nse_series_is_topped_up_from_bse(monkeypatch):
+    days = pd.bdate_range("2026-12-21", periods=6)
+    nse = pd.DataFrame({"close": [1.0, 2, 3], "volume": 10.0}, index=days[:3])
+    bse = pd.DataFrame({"close": [3.0, 4, 5], "volume": 1.0}, index=days[2:5])
+    monkeypatch.setattr(prices, "daily", lambda s, d, suffix=".NS": bse)
+    out = prices.from_bse("ABC", nse, days[3])
+    assert list(out["close"]) == [1, 2, 3, 4] and out["volume"].isna().sum() == 1
+
+
+def test_a_price_one_session_old_is_named_in_a_warning():
+    from src.portfolio import analysis
+    days = pd.bdate_range("2025-01-01", periods=420)
+    frame = pd.DataFrame({"close": 100.0, "volume": 1e6}, index=days)
+    report = analysis.build([{"symbol": "ABC", "quantity": 1, "avg_buy_price": 90}],
+                            lambda s, d: frame if s == "NIFTY50" else frame.iloc[:-1],
+                            lambda s: {"info": {}, "quarter": None, "next_results": None, "news": []})
+    assert report["rows"][0]["stale"] and report["day_change"] is None
+    assert any(w.startswith("No close yet for ABC") for w in report["warnings"])

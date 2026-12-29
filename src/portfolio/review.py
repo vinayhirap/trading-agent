@@ -34,8 +34,8 @@ def review(symbol: str, close: pd.Series, index_close: pd.Series, avg_price: flo
     off_high = price / close.tail(252).max() - 1
 
     why = [f"{'above' if uptrend else 'below'} 200-day average",
-           f"{relative * 100:+.0f} points vs NIFTY over 12 months",
-           f"{off_high * 100:.0f}% from 1-year high"]
+           f"{round(relative * 100):+d} points vs NIFTY over 12 months",
+           f"{round(off_high * 100)}% from 1-year high"]
     if score is None:
         why.append("fundamentals not available")
     else:

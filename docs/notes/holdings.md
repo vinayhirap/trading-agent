@@ -34,3 +34,8 @@ hide amounts, CSV download. Ideas taken from Ghostfolio (X-ray, allocation); no 
 
 ## Not tested
 Live Groww, Yahoo or Google News calls; a real order history file; your real holdings.
+
+## From the first live run (29 Dec 2026)
+- High: 4 of 14 shares (57% weight) used an older close with no notice. Now topped up from BSE, else named.
+- Medium: selling cost overstated on small holdings (`src/portfolio/fees.py`).
+- Low: "-0 points", "-₹0", "1 shares". ML scores hidden on this page while every ML test fails (`badge.js`).

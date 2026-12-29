@@ -15,14 +15,14 @@ import requests
 from loguru import logger
 
 from scripts.screener import RULES, score
+from src.portfolio.fees import sell_cost
 from src.portfolio.files import write_json
 from src.portfolio.prices import holding_daily
 from src.portfolio.review import MAX_WEIGHT, review
-from src.risk.costs import leg_charges
 
 CACHE = Path(__file__).resolve().parents[2] / "data" / "portfolio_analysis.json"
 CHECK_DAYS = 30
-VERSION = 2            # the page asks for a refresh when the saved report is older than this
+VERSION = 3            # the page asks for a refresh when the saved report is older than this
 STALE_DAYS = 5         # a last price this many days behind NIFTY is out of date
 MAX_SECTOR = 0.40
 MIN_NAMES = 5
@@ -259,7 +259,8 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
     qty = holding["quantity"]
     price = round(float(close.iloc[-1]), 2) if len(close) else None
     as_of = str(close.index[-1].date()) if len(close) else None
-    stale = bool(len(close)) and (market.index[-1] - close.index[-1]).days > STALE_DAYS
+    stale = bool(len(close)) and close.index[-1] < market.index[-1]
+    days_old = (market.index[-1] - close.index[-1]).days if stale else 0
     day_pct = day_change = None
     if len(close) > 1 and close.index[-1] == market.index[-1]:
         previous = float(close.iloc[-2])
@@ -267,14 +268,14 @@ def analyse(holding: dict, df, market, facts: dict, weight: float, group_weight:
         day_change = round((float(close.iloc[-1]) - previous) * qty, 2)
     value = price * qty if price is not None else (avg or 0) * qty
     pnl = (price - avg) * qty if price is not None and avg else None
-    sell_cost = leg_charges(price, qty, "SELL")["total"] if price is not None else None
+    cost = sell_cost(price, qty) if price is not None else None
     return {"symbol": holding["symbol"], "verdict": verdict, "why": why, "quantity": qty,
-            "avg": avg, "price": price, "priced": price is not None, "as_of": as_of, "stale": stale,
+            "avg": avg, "price": price, "priced": price is not None, "as_of": as_of, "stale": stale, "days_old": days_old,
             "value": round(value, 2), "invested": round(avg * qty, 2) if avg else None,
             "pnl": None if pnl is None else round(pnl, 2),
             "pnl_pct": None if pnl is None else round((price / avg - 1) * 100, 1),
-            "day_pct": day_pct, "day_change": day_change, "sell_cost": sell_cost,
-            "net_pnl": None if pnl is None else round(pnl - sell_cost, 2),
+            "day_pct": day_pct, "day_change": day_change, "sell_cost": cost,
+            "net_pnl": None if pnl is None else round(pnl - cost, 2),
             "t1_quantity": holding.get("t1_quantity", 0), "sector": info.get("sector") or "Unknown",
             "weight": round(weight * 100, 1), "tech": tech,
             "pillars": pillars(tech, facts, points, lender) if tech else [],
@@ -343,7 +344,7 @@ def summary(rows: list) -> dict:
             "no_cost": [r["symbol"] for r in rows if r["avg"] is None]}
 
 
-def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts) -> dict:
+def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts, fill=None) -> dict:
     holdings = merge(holdings)
     if not holdings:
         raise RuntimeError("No holdings with a quantity above zero.")
@@ -353,6 +354,9 @@ def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts) ->
     # downloads are mostly waiting, so run a few at once (more invites Yahoo to refuse)
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         data = list(pool.map(lambda h: (h, fetch_daily(h["symbol"], 800), fetch_facts(h["symbol"])), holdings))
+    if fill:
+        data = [(h, fill(h["symbol"], df, market.index[-1]) if len(df) and df.index[-1] < market.index[-1] else df,
+                 facts) for h, df, facts in data]
     values = {h["symbol"]: h["quantity"] * (float(df["close"].iloc[-1]) if len(df) else h["avg_buy_price"])
               for h, df, _ in data}
     total = sum(values.values())
@@ -375,7 +379,12 @@ def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts) ->
     warnings = [f"{s}: no price found, so it is counted at cost and left out of P&L" for s in totals["no_price"]]
     warnings += [f"{s}: no buy price (bonus or transfer?), so it is left out of P&L" for s in totals["no_cost"]]
     warnings += [f"{r['symbol']}: last price is from {r['as_of']}; it may be suspended or renamed"
-                 for r in rows if r["stale"]]
+                 for r in rows if r["days_old"] > STALE_DAYS]
+    late = [r for r in rows if r["stale"] and r["days_old"] <= STALE_DAYS]
+    if late:
+        warnings.append("No close yet for " + ", ".join(f"{r['symbol']} (showing {r['as_of']})" for r in late)
+                        + f". Together {sum(r['weight'] for r in late):.0f}% of your holdings; "
+                          "they are left out of the last-session change. Refresh later.")
     warnings += [f"{r['symbol']}: Groww shows {r['t1_quantity']:g} shares as unsettled (T1). Check the quantity "
                  "against the Groww app" for r in rows if r["t1_quantity"]]
     warnings += [f"{r['symbol']} is {r['weight']}% of your holdings" for r in rows if r["weight"] > MAX_WEIGHT * 100]

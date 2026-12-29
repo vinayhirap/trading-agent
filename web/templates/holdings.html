@@ -61,19 +61,19 @@
 </div>
 <div class="h-grid h-head" id="h-head" hidden><span>Share</span><span>Verdict</span><span class="num">Value</span><span class="num">Day</span><span class="num">Profit / loss</span><span class="num">Weight</span><span>Check on</span></div>
 <div id="h-list"></div>
-<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict. Prices are the last close, not live. Selling costs are an estimate from Groww's published rates (checked 28 Dec 2026) and do not include tax. Return per year and tax need your Groww order history file. Tax is an estimate at 20% short-term and 12.5% long-term above ₹1.25 lakh a year, plus 4% cess (checked 29 Dec 2026); it leaves out surcharge and losses carried from earlier years.</p>
+<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict. Prices are the last close, not live. Selling costs are an estimate from Groww's published rates (checked 29 Dec 2026) and do not include tax. Return per year and tax need your Groww order history file. Tax is an estimate at 20% short-term and 12.5% long-term above ₹1.25 lakh a year, plus 4% cess (checked 29 Dec 2026); it leaves out surcharge and losses carried from earlier years.</p>
 {% endblock %}
 {% block extra_js %}
 <script>
 const TONE = {"SELL REVIEW": "bad", "REDUCE": "warn", "CAN ADD": "good", "HOLD": "flat", "NOT ENOUGH DATA": "flat"};
 const STATE = {good: ["v-good", "▲ Good"], bad: ["v-bad", "▼ Weak"], neutral: ["v-flat", "• Mixed"], unknown: ["v-flat", "? Unknown"]};
-const VERSION = 2;
+const VERSION = 3;
 let report = null, hidden = false;
 try { hidden = localStorage.getItem("holdings-hide") === "1"; } catch (e) {}
 
 // text from the server is already made harmless (web/safety.py), so it is not escaped again
 const rs = (v, d = 0) => hidden && v != null ? "₹••••" : rupees(v, d);
-const gain = v => hidden && v != null ? "₹••••" : signed(v);
+const gain = v => hidden && v != null ? "₹••••" : signed(v, v && Math.abs(v) < 10 ? 2 : 0);   // no "-₹0"
 const pc = v => v == null ? "—" : (v > 0 ? "+" : "") + v + "%";
 const list = items => `<ul>${items.map(i => `<li>${i}</li>`).join("")}</ul>`;
 
@@ -125,13 +125,13 @@ function importFile() {
 
 function card(r) {
   const t = r.tech;
-  const money = r.priced ? `${r.quantity} shares × ${rupees(r.price, 2)} (close of ${r.as_of})` : "No price found; value shown is at cost";
+  const money = r.priced ? `${r.quantity} ${r.quantity === 1 ? "share" : "shares"} × ${rupees(r.price, 2)} (close of ${r.as_of})` : "No price found; value shown is at cost";
   const cost = r.avg == null ? "Buy price unknown" : `Average ${rupees(r.avg, 2)}, invested ${rs(r.invested)}`;
   const exit = r.sell_cost == null ? "" : `<p class="dim">Selling all now would cost about ${rupees(r.sell_cost, 2)}${r.net_pnl == null ? "" : `, leaving ${gain(r.net_pnl)} before tax`}.</p>`;
   return `<details class="h-row" data-symbol="${r.symbol}"><summary class="h-grid">
     <span><strong>${r.symbol}</strong>${r.flags.length ? ' <span class="v-bad">⚠ check news</span>' : ""}<span class="sub">${r.sector}</span></span>
     <span class="verdict v-${TONE[r.verdict] || "warn"}">${r.verdict}</span>
-    <span class="num"><span class="lbl">Value</span>${rs(r.value)}<span class="sub">${r.priced ? "" : "at cost"}</span></span>
+    <span class="num"><span class="lbl">Value</span>${rs(r.value)}<span class="sub">${!r.priced ? "at cost" : r.stale ? `price of ${r.as_of}` : ""}</span></span>
     <span class="num ${tone(r.day_pct)}"><span class="lbl">Day</span>${pc(r.day_pct)}<span class="sub">${r.day_change == null ? "" : gain(r.day_change)}</span></span>
     <span class="num ${tone(r.pnl)}"><span class="lbl">Profit / loss</span>${gain(r.pnl)}<span class="sub">${pc(r.pnl_pct)}</span></span>
     <span class="num"><span class="lbl">Weight</span>${r.weight}%</span>
@@ -140,7 +140,7 @@ function card(r) {
     <div><h4>Why</h4>${list(r.why)}<h4>What would change it</h4>${list(r.watch.length ? r.watch : ["Nothing specific yet"])}
       <h4>Your position</h4><p class="dim">${hidden ? "Amounts hidden" : money}<br>${hidden ? "" : cost}</p>${hidden ? "" : exit}${taxLines(r)}</div>
     <div><h4>Evidence</h4>${r.pillars.map(p => `<p style="margin-bottom:7px"><span class="${STATE[p.state][0]}">${STATE[p.state][1]}</span> <strong>${p.name}</strong><br><span class="dim">${p.text}</span></p>`).join("") || "<p>Not enough price history.</p>"}</div>
-    <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${pc(t.m1)} · 3m ${pc(t.m3)} · 12m ${pc(t.m12)} (NIFTY gap ${t.m12_vs_nifty == null ? "—" : t.m12_vs_nifty + " points"}) · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
+    <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${pc(t.m1)} · 3m ${pc(t.m3)} ${t.m12 == null ? "" : `· 12m ${pc(t.m12)} (NIFTY gap ${t.m12_vs_nifty} points)`} · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
       <h4>News</h4>${r.news.length ? list(r.news.map(n => `<a href="${n.url}" target="_blank" rel="noopener noreferrer">${n.title}</a> <span class="dim">${n.date}</span>`)) : "<p>No headlines found.</p>"}</div>
   </div></details>`;
 }
