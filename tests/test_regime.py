@@ -1,8 +1,12 @@
+from datetime import date
+
 import pandas as pd
 import pytest
 
 from src.alerts import daily_summary
+from src.analysis import regime_history
 from src.analysis.regime_detector import HMMRegimeDetector, Regime, RuleBasedRegimeDetector
+from src.features.feature_engine import FeatureEngine
 
 rule = RuleBasedRegimeDetector()
 
@@ -40,3 +44,34 @@ def test_daily_summary_reads_indicators_not_prices(monkeypatch):
     from src.data.manager import DataManager
     monkeypatch.setattr(DataManager, "get_ohlcv", lambda *a, **k: frame)
     assert daily_summary._fetch_regime() == "BEAR_TREND"
+
+
+def candles(n=400):
+    import numpy as np
+    days = pd.bdate_range("2025-01-01", periods=n, tz="UTC") - pd.Timedelta(hours=5, minutes=30)
+    close = pd.Series(20000 * np.exp(np.cumsum(np.random.default_rng(5).normal(0, .012, n))), index=days)
+    return pd.DataFrame({"open": close, "high": close * 1.008, "low": close * .992, "close": close, "volume": 0.0})
+
+
+def test_history_never_uses_later_candles():
+    build = FeatureEngine().build
+    full = regime_history.labels(build(candles(), drop_na=False))
+    cut = regime_history.labels(build(candles().iloc[:250], drop_na=False))
+    assert full.iloc[:len(cut)].tolist() == cut.tolist()
+
+
+def test_history_counts_and_dates():
+    features = FeatureEngine().build(candles(), drop_na=False)
+    out = regime_history.summarise(features, today=date(2030, 1, 1))
+    assert out["as_of"] == str(pd.bdate_range("2025-01-01", periods=400)[-1].date())   # India date, not UTC
+    assert sum(r["days"] for r in out["rows"]) == 400 - regime_history.WARMUP
+    assert out["all_days"]["5"]["days"] == 400 - regime_history.WARMUP - 6
+    assert out["timeline"][-1][0] == out["as_of"] and 1 <= out["sessions_in_row"] <= 340
+    assert not out["unfinished"]
+    assert regime_history.summarise(features, today=date.fromisoformat(out["as_of"]))["unfinished"]
+    assert regime_history.summarise(features.iloc[:50]) is None
+
+
+def test_the_move_after_a_label_starts_at_the_next_close():
+    close = pd.Series([100.0, 200, 210, 220, 230, 240, 300])
+    assert regime_history._after(close, 5).iloc[0] == 50

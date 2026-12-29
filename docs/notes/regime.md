@@ -13,7 +13,11 @@ Behaviour that changes elsewhere: more BEAR_TREND readings, so `event_bus` turns
 and ML training that uses `get_regime_series` sees different labels. Not retrained or re-measured.
 
 Open
-- Medium: no regime history, duration or "what followed" table. Needs a route in `web/main.py`.
 - Medium: the label has never been tested as a signal.
 - Medium: ADX uses a span-14 EMA, not Wilder smoothing (shared with the ML features, so not changed).
-- Medium: up to 24 h old cached prices, and the page cannot show the candle date (route in `web/main.py`).
+- Medium: cached prices can be up to 24 h old (the page now shows the candle date).
+
+Follow-up (owner agreed to the `web/main.py` edit; regime route only):
+- `src/analysis/regime_history.py`: timeline, sessions in a row, moves 5 and 20 sessions after each label,
+  from the next close, about five years. A test checks that no label uses later candles.
+- Candle dates are converted from UTC. Unused `trade_verdict` ("TRADE SHORT") and `method` removed.
