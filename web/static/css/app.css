@@ -104,9 +104,10 @@ tr:last-child td{border-bottom:0}tbody tr:hover td{background:var(--bg-3)}
 .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:98}.sidebar-overlay.active{display:block}
 @media(max-width:900px){
   .shell{grid-template-columns:minmax(0,1fr)}
-  .sidebar{position:fixed;left:-250px;top:0;bottom:0;width:240px;z-index:99;visibility:hidden;transition:left .2s,visibility .2s}
+  .sidebar{position:fixed;left:-250px;top:var(--topbar);bottom:0;width:240px;z-index:99;visibility:hidden;transition:left .2s,visibility .2s}
   .sidebar.mobile-open{left:0;visibility:visible}
   .hamburger{display:block}.logo{width:auto}.clock{display:none}
+  .sidebar-overlay{top:var(--topbar)}          /* the menu button stays tappable */
   .g2,.g3,.split{grid-template-columns:minmax(0,1fr)}.g4{grid-template-columns:1fr 1fr}
   .main{padding:14px 12px}
 }

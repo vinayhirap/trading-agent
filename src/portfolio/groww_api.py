@@ -21,6 +21,10 @@ class GrowwError(Exception):
     """Messages never contain the token, secret or response body."""
 
 
+# where settled shares can sit, from Groww's holdings reply
+_SETTLED = ("demat_free_quantity", "pledge_quantity", "demat_locked_quantity", "groww_locked_quantity",
+            "repledge_quantity")
+
 def credentials() -> tuple[str, str] | None:
     values = {**dotenv_values(ENV_FILE), **os.environ}
     token, secret = ((values.get(k) or "").strip() for k in KEYS)
@@ -69,11 +73,15 @@ def fetch_holdings() -> list[dict]:
         symbol = symbol.removesuffix("-EQ").removesuffix("-BE").removesuffix("-BZ")
         quantity, average = float(row.get("quantity") or 0), float(row.get("average_price") or 0)
         unsettled = float(row.get("t1_quantity") or 0)
-        # Groww's docs do not say whether quantity includes T1. With quantity 0 it cannot.
-        quantity = quantity or unsettled
+        # Groww's docs do not say whether quantity includes T1, so work it out from the other counts
+        settled = sum(float(row.get(k) or 0) for k in _SETTLED)
+        included = bool(unsettled and settled and abs(quantity - settled - unsettled) < 1e-6)
+        excluded = bool(unsettled and (not quantity or (settled and abs(quantity - settled) < 1e-6)))
+        if excluded:
+            quantity += unsettled
         if symbol and quantity > 0:          # average 0 (bonus, transfer) is still a share you own
             item = {"symbol": symbol, "name": symbol, "quantity": quantity, "avg_buy_price": average}
-            if unsettled:
-                item["t1_quantity"] = unsettled
+            if unsettled and not (included or excluded):
+                item["t1_quantity"] = unsettled          # could not tell: the page asks you to check
             holdings.append(item)
     return holdings

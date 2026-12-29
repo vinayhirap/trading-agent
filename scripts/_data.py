@@ -21,9 +21,9 @@ def quiet() -> None:
     logger.add(sys.stderr, level="WARNING")
 
 
-def daily(symbol: str, days: int) -> pd.DataFrame:
+def daily(symbol: str, days: int, suffix: str = ".NS") -> pd.DataFrame:
     """Empty frame when there is no data."""
-    ticker = "^NSEI" if symbol == "NIFTY50" else f"{symbol}.NS"
+    ticker = "^NSEI" if symbol == "NIFTY50" else f"{symbol}{suffix}"
     today = datetime.now(IST).date()
     df = pd.DataFrame()
     for attempt in range(3):            # Yahoo fails now and then and works on the next try

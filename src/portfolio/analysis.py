@@ -14,9 +14,9 @@ from pathlib import Path
 import requests
 from loguru import logger
 
-from scripts._data import daily
 from scripts.screener import RULES, score
 from src.portfolio.files import write_json
+from src.portfolio.prices import holding_daily
 from src.portfolio.review import MAX_WEIGHT, review
 from src.risk.costs import leg_charges
 
@@ -53,6 +53,11 @@ def yahoo_facts(symbol: str) -> dict:
             return None
 
     facts["info"] = attempt("fundamentals", _info, ticker) or {}
+    if not facts["info"].get("longName"):             # listed only on BSE
+        other = yf.Ticker(f"{symbol}.BO")
+        info = attempt("fundamentals (BSE)", _info, other) or {}
+        if info.get("longName"):
+            ticker, facts["info"] = other, info
     facts["quarter"] = attempt("results", _quarter, ticker) or _quarter_from_info(facts["info"])
     facts["next_results"] = attempt("results date", _next_results, ticker)
     company = facts["info"].get("longName") or symbol
@@ -338,7 +343,7 @@ def summary(rows: list) -> dict:
             "no_cost": [r["symbol"] for r in rows if r["avg"] is None]}
 
 
-def build(holdings: list, fetch_daily=daily, fetch_facts=yahoo_facts) -> dict:
+def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts) -> dict:
     holdings = merge(holdings)
     if not holdings:
         raise RuntimeError("No holdings with a quantity above zero.")

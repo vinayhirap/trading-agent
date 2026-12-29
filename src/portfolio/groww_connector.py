@@ -160,22 +160,26 @@ class GrowwConnector:
             sym      = h["symbol"]
             qty      = h["quantity"]
             avg_buy  = h["avg_buy_price"]
-            cur_px   = prices.get(self._resolve_symbol(sym, h.get("name", "")), avg_buy)
+            # a missing price stays missing: showing the cost instead would read as break-even
+            cur_px   = prices.get(self._resolve_symbol(sym, h.get("name", "")))
             inv_val  = qty * avg_buy
-            cur_val  = qty * cur_px
-            pnl      = cur_val - inv_val
-            pnl_pct  = (pnl / inv_val * 100) if inv_val > 0 else 0
+            cur_val  = None if cur_px is None else qty * cur_px
+            known    = cur_val is not None and inv_val > 0
+            pnl      = cur_val - inv_val if known else None
+            pnl_pct  = pnl / inv_val * 100 if known else None
 
-            total_inv += inv_val
-            total_val += cur_val
+            if known:
+                total_inv += inv_val
+                total_val += cur_val
 
             holdings.append(GrowwHolding(
                 symbol=sym, name=h.get("name", sym),
                 quantity=qty, avg_buy_price=round(avg_buy, 2),
-                current_price=round(cur_px, 2),
+                current_price=None if cur_px is None else round(cur_px, 2),
                 invested_value=round(inv_val, 2),
-                current_value=round(cur_val, 2),
-                pnl=round(pnl, 2), pnl_pct=round(pnl_pct, 2),
+                current_value=None if cur_val is None else round(cur_val, 2),
+                pnl=None if pnl is None else round(pnl, 2),
+                pnl_pct=None if pnl_pct is None else round(pnl_pct, 2),
                 last_updated=datetime.now(timezone.utc).isoformat(),
             ))
 
@@ -189,7 +193,7 @@ class GrowwConnector:
             total_pnl=round(total_pnl, 2),
             total_pnl_pct=round(total_pnl_pct, 2),
             fetched_at=datetime.now(timezone.utc).isoformat(),
-            source="live_prices",
+            source="live_prices" if all(h.pnl is not None for h in holdings) else "partial",
         )
 
     def add_holding(self, symbol: str, quantity: float,
@@ -284,13 +288,14 @@ class GrowwConnector:
         """Fetch NSE prices for a list of symbols."""
         prices = {}
         for sym in symbols:
-            yf_sym = f"{sym}.NS"
-            try:
-                px = yf.Ticker(yf_sym).fast_info.last_price
-                if px and px > 0:
-                    prices[sym] = float(px)
-            except Exception:
-                pass
+            for suffix in (".NS", ".BO"):
+                try:
+                    px = yf.Ticker(sym + suffix).fast_info.last_price
+                    if px and px > 0:
+                        prices[sym] = float(px)
+                        break
+                except Exception:
+                    pass
         return prices
 
     def saved_at(self) -> str | None:
