@@ -4,7 +4,7 @@ import asyncio
 from fastapi import APIRouter, Request
 
 from src.portfolio import analysis, history
-from src.portfolio.prices import from_bse
+from src.portfolio.prices import fill_missing
 from src.portfolio.groww_api import GrowwError, credentials, fetch_holdings
 from src.portfolio.groww_connector import GrowwConnector
 from web.safety import SafeJSONResponse
@@ -30,7 +30,14 @@ def refresh() -> dict:
         note = "Groww keys are not set in .env; showing the saved list."
     if not connector._holdings:
         raise RuntimeError(note or "No holdings found.")
-    report = {**analysis.build(connector._holdings, fill=from_bse), "note": note, "source": source,
+    problems = set()
+    before = {r["symbol"]: r.get("sector") for r in (analysis.load() or {}).get("rows", [])
+              if r.get("sector") != "Unknown"}
+    built = analysis.build(connector._holdings, fill=lambda s, df, days: fill_missing(s, df, days, problems),
+                           sectors_before=before)
+    if problems:
+        note = " ".join(filter(None, [note, "Could not fill missing prices. " + "; ".join(sorted(problems))]))
+    report = {**built, "note": note, "source": source,
               "holdings_as_of": connector.saved_at()}
     analysis.save(report)
     return report

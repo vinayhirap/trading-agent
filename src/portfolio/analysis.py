@@ -53,6 +53,8 @@ def yahoo_facts(symbol: str) -> dict:
             return None
 
     facts["info"] = attempt("fundamentals", _info, ticker) or {}
+    if not facts["info"].get("sector"):               # Yahoo often answers on the second try
+        facts["info"] = attempt("fundamentals", _info, yf.Ticker(f"{symbol}.NS")) or facts["info"]
     if not facts["info"].get("longName"):             # listed only on BSE
         other = yf.Ticker(f"{symbol}.BO")
         info = attempt("fundamentals (BSE)", _info, other) or {}
@@ -344,7 +346,7 @@ def summary(rows: list) -> dict:
             "no_cost": [r["symbol"] for r in rows if r["avg"] is None]}
 
 
-def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts, fill=None) -> dict:
+def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts, fill=None, sectors_before=None) -> dict:
     holdings = merge(holdings)
     if not holdings:
         raise RuntimeError("No holdings with a quantity above zero.")
@@ -355,7 +357,7 @@ def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts, fi
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         data = list(pool.map(lambda h: (h, fetch_daily(h["symbol"], 800), fetch_facts(h["symbol"])), holdings))
     if fill:
-        data = [(h, fill(h["symbol"], df, market.index[-1]) if len(df) and df.index[-1] < market.index[-1] else df,
+        data = [(h, fill(h["symbol"], df, market.index) if len(df) and df.index[-1] < market.index[-1] else df,
                  facts) for h, df, facts in data]
     values = {h["symbol"]: h["quantity"] * (float(df["close"].iloc[-1]) if len(df) else h["avg_buy_price"])
               for h, df, _ in data}
@@ -369,6 +371,9 @@ def build(holdings: list, fetch_daily=holding_daily, fetch_facts=yahoo_facts, fi
         rows.append(analyse(h, df, market["close"], facts, values[h["symbol"]] / total, group))
     order = ["REDUCE", "SELL REVIEW", "HOLD, DON'T ADD", "HOLD", "CAN ADD", "NOT ENOUGH DATA"]
     rows.sort(key=lambda r: (order.index(r["verdict"]), -r["weight"]))
+    for r in rows:                                    # one failed request must not move a share to "Unknown"
+        if r["sector"] == "Unknown":
+            r["sector"] = (sectors_before or {}).get(r["symbol"]) or "Unknown"
     by_sector = {}
     for r in rows:
         by_sector[r["sector"]] = by_sector.get(r["sector"], 0) + r["value"]

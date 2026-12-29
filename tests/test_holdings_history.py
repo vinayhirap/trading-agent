@@ -127,13 +127,46 @@ def test_groww_selling_cost(price, quantity, cost):
     assert sell_cost(price, quantity) == pytest.approx(cost, abs=0.6)
 
 
-def test_a_lagging_nse_series_is_topped_up_from_bse(monkeypatch):
-    days = pd.bdate_range("2026-12-21", periods=6)
-    nse = pd.DataFrame({"close": [1.0, 2, 3], "volume": 10.0}, index=days[:3])
-    bse = pd.DataFrame({"close": [3.0, 4, 5], "volume": 1.0}, index=days[2:5])
+def test_missing_days_come_from_nse_then_bse(monkeypatch, tmp_path):
+    days = pd.bdate_range("2026-12-21", periods=5)
+    series = pd.DataFrame({k: [1.0, 2, 3] for k in ("open", "high", "low", "close", "volume")}, index=days[:3])
+    bhav = pd.DataFrame([{"symbol": "ABC", "open": 4, "high": 4, "low": 4, "close": 4, "volume": 9}])
+    monkeypatch.setattr(prices, "nse_day", lambda day, problems: bhav if day == days[3] else pd.DataFrame())
+    bse = pd.DataFrame({k: [8.0, 5] for k in ("open", "high", "low", "close", "volume")}, index=days[3:])
     monkeypatch.setattr(prices, "daily", lambda s, d, suffix=".NS": bse)
-    out = prices.from_bse("ABC", nse, days[3])
-    assert list(out["close"]) == [1, 2, 3, 4] and out["volume"].isna().sum() == 1
+    out = prices.fill_missing("ABC", series, days, set())
+    assert list(out["close"]) == [1, 2, 3, 4, 5] and out["volume"].iloc[3] == 9
+    assert out["volume"].isna().sum() == 1
+
+
+def test_an_nse_refusal_is_reported_and_not_saved(monkeypatch, tmp_path):
+    class Refused:
+        status_code, content = 403, b""
+
+    monkeypatch.setattr(prices, "CACHE", tmp_path)
+    monkeypatch.setattr(prices.requests, "get", lambda *a, **k: Refused())
+    problems = set()
+    assert prices.nse_day(pd.Timestamp("2026-12-28"), problems).empty
+    assert problems == {"NSE price file for 2026-12-28: HTTP 403"} and not list(tmp_path.iterdir())
+
+
+def test_a_downloaded_nse_file_is_read_once(monkeypatch, tmp_path):
+    import io
+    import zipfile
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("b.csv", "TckrSymb,SctySrs,ISIN,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol,TtlTrfVal\n"
+                            "ABC,EQ,X,1,2,1,1.5,100,150\n")
+    calls = []
+
+    class Reply:
+        status_code, content = 200, buffer.getvalue()
+
+    monkeypatch.setattr(prices, "CACHE", tmp_path)
+    monkeypatch.setattr(prices.requests, "get", lambda *a, **k: calls.append(1) or Reply())
+    for _ in range(2):
+        assert prices.nse_day(pd.Timestamp("2026-12-28"), set())["close"].iloc[0] == 1.5
+    assert len(calls) == 1
 
 
 def test_a_price_one_session_old_is_named_in_a_warning():
