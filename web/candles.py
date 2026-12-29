@@ -16,10 +16,22 @@ IST_SECONDS = 19800
 SPANS = {"5m": (Interval.M5, 5), "15m": (Interval.M15, 20), "1h": (Interval.H1, 90),
          "1d": (Interval.D1, 750), "1wk": (Interval.D1, 1800)}
 MCX = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC", "ALUMINIUM"}
+CURRENCY = {"USDINR", "EURINR", "GBPINR", "JPYINR"}
+INDICES = {"NIFTY50", "BANKNIFTY", "NIFTYIT", "FINNIFTY", "SENSEX"}
 CRYPTO = {"BTC", "ETH"}
+FALLBACK_KEEP = 30      # a stand-in answer is kept briefly, so Angel One is tried again soon
+STALE_LIMIT = 900       # how long old Angel One candles are preferred over switching source
 
-_cache: dict = {}
-_lock = threading.Lock()          # one request to the broker at a time, to stay under its rate limit
+_cache: dict = {}       # (symbol, interval) -> (stored at, keep for, result)
+_locks: dict = {}       # one fetch per chart at a time; a slow one does not hold up the others
+_guard = threading.Lock()
+
+
+def symbols() -> set[str]:
+    from src.data.adapters.angel_one_adapter import ANGEL_TOKENS
+    from src.streaming.angel_one_ticker import NSE_TOKENS
+
+    return set(ANGEL_TOKENS) | set(NSE_TOKENS) | CRYPTO
 
 
 def _yahoo(symbol: str, interval: Interval, days: int) -> pd.DataFrame:
@@ -30,12 +42,22 @@ def _yahoo(symbol: str, interval: Interval, days: int) -> pd.DataFrame:
 
 
 def _rows(df: pd.DataFrame, name: str) -> list[dict]:
+    if df.empty:
+        return []
     df = df.dropna(subset=["open", "high", "low", "close"]).sort_index()
+    # a bar that cannot have happened would stretch the price scale and bend every average
+    df = df[(df["low"] > 0) & (df["high"] >= df[["open", "close", "low"]].max(axis=1))
+            & (df["low"] <= df[["open", "close"]].min(axis=1))]
     df = df[~df.index.duplicated(keep="last")]
+    if df.empty:
+        return []
     df.index = df.index.tz_convert(IST)
     if name == "1wk":
+        first_day = df.index[0]
         df = df.resample("W-MON", label="left", closed="left").agg(
             {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+        if len(df) > 1 and first_day.weekday() > 0:      # history starts mid-week: not a whole candle
+            df = df.iloc[1:]
     daily = name in ("1d", "1wk")
     return [{"time": f"{t:%Y-%m-%d}" if daily else int(t.timestamp()) + IST_SECONDS,
              "open": round(r.open, 4), "high": round(r.high, 4), "low": round(r.low, 4),
@@ -43,40 +65,77 @@ def _rows(df: pd.DataFrame, name: str) -> list[dict]:
             for t, r in zip(df.index, df.itertuples())]
 
 
-def _fetch(symbol: str, name: str) -> dict:
+def _contract(symbol: str) -> str:
+    """Futures charts show one contract only, so say which."""
+    if symbol not in MCX | CURRENCY:
+        return ""
+    from src.streaming.mcx_token_manager import get_tokens
+
+    name = str(get_tokens().get(symbol, {}).get("symbol", ""))
+    if not name or name.endswith("_FALLBACK"):
+        return "Futures contract not confirmed from Angel One's list: check the price."
+    return f"Futures contract {name}."
+
+
+def _unit(symbol: str) -> str:
+    return "US dollars" if symbol in CRYPTO else "points" if symbol in INDICES else "rupees"
+
+
+def _answer(symbol: str, source: str, note: str, rows: list[dict]) -> dict:
+    return {"ok": True, "symbol": symbol, "source": source, "unit": _unit(symbol), "note": note,
+            "fetched": f"{datetime.now(IST):%H:%M:%S}", "stale": False, "candles": rows}
+
+
+def _fetch(symbol: str, name: str, last_good: tuple | None) -> dict:
     interval, days = SPANS[name]
     note = ""
     if symbol not in CRYPTO:
         try:
-            return {"ok": True, "source": "Angel One", "unit": "rupees", "note": "",
-                    "candles": _rows(_angel(symbol, interval, days), name)}
+            rows = _rows(_angel(symbol, interval, days), name)
+            if rows:
+                return _answer(symbol, "Angel One", _contract(symbol), rows)
+            note = "Angel One sent no usable candles"
         except Exception as e:
             note = str(e) if isinstance(e, RuntimeError) else type(e).__name__
-            logger.warning(f"candles {symbol} {name}: {note}")
+        logger.warning(f"candles {symbol} {name}: {note}")
+        # one failed request must not swap the chart to another source with other prices
+        if last_good and time.monotonic() - last_good[0] < STALE_LIMIT:
+            old = last_good[2]
+            return {**old, "stale": True,
+                    "note": f"{note}. Showing the candles fetched at {old['fetched']} IST."}
         if symbol in MCX:           # Yahoo only has US dollar futures, a different price
             return {"ok": False, "error": f"MCX candles need Angel One. {note}."}
     rows = _rows(_yahoo(symbol, interval, days), name)
     if not rows:
         return {"ok": False, "error": f"No candles came back. {note}".strip()}
-    return {"ok": True, "source": "Yahoo, may be delayed", "note": note, "candles": rows,
-            "unit": "US dollars" if symbol in CRYPTO else "rupees"}
+    said = [note + "." if note else ""]
+    if symbol in CURRENCY:
+        said.append("This is the spot rate, not the futures contract.")
+    elif symbol not in CRYPTO | INDICES:
+        said.append("Adjusted for splits and dividends, so older prices can differ from those traded.")
+    return _answer(symbol, "Yahoo, may be delayed", " ".join(s for s in said if s), rows)
 
 
 def load(symbol: str, name: str) -> dict:
-    from src.data.adapters.angel_one_adapter import ANGEL_TOKENS
-
-    if name not in SPANS or symbol not in set(ANGEL_TOKENS) | CRYPTO:
+    if name not in SPANS or symbol not in symbols():
         return {"ok": False, "error": "Unknown symbol or interval"}
-    keep = 300 if name in ("1d", "1wk") else 30
-    with _lock:
-        hit = _cache.get((symbol, name))
-        if hit and time.monotonic() - hit[0] < keep:
-            return hit[1]
+    key = (symbol, name)
+    with _guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit[0] < hit[1]:
+            return hit[2]
+        last_good = _cache.get((*key, "angel"))
         try:
-            result = _fetch(symbol, name)
+            result = _fetch(symbol, name, last_good)
         except Exception as e:
             logger.warning(f"candles {symbol} {name}: {type(e).__name__}")
             return {"ok": False, "error": f"Candles could not be loaded ({type(e).__name__})."}
         if result["ok"]:
-            _cache[(symbol, name)] = (time.monotonic(), result)
+            fresh_angel = result["source"] == "Angel One" and not result["stale"]
+            keep = (300 if name in ("1d", "1wk") else 25) if fresh_angel or symbol in CRYPTO else FALLBACK_KEEP
+            _cache[key] = (time.monotonic(), keep, result)
+            if fresh_angel:
+                _cache[(*key, "angel")] = (time.monotonic(), keep, result)
         return result

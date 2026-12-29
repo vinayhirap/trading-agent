@@ -1,63 +1,275 @@
 {% extends "base.html" %}
 {% block title %}Charts{% endblock %}
+{% block extra_css %}
+.ch-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
+.ch-bar .page-title{margin-right:4px}
+.ch-bar .sel{padding:6px 10px;min-width:150px}
+.seg{display:inline-flex;border:1px solid var(--border-2);border-radius:var(--r-sm);overflow:hidden}
+.seg button{background:transparent;border:0;border-right:1px solid var(--border-2);color:var(--txt-2);padding:6px 11px;font-size:13px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--blue-dim);color:var(--txt);font-weight:600}
+.seg button:disabled{color:var(--txt-3)}
+.ch-right{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}
+.ch-card{display:flex;flex-direction:column;padding:0;height:calc(100dvh - 196px);min-height:430px}
+.ch-card:fullscreen{height:100vh;border:0;border-radius:0}
+.ch-head{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;padding:10px 14px 4px}
+.ch-head strong{font-size:22px;line-height:1.2}
+.ch-head #sig{margin-left:auto;font-size:13px}
+.ch-legend{display:flex;flex-wrap:wrap;gap:0 14px;padding:0 14px 6px;font-size:12px;color:var(--txt-2);min-height:24px}
+.ch-legend b{font-weight:600;color:var(--txt);margin-left:4px}
+.ch-plot{position:relative;flex:1;min-height:0}
+#chart{position:absolute;inset:0}
+.ch-empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--txt-2);z-index:3}
+.ch-empty.on{display:flex}
+.ch-rsi{position:absolute;left:14px;top:73%;font-size:11px;color:var(--txt-2);z-index:2;pointer-events:none}
+.ch-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;padding:7px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--txt-2)}
+.ch-levels{margin-top:12px}
+@media(max-width:900px){.ch-card{height:70dvh}.ch-right{margin-left:0}.ch-head #sig{margin-left:0;width:100%}}
+{% endblock %}
 {% block content %}
-<div class="page-hd">
-  <div><div class="page-title">Charts</div>
-    <div class="page-sub">Candles from your own data, with the 20 and 50 period averages. Lines mark your paper position and the current signal's levels.</div></div>
-  <div class="page-actions">
-    <select class="sel" id="sym-sel" aria-label="Symbol"></select>
-    <select class="sel" id="tf-sel" aria-label="Interval"><option value="5m">5 min</option><option value="15m">15 min</option><option value="1h">1 hour</option><option value="1d" selected>1 day</option><option value="1wk">1 week</option></select>
-    <a class="btn btn-ghost" id="tv-link" target="_blank" rel="noopener">Open in TradingView</a>
+<div class="ch-bar">
+  <h1 class="page-title">Charts</h1>
+  <select class="sel" id="sym-sel" aria-label="Symbol"></select>
+  <div class="seg" id="tf-seg" role="group" aria-label="Candle length">
+    <button type="button" data-tf="5m">5 min</button><button type="button" data-tf="15m">15 min</button><button type="button" data-tf="1h">1 hour</button><button type="button" data-tf="1d">1 day</button><button type="button" data-tf="1wk">1 week</button>
+  </div>
+  <div class="seg" id="ind-seg" role="group" aria-label="Indicators">
+    <button type="button" data-ind="ema20">EMA 20</button><button type="button" data-ind="ema50">EMA 50</button><button type="button" data-ind="vwap">VWAP</button><button type="button" data-ind="volume">Volume</button><button type="button" data-ind="rsi">RSI 14</button>
+  </div>
+  <div class="ch-right">
+    <button type="button" class="btn btn-ghost btn-sm" id="fit">Fit all</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="full">Full screen</button>
+    <a class="btn btn-ghost btn-sm" id="trade" hidden>Paper order</a>
+    <a class="btn btn-ghost btn-sm" id="tv-link" target="_blank" rel="noopener">Open in TradingView</a>
   </div>
 </div>
-<div class="card" style="display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;margin-bottom:12px">
-  <strong style="font-size:22px" data-px="NIFTY50" id="px">—</strong><span id="sig" class="dim">Waiting for signals…</span>
+<div class="card ch-card" id="ch-card">
+  <div class="ch-head"><strong id="px">—</strong><span id="chg"></span><span id="sig" class="dim">Waiting for signals…</span></div>
+  <div class="ch-legend" id="legend"></div>
+  <div class="ch-plot"><div id="chart"></div><span class="ch-rsi" id="rsi-tag" hidden>RSI 14, dashed lines at 30 and 70</span><div class="ch-empty on" id="empty">Loading candles…</div></div>
+  <div class="ch-foot"><span id="src" role="status">Loading candles…</span><span id="clock"></span></div>
 </div>
-<div class="card" style="padding:8px">
-  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:2px 6px 6px;font-size:12px">
-    <span class="dim" id="src" role="status">Loading candles…</span><span id="clock"></span></div>
-  <div id="chart" style="height:max(360px,56vh)"></div>
+<div class="card ch-levels" id="levels-card" hidden>
+  <div class="tbl-wrap"><table><thead><tr><th>Level on the chart</th><th class="r">Price</th><th class="r">From last price</th></tr></thead><tbody id="levels-body"></tbody></table></div>
 </div>
 {% endblock %}
 {% block extra_js %}
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="/static/js/chart-math.js"></script>
 <script>
-const SYMBOLS = ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX",...PAPER_SYMS,"GOLD","SILVER","CRUDEOIL","NATURALGAS","USDINR","BTC","ETH"];
-const TV = {NIFTY50: "NSE:NIFTY", BANKNIFTY: "NSE:BANKNIFTY", NIFTYIT: "NSE:CNXIT", SENSEX: "BSE:SENSEX", GOLD: "MCX:GOLD1!", SILVER: "MCX:SILVER1!",
-  CRUDEOIL: "MCX:CRUDEOIL1!", NATURALGAS: "MCX:NATURALGAS1!", USDINR: "FX_IDC:USDINR", BTC: "BINANCE:BTCUSDT", ETH: "BINANCE:ETHUSDT"};
+const GROUPS = {
+  "Indices": ["NIFTY50","BANKNIFTY","FINNIFTY","NIFTYIT","SENSEX"],
+  "Shares": ["ASIANPAINT","AXISBANK","BAJAJFINSV","BAJFINANCE","BHARTIARTL","COALINDIA","DRREDDY","HDFCBANK","HINDALCO","ICICIBANK","INFY","JSWSTEEL","KOTAKBANK","LT","M&M","MARUTI","NTPC","ONGC","POWERGRID","RELIANCE","SBIN","SUNPHARMA","TATAMOTORS","TATASTEEL","TCS","ULTRACEMCO","WIPRO"],
+  "MCX futures": ["GOLD","SILVER","CRUDEOIL","NATURALGAS","COPPER","ZINC","ALUMINIUM"],
+  "Currency": ["USDINR","EURINR","GBPINR","JPYINR"],
+  "Crypto": ["BTC","ETH"],
+};
+const TV = {NIFTY50: "NSE:NIFTY", BANKNIFTY: "NSE:BANKNIFTY", FINNIFTY: "NSE:CNXFINANCE", NIFTYIT: "NSE:CNXIT", SENSEX: "BSE:SENSEX", "M&M": "NSE:M_M",
+  GOLD: "MCX:GOLD1!", SILVER: "MCX:SILVER1!", CRUDEOIL: "MCX:CRUDEOIL1!", NATURALGAS: "MCX:NATURALGAS1!", COPPER: "MCX:COPPER1!", ZINC: "MCX:ZINC1!", ALUMINIUM: "MCX:ALUMINIUM1!",
+  USDINR: "FX_IDC:USDINR", EURINR: "FX_IDC:EURINR", GBPINR: "FX_IDC:GBPINR", JPYINR: "FX_IDC:JPYINR", BTC: "BINANCE:BTCUSDT", ETH: "BINANCE:ETHUSDT"};
 const SECONDS = {"5m": 300, "15m": 900, "1h": 3600};
-$("sym-sel").innerHTML = SYMBOLS.map(s => `<option>${s}</option>`).join("");
-const wanted = new URLSearchParams(location.search).get("sym");
-if (SYMBOLS.includes(wanted)) $("sym-sel").value = wanted;
+const UP = "#35c795", DOWN = "#f2707a", IST_OFFSET = 19800;
 
+/* ── choices: address first, then what was used last ─────────── */
+const stored = (() => { try { return JSON.parse(localStorage.getItem("chart-prefs")) || {}; } catch { return {}; } })();
+const query = new URLSearchParams(location.search);
+const show = {ema20: true, ema50: true, vwap: false, volume: true, rsi: false, ...stored.show};
+let tf = [query.get("tf"), stored.tf, "1d"].find(t => t === "1d" || t === "1wk" || t in SECONDS);
+
+for (const [name, list] of Object.entries(GROUPS)) {
+  const g = document.createElement("optgroup"); g.label = name;
+  list.forEach(s => g.appendChild(new Option(s, s)));
+  $("sym-sel").appendChild(g);
+}
+const listed = Object.values(GROUPS).flat();
+const asked = (query.get("sym") || "").toUpperCase();
+/* a link to a symbol that has no chart must say so, never show another symbol's chart */
+if (/^[A-Z0-9&_-]{1,20}$/.test(asked) && !listed.includes(asked)) $("sym-sel").appendChild(new Option(asked, asked));
+$("sym-sel").value = [asked, stored.sym, "NIFTY50"].find(s => s && [...$("sym-sel").options].some(o => o.value === s));
+const symbol = () => $("sym-sel").value;
+
+/* ── chart ───────────────────────────────────────────────────── */
 const chart = LightweightCharts.createChart($("chart"), {
   autoSize: true,
   layout: {background: {color: "transparent"}, textColor: "#b3bdca"},
-  grid: {vertLines: {color: "#252d37"}, horzLines: {color: "#252d37"}},
-  rightPriceScale: {borderColor: "#343e4b"}, timeScale: {borderColor: "#343e4b"},
+  grid: {vertLines: {color: "#222a33"}, horzLines: {color: "#222a33"}},
+  crosshair: {mode: LightweightCharts.CrosshairMode.Normal},
+  rightPriceScale: {borderColor: "#343e4b", minimumWidth: 76}, timeScale: {borderColor: "#343e4b", rightOffset: 6},
 });
 const quiet = {lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false};
-const bars = chart.addCandlestickSeries({upColor: "#35c795", downColor: "#f2707a", borderVisible: false, wickUpColor: "#35c795", wickDownColor: "#f2707a"});
+let held = null, plan = null;          // paper position and signal levels for the chosen symbol
+const bars = chart.addCandlestickSeries({upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN,
+  /* price lines are ignored by autoscale, so a nearby stop or target would sit off screen */
+  autoscaleInfoProvider: original => {
+    const info = original(), last = rows[rows.length - 1];
+    if (!info || !last) return info;
+    for (const [, price] of levelList()) if (Math.abs(price / last.close - 1) < 0.12) {
+      info.priceRange.minValue = Math.min(info.priceRange.minValue, price);
+      info.priceRange.maxValue = Math.max(info.priceRange.maxValue, price);
+    }
+    return info;
+  }});
 const volume = chart.addHistogramSeries({priceScaleId: "vol", priceFormat: {type: "volume"}, lastValueVisible: false, priceLineVisible: false});
-chart.priceScale("vol").applyOptions({scaleMargins: {top: .82, bottom: 0}});
-const ema20 = chart.addLineSeries({...quiet, color: "#6aa5ff"}), ema50 = chart.addLineSeries({...quiet, color: "#e8b04b"});
+const line = color => chart.addLineSeries({...quiet, color});
+const overlay = {ema20: line("#6aa5ff"), ema50: line("#e8b04b"), vwap: line("#a78bfa")};
+const rsiLine = chart.addLineSeries({...quiet, color: "#cdd5df", priceScaleId: "rsi", autoscaleInfoProvider: () => ({priceRange: {minValue: 0, maxValue: 100}})});
+[30, 70].forEach(price => rsiLine.createPriceLine({price, color: "#475364", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: `RSI ${price}`}));
 
-let rows = [], source = "", shown = "", asked = "", lines = [], positions = [];
+let rows = [], meta = null, lines = [], positions = [], fills = [], loading = "", fitNext = true, hovered = null;
+const series = {};                     // indicator values by time, for the legend
 
-function ema(n) {
-  const k = 2 / (n + 1); let v = null;
-  return rows.map((r, i) => { v = v == null ? r.close : r.close * k + v * (1 - k); return i < n - 1 ? null : {time: r.time, value: v}; }).filter(Boolean);
+function layoutScales() {
+  const rsi = show.rsi;
+  $("rsi-tag").hidden = !rsi;
+  chart.priceScale("right").applyOptions({scaleMargins: {top: .06, bottom: rsi ? .36 : show.volume ? .2 : .06}});
+  chart.priceScale("vol").applyOptions({scaleMargins: rsi ? {top: .64, bottom: .24} : {top: .83, bottom: 0}});
+  chart.priceScale("rsi").applyOptions({scaleMargins: {top: .78, bottom: .01}});
 }
 
+/* The chart library rewrites a date on the object it is given, so it only ever gets copies. */
+const copy = r => ({...r});
+
+function paintIndicators() {
+  const values = {ema20: ChartMath.ema(rows, 20), ema50: ChartMath.ema(rows, 50), vwap: tf in SECONDS ? ChartMath.vwap(rows) : [], rsi: ChartMath.rsi(rows)};
+  for (const [name, data] of Object.entries(values)) {
+    series[name] = new Map(data.map(d => [d.time, d.value]));
+    (name === "rsi" ? rsiLine : overlay[name]).setData(show[name] ? data : []);
+  }
+  const traded = rows.some(r => r.volume > 0);       // indices have no volume
+  volume.setData(show.volume && traded ? rows.map(r => ({time: r.time, value: r.volume, color: r.close >= r.open ? "rgba(53,199,149,.32)" : "rgba(242,112,122,.32)"})) : []);
+  document.querySelectorAll("#ind-seg button").forEach(b => {
+    const name = b.dataset.ind;
+    const why = name === "vwap" && !(tf in SECONDS) ? "VWAP is for intraday candles"
+      : (name === "vwap" || name === "volume") && rows.length && !traded ? "No volume for this symbol" : "";
+    b.disabled = !!why; b.title = why; b.setAttribute("aria-pressed", show[name] && !why);
+  });
+}
+
+/* ── levels: paper position, else the signal; both in the candles' own unit ── */
+function findLevels() {
+  const sym = symbol(), last = rows[rows.length - 1], s = Signals.data[sym], v = verdict(s);
+  held = positions.find(p => p.symbol === sym) || null;
+  plan = null;
+  if (held || !last || !s || !s.price || (v.side !== "buy" && v.side !== "sell")) return;
+  if (Math.abs(s.price / last.close - 1) > 0.15) return;     // not the same instrument or unit: draw nothing
+  const near = x => x && Math.abs(x / s.price - 1) < 0.25 ? x : null;
+  plan = {stop: near(s.stop_loss), target: near(s.target)};
+}
+function levelList() {
+  const list = held ? [["Paper entry", held.entry, "#e9edf2"], ["Paper stop", held.stop_loss, DOWN], ["Paper target", held.target, UP]]
+    : plan ? [["Signal stop", plan.stop, DOWN], ["Signal target", plan.target, UP]] : [];
+  return list.filter(([, price]) => price > 0);
+}
 function drawLines() {
-  lines.forEach(l => bars.removePriceLine(l)); lines = [];
-  const sym = $("sym-sel").value;
-  const add = (price, color, title) => { if (price) lines.push(bars.createPriceLine({price, color, title, lineWidth: 1, lineStyle: 2, axisLabelVisible: true})); };
-  if (!rows.length) return;
-  const held = positions.find(p => p.symbol === sym);
-  if (held) { add(held.entry, "#e9edf2", "Paper entry"); add(held.stop_loss, "#f2707a", "Paper stop"); add(held.target, "#35c795", "Paper target"); }
-  const s = Signals.data[sym], v = verdict(s), l = levels(sym, s);
-  if (!held && l && (v.side === "buy" || v.side === "sell")) { add(l.stop, "#f2707a", "Signal stop"); add(l.target, "#35c795", "Signal target"); }
+  findLevels();
+  lines.forEach(l => bars.removePriceLine(l));
+  lines = levelList().map(([title, price, color]) => bars.createPriceLine({price, color, title, lineWidth: 1, lineStyle: 2, axisLabelVisible: true}));
+  paintLevels();
+}
+function paintLevels() {
+  const last = rows[rows.length - 1], list = levelList();
+  $("levels-card").hidden = !last || !list.length;
+  if (!last) return;
+  $("levels-body").innerHTML = list.map(([title, price]) => {
+    const away = (price / last.close - 1) * 100;
+    return `<tr><td class="ui">${title}${title === "Paper entry" ? ` (${num(held.quantity, 0)} held)` : ""}</td><td class="r">${num(price)}</td><td class="r">${away > 0 ? "+" : ""}${away.toFixed(2)}%</td></tr>`;
+  }).join("");
+}
+
+/* Paper buys and sells, on the candle during which they were filled. */
+function paintMarkers() {
+  const marks = [];
+  for (const f of fills) {
+    if (f.symbol !== symbol() || !rows.length) continue;
+    const at = Date.parse(f.timestamp); if (!at) continue;
+    const day = new Date(at).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"});
+    const seconds = at / 1000 + IST_OFFSET;
+    const bar = tf === "1d" ? rows.find(r => r.time === day)
+      : tf === "1wk" ? rows.findLast(r => r.time <= day && (Date.parse(day) - Date.parse(r.time)) < 7 * 86400000)
+      : rows.findLast(r => r.time <= seconds && seconds - r.time < SECONDS[tf]);
+    if (!bar) continue;
+    const buy = f.side === "BUY";
+    marks.push({time: bar.time, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown",
+      color: buy ? "#6aa5ff" : "#e8b04b", text: `${buy ? "B" : "S"} ${f.quantity}`});
+  }
+  bars.setMarkers(marks.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+
+/* ── header, legend, footer ──────────────────────────────────── */
+const stamp = t => typeof t === "number" ? new Date(t * 1000).toLocaleString("en-GB", {timeZone: "UTC", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"})
+  : new Date(t + "T00:00:00Z").toLocaleDateString("en-GB", {timeZone: "UTC", day: "2-digit", month: "short", year: "numeric"});
+
+function paintHead() {
+  const last = rows[rows.length - 1], p = Market.prices[symbol()];
+  const dollar = meta && meta.unit === "US dollars";
+  /* the header price is in the same unit as the candles */
+  const live = p ? (dollar ? p.raw : p.display) : null;
+  const price = live || (last && last.close);
+  const money = v => dollar ? "$" + num(v) : meta && meta.unit === "points" ? num(v) : fmtDisplay(symbol(), v);
+  $("px").textContent = price ? money(price) : "—";
+  $("px").className = p && isStale(symbol()) ? "dim" : "";
+  $("px").title = !price ? "" : !p ? "Last candle close, no live price" : isClosed(symbol()) ? "Last close" : isStale(symbol()) ? "Price is stale" : "Live price";
+  let before = null;
+  if (last && typeof last.time === "number") before = rows.findLast(r => Math.floor(r.time / 86400) < Math.floor(last.time / 86400));
+  else if (rows.length > 1) before = rows[rows.length - 2];
+  if (!price || !before) { $("chg").textContent = ""; return; }
+  const move = price - before.close;
+  $("chg").className = tone(move);
+  $("chg").textContent = `${move > 0 ? "+" : ""}${num(move)} (${move > 0 ? "+" : ""}${(move / before.close * 100).toFixed(2)}%) ${tf === "1wk" ? "on last week" : "on previous close"}${p ? "" : ", from candles"}`;
+}
+
+function paintLegend() {
+  const i = hovered == null ? rows.length - 1 : rows.findIndex(r => r.time === hovered);
+  const r = rows[i];
+  if (!r) { $("legend").textContent = ""; return; }
+  const move = i ? (r.close / rows[i - 1].close - 1) * 100 : null;
+  const item = (label, value, cls = "") => `<span>${label}<b class="${cls}">${value}</b></span>`;
+  $("legend").innerHTML = item("", stamp(r.time)) + item("O", num(r.open)) + item("H", num(r.high)) + item("L", num(r.low)) + item("C", num(r.close), tone(r.close - r.open))
+    + (move == null ? "" : item("Change", `${move > 0 ? "+" : ""}${move.toFixed(2)}%`, tone(move)))
+    + (r.volume > 0 ? item("Vol", num(r.volume, 0)) : "")
+    + [["ema20", "EMA 20"], ["ema50", "EMA 50"], ["vwap", "VWAP"], ["rsi", "RSI"]].map(([k, label]) =>
+        show[k] && series[k]?.has(r.time) ? item(label, num(series[k].get(r.time), k === "rsi" ? 1 : 2)) : "").join("");
+}
+chart.subscribeCrosshairMove(e => { hovered = e.time == null ? null : typeof e.time === "object" ? `${e.time.year}-${String(e.time.month).padStart(2, "0")}-${String(e.time.day).padStart(2, "0")}` : e.time; paintLegend(); });
+
+function paintSignal() {
+  const s = Signals.data[symbol()], v = verdict(s);
+  if (!Signals.at) { $("sig").textContent = "Waiting for signals…"; return; }
+  const when = Date.parse(s?.updated_at);
+  $("sig").innerHTML = v.side === "none" ? "No signal for this symbol."
+    : `Daily signal ${chip(v)} score ${num(v.score, 0)} of 100, RSI ${num(s.rsi, 1)}, ADX ${num(s.adx, 1)}, ${esc((s.regime || "").replace(/_/g, " ").toLowerCase())}${when ? `, at ${new Date(when).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"})} IST` : ""}`;
+  drawLines();
+}
+
+function setFoot(text, bad) { $("src").textContent = text; $("src").className = bad ? "dn" : ""; }
+
+/* ── loading ─────────────────────────────────────────────────── */
+async function load() {
+  const sym = symbol(), frame = tf, key = sym + " " + frame;
+  if (loading === key) return;                     // already on its way
+  loading = key;
+  const d = await api(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=${frame}`);
+  if (loading === key) loading = "";
+  if (key !== symbol() + " " + tf) return;         // the choice changed while waiting
+  if (!d.ok) {
+    const why = d.error || "No candles.";
+    if (rows.length) setFoot(`Not updating: ${why.replace(/\.?$/, ".")} Showing candles fetched at ${meta.fetched} IST. Retrying.`, true);
+    else { $("empty").textContent = why; setFoot(why.replace(/\.?$/, ".") + " Retrying.", true); }
+    return;
+  }
+  rows = keepLive(d.candles); meta = d;
+  $("empty").classList.remove("on");
+  setFoot(`Source: ${d.source}. Prices in ${d.unit}. Fetched ${d.fetched} IST, times are IST. ${d.note || ""}`, d.stale);
+  chart.timeScale().applyOptions({timeVisible: frame in SECONDS, secondsVisible: false});
+  bars.applyOptions({priceFormat: sym.endsWith("INR") ? {type: "price", precision: 4, minMove: .0001} : {type: "price", precision: 2, minMove: .01}});
+  bars.setData(rows.map(copy));
+  paintIndicators(); drawLines(); paintMarkers(); paintHead(); paintLegend();
+  if (fitNext) {
+    fitNext = false;
+    chart.priceScale("right").applyOptions({autoScale: true});
+    if (rows.length > 160) chart.timeScale().setVisibleLogicalRange({from: rows.length - 150, to: rows.length + 6});
+    else chart.timeScale().fitContent();
+  }
 }
 
 /* The broker's history can lag the live price by a few seconds: keep what has been seen live. */
@@ -72,37 +284,16 @@ function keepLive(fetched) {
   return fetched;
 }
 
-const barColour = r => r.close >= r.open ? "rgba(53,199,149,.35)" : "rgba(242,112,122,.35)";
-
-async function load(fit) {
-  const sym = $("sym-sel").value, tf = $("tf-sel").value, key = asked = sym + tf;
-  const d = await api(`/api/candles?symbol=${sym}&interval=${tf}`);
-  if (key !== asked) return;                       // a newer choice is loading
-  if (!d.ok && shown === key && rows.length) {     // a refresh failed: keep the chart, say so
-    $("src").textContent = "History could not be refreshed. " + (d.error || ""); $("src").className = "dn"; return;
-  }
-  rows = d.ok ? (shown === key ? keepLive(d.candles) : d.candles) : [];
-  shown = key; source = d.ok ? d.source : "";
-  $("src").textContent = d.ok ? `Source: ${d.source}. Prices in ${d.unit}. ${d.note || ""}` : d.error || "No candles.";
-  $("src").className = d.ok ? "dim" : "dn";
-  bars.setData(rows);
-  volume.setData(rows.map(r => ({time: r.time, value: r.volume || 0, color: barColour(r)})));
-  ema20.setData(ema(20)); ema50.setData(ema(50));
-  chart.timeScale().applyOptions({timeVisible: tf in SECONDS});
-  if (fit) chart.timeScale().fitContent();
-  drawLines();
+/* Live only with fresh Angel One history, a price in the same unit, an open market and a recent tick. */
+function liveQuote() {
+  const sym = symbol(), p = Market.prices[sym];
+  return meta && meta.source === "Angel One" && !meta.stale && p && sameUnit(p) && Market.status && !isClosed(sym) && feedAge(sym) <= 10 ? p : null;
 }
 
-/* Live only with Angel One history, a price in the same unit, an open market and a recent tick. */
-const liveQuote = () => {
-  const sym = $("sym-sel").value, p = Market.prices[sym];
-  return source === "Angel One" && p && sameUnit(p) && !isClosed(sym) && feedAge(sym) <= 10 ? p : null;
-};
-
 /* The start of the candle that a price seen now belongs to, counted on from the last one. */
-function currentSlot(tf, last) {
+function currentSlot(last) {
   if (tf in SECONDS) {
-    const t = Math.floor(Date.now() / 1000) + 19800;   // the chart's times are Indian clock time
+    const t = Math.floor(Date.now() / 1000) + IST_OFFSET;
     return last.time + Math.floor((t - last.time) / SECONDS[tf]) * SECONDS[tf];
   }
   const today = todayIST();
@@ -113,61 +304,84 @@ function currentSlot(tf, last) {
 }
 
 function tick() {
+  paintHead();
   const p = liveQuote();
   let last = rows[rows.length - 1];
   if (!p || !last) return;
-  const slot = currentSlot($("tf-sel").value, last), px = p.display;
+  const slot = currentSlot(last), px = p.display;
   if (slot < last.time) return;
   if (slot > last.time) {   // a new candle starts at this price
     last = {time: slot, open: px, high: px, low: px, close: px, volume: 0, live: true};
     rows.push(last);
   } else Object.assign(last, {close: px, high: Math.max(last.high, px), low: Math.min(last.low, px), live: true});
-  bars.update(last);
-  volume.update({time: last.time, value: last.volume || 0, color: barColour(last)});
-  for (const [series, n] of [[ema20, 20], [ema50, 50]]) { const v = ema(n).pop(); if (v) series.update(v); }
+  bars.update(copy(last)); paintIndicators(); paintLevels(); paintLegend();
 }
 
 /* Says whether the chart is moving, and how long the current candle has left. */
 function paintClock() {
-  const sym = $("sym-sel").value, tf = $("tf-sel").value, el = $("clock"), last = rows[rows.length - 1];
+  const el = $("clock"), last = rows[rows.length - 1];
   if (!last) { el.textContent = ""; return; }
   if (!liveQuote()) {
     el.className = "dim";
-    el.textContent = isClosed(sym) ? "Market closed" : source !== "Angel One" ? "Not live: history only" : "Waiting for a new price";
+    el.textContent = isClosed(symbol()) ? "Market closed" : meta.source !== "Angel One" || meta.stale ? "Not live: history only" : "Waiting for a new price";
     return;
   }
   el.className = "up";
   let text = "● Live";
   if (tf in SECONDS) {
-    const left = SECONDS[tf] - ((Math.floor(Date.now() / 1000) + 19800 - last.time) % SECONDS[tf]);
+    const left = SECONDS[tf] - ((Math.floor(Date.now() / 1000) + IST_OFFSET - last.time) % SECONDS[tf]);
     text += ` · candle closes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   }
   el.textContent = text;
 }
 
-function paintSignal() {
-  const sym = $("sym-sel").value, s = Signals.data[sym], v = verdict(s);
-  if (!Signals.at) return;
-  $("sig").innerHTML = v.side === "none" ? "No signal for this symbol."
-    : `${chip(v)} score ${v.score} of 100 · RSI ${num(s.rsi, 1)} · ADX ${num(s.adx, 1)} · ${esc((s.regime || "").replace(/_/g, " "))}`;
-  drawLines();
+async function loadAccount() {
+  const d = await api("/api/portfolio");
+  if (!d.ok || !d.portfolio || d.portfolio.error) return;       // keep what was last known
+  positions = d.portfolio.positions || []; fills = d.portfolio.recent_trades || [];
+  drawLines(); paintMarkers();
+}
+
+function remember() {
+  try { localStorage.setItem("chart-prefs", JSON.stringify({sym: symbol(), tf, show})); } catch { /* private window */ }
 }
 
 function change() {
-  const sym = $("sym-sel").value;
+  const sym = symbol();
   $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(TV[sym] || "NSE:" + sym);
-  $("px").dataset.px = sym; $("px").textContent = "—"; paintPrices();
-  rows = []; shown = ""; source = ""; $("clock").textContent = ""; bars.setData([]); volume.setData([]); ema20.setData([]); ema50.setData([]);
-  $("src").textContent = "Loading candles…"; $("src").className = "dim";
-  paintSignal(); load(true);
+  $("trade").hidden = !PAPER_SYMS.includes(sym);
+  $("trade").href = "/trade?sym=" + encodeURIComponent(sym);
+  document.querySelectorAll("#tf-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tf === tf));
+  history.replaceState(null, "", `?sym=${encodeURIComponent(sym)}&tf=${tf}`);
+  remember();
+  rows = []; meta = null; hovered = null; fitNext = true; $("clock").textContent = ""; bars.setData([]);
+  paintIndicators(); drawLines(); paintMarkers(); paintHead(); paintLegend(); paintSignal();
+  $("empty").textContent = "Loading candles…"; $("empty").classList.add("on");
+  setFoot("Loading candles…");
+  load();
 }
+
+/* ── controls ────────────────────────────────────────────────── */
 $("sym-sel").addEventListener("change", change);
-$("tf-sel").onchange = change;
+$("tf-seg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.tf !== tf) { tf = b.dataset.tf; change(); } };
+$("ind-seg").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  show[b.dataset.ind] = !show[b.dataset.ind];
+  layoutScales(); paintIndicators(); paintLegend(); remember();
+};
+$("fit").onclick = () => { chart.priceScale("right").applyOptions({autoScale: true}); chart.timeScale().fitContent(); };
+if (!document.fullscreenEnabled) $("full").hidden = true;
+$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("ch-card").requestFullscreen();
+document.addEventListener("fullscreenchange", () => { $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; });
+
 window.addEventListener("prices", tick);
-setInterval(paintClock, 1000);
 onSignals(paintSignal);
-api("/api/portfolio").then(d => { positions = d.ok && d.portfolio.positions || []; drawLines(); });
+layoutScales();
 change();
-every(30000, async () => { if (rows.length) await load(false); });
+every(30000, loadAccount);
+setInterval(() => { if (!document.hidden) { paintHead(); paintClock(); } }, 1000);
+/* always retried, also after a failure; the first load is done by change() */
+setInterval(() => { if (!document.hidden) load(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 </script>
 {% endblock %}
