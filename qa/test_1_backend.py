@@ -35,14 +35,21 @@ CALLS = [
     ("POST", "/api/backtest/run", {"symbol": "SBIN", "start": "2025-01-01", "end": "2026-06-30",
                                    "capital": 25000, "risk": 0.01}),
     ("POST", "/api/trade/execute", {"symbol": "SBIN", "side": "BUY", "quantity": 1, "price": 1}),
-    ("POST", "/api/fii-dii/add", {"date": "2026-12-01", "fii_buy": 1, "fii_sell": 0,
-                                  "dii_buy": 0, "dii_sell": 0}),
+    ("POST", "/api/fii-dii/add", {"date": "2026-12-01", "fii_buy": 1, "fii_sell": 1,
+                                  "dii_buy": 1, "dii_sell": 1}),
     ("POST", "/api/notification-prefs", {"category": "price_alert", "enabled": True}),
     ("POST", "/api/notification-test", {}),
     ("POST", "/api/optuna/run", {"asset_class": "index", "n_trials": 1}),
     ("POST", "/api/nsp/{action}", None), ("POST", "/api/holdings/refresh", {}),
+    ("POST", "/api/holdings/history", {"clear": True}),
+    ("GET", "/api/candles", {"symbol": "SBIN", "interval": "1d"}), ("GET", "/api/dashboard", None),
+    ("GET", "/api/paper", None), ("GET", "/api/quotes", None), ("GET", "/api/today", None),
+    ("GET", "/api/bridge", None),
     ("POST", "/api/research/run/{name}", None),
 ]
+# Routes that change something or return a file: only checked for not crashing on an empty request
+SMOKE = [("GET", "/api/paper/trades.csv"), ("POST", "/api/paper/stop"), ("POST", "/api/today/scan"),
+         ("POST", "/api/bridge/account"), ("POST", "/api/bridge/candles"), ("POST", "/api/bridge/lists")]
 # These answer ok=false offline for a good reason; the test only needs a clean JSON reply.
 MAY_REFUSE = {"/api/options-oi", "/api/notification-test", "/api/alert/delete", "/api/trade/execute"}
 
@@ -59,8 +66,15 @@ def send(api, method, path, data):
 def test_every_route_is_covered(api):
     """No API route exists without a test"""
     served = set(api.get("/openapi.json").json()["paths"]) - {"/login", "/logout"}
-    tested = {path for _, path, _ in CALLS}
+    tested = {path for _, path, _ in CALLS} | {path for _, path in SMOKE}
     assert not served - tested, f"routes with no test: {sorted(served - tested)}"
+
+
+@pytest.mark.parametrize("method,path", SMOKE)
+def test_route_survives_an_empty_request(api, method, path):
+    """A route given nothing answers or refuses, without a server error"""
+    reply = api.request(method, path, json={} if method == "POST" else None)
+    assert reply.status_code < 500, f"HTTP {reply.status_code}: {reply.text[:300]}"
 
 
 @pytest.mark.parametrize("path", PAGES + STATIC_PAGES + ["/docs", "/favicon.ico"])

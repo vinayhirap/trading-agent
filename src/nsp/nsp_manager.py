@@ -170,6 +170,8 @@ class NSPWatchlistManager:
             if symbol in self._entries:
                 # Re-enable if it was disabled
                 self._entries[symbol].enabled = True
+                if min_conf is not None:
+                    self._entries[symbol].min_conf = min_conf
                 self._save()
                 return self._entries[symbol]
             entry = WatchEntry(

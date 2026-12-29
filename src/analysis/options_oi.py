@@ -95,44 +95,17 @@ class OptionsChain:
 
     @property
     def max_pain(self) -> float:
-        """
-        Strike at which maximum options expire worthless.
-        Price tends to gravitate toward max pain near expiry.
-        """
+        """Expiry price at which option holders are paid the least. Writers lose least there."""
         if not self.strikes:
             return self.spot_price
-
-        pain = {}
-        for target_strike in [s.strike for s in self.strikes]:
-            total_loss = 0
-            for s in self.strikes:
-                # Call holders lose if price < strike
-                if target_strike < s.strike:
-                    total_loss += s.call_oi * (s.strike - target_strike)
-                # Put holders lose if price > strike
-                if target_strike > s.strike:
-                    total_loss += s.put_oi * (target_strike - s.strike)
-            pain[target_strike] = total_loss
-
-        return min(pain, key=pain.get) if pain else self.spot_price
+        pain = {t.strike: sum(s.call_oi * max(0, t.strike - s.strike) + s.put_oi * max(0, s.strike - t.strike)
+                              for s in self.strikes)
+                for t in self.strikes}
+        return min(pain, key=pain.get)
 
     @property
     def max_pain_simple(self) -> float:
-        """Simplified max pain calculation."""
-        if not self.strikes:
-            return self.spot_price
-        best_strike = self.spot_price
-        min_loss    = float("inf")
-        for target in [s.strike for s in self.strikes]:
-            loss = sum(
-                max(0, (s.strike - target)) * s.call_oi +
-                max(0, (target - s.strike)) * s.put_oi
-                for s in self.strikes
-            )
-            if loss < min_loss:
-                min_loss    = loss
-                best_strike = target
-        return best_strike
+        return self.max_pain
 
     @property
     def resistance_strikes(self) -> list[float]:

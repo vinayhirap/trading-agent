@@ -13,15 +13,24 @@
 Totals, last-session change, P&L after selling costs, risk spread check, sector split, sort, filter,
 hide amounts, CSV download. Ideas taken from Ghostfolio (X-ray, allocation); no code copied.
 
+## Closed (29 Dec 2026)
+- T1 shares are reconciled from Groww's settled counts; the page asks you only when they do not add up.
+- Returns, holding period and tax from an imported Groww order history (stored in `data/cache/`, git-ignored).
+  Column layout taken from a third-party tool (downloaddoctor/tradefolio), not yet tried on a real file.
+- BSE-only shares are priced through `.BO`.
+- `/api/portfolio?source=groww` no longer shows cost as price.
+- Also fixed outside this page: max pain (call and put payouts swapped), NSP confidence ignored for a listed
+  symbol, phone menu could not be closed by its button, regime description not shown, outdated QA checks.
+- Touched outside the holdings area: `scripts/_data.py` (suffix argument), `src/analysis/options_oi.py`,
+  `src/nsp/nsp_manager.py`, `web/static/css/app.css`, `web/templates/regime.html`, `requirements-core.txt`, `qa/`.
+
 ## Open
-- Groww docs do not say whether `quantity` includes `t1_quantity`. The page warns when T1 is above 0.
-  Compare with the app after a buy.
-- No buy dates from Groww: no XIRR, holding period or tax. Needs a tradebook import.
-- BSE-only shares get no price (only `.NS` is tried).
-- `/api/portfolio?source=groww` (web/main.py) still shows cost as price when Yahoo fails. No page was found using it.
+- ATR (`src/features/indicators.py`) uses span smoothing, not Wilder's, so stops differ from TradingView
+  (`qa` check fails). Changing it changes model inputs, so the models must be retrained in the same change.
+- Tax leaves out surcharge, carried-forward losses, 2018 grandfathering and bonus or split lots.
+- Tax rates and Groww charges come from secondary sources. Confirm with a contract note or an adviser.
 - Verdict rules are still not backtested.
-- Groww charges taken from secondary sites (checked 28 Dec 2026), same formula as `src/risk/costs.py`.
-  Confirm with a contract note.
+- `qa` Backtest button check needs internet access to cdn.jsdelivr.net.
 
 ## Not tested
-Live Groww, Yahoo or Google News calls; Windows; your real holdings.
+Live Groww, Yahoo or Google News calls; a real order history file; your real holdings.

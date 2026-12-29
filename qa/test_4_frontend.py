@@ -528,9 +528,9 @@ def test_regime_page_shows_what_the_engine_said(watch, api, symbol):
 def test_dashboard_fills_in(watch, api):
     """Dashboard shows prices, signals, paper account and regime"""
     page = watch.open("/", 1000)
-    expect(page.locator("[data-row='SBIN'] [data-px]")).to_have_text(re.compile(r"\d"), timeout=40000)
+    expect(page.locator("#watch [data-px='SBIN']")).to_have_text(re.compile(r"\d"), timeout=40000)
     expect(page.locator("[data-sig='NIFTY50']")).to_have_text(re.compile("BUY|SELL|HOLD|CALL|PUT"), timeout=90000)
-    expect(page.locator("#pf-val")).to_contain_text("25,000")
+    expect(page.locator("#k-value")).to_contain_text("25,000")
     expect(page.locator("#regime")).not_to_contain_text("Loading")
     watch.check()
 
@@ -562,7 +562,7 @@ def test_astrology_page(watch):
     watch.check()
 
 
-@pytest.mark.parametrize("path,says", [("/static/today/index.html", "today.ps1"),
+@pytest.mark.parametrize("path,says", [("/today", "scan market"),
                                        ("/static/ml/index.html", "no predictions yet")])
 def test_report_pages_explain_what_to_run(watch, path, says):
     """Before its job has run, the Today and ML pages say what to run instead of showing nothing"""

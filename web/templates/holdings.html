@@ -39,6 +39,9 @@
   <div class="page-actions">
     <button class="btn btn-ghost btn-sm" id="h-hide" type="button" aria-pressed="false">Hide amounts</button>
     <button class="btn btn-ghost btn-sm" id="h-csv" type="button" disabled>Download CSV</button>
+    <button class="btn btn-ghost btn-sm" id="h-import" type="button" title="Groww order history, .xlsx or .csv">Import order history</button>
+    <input type="file" id="h-file" accept=".xlsx,.csv" hidden>
+    <button class="btn btn-ghost btn-sm" id="h-forget" type="button" hidden>Remove history</button>
     <button class="btn btn-primary btn-sm" id="h-btn" type="button">Refresh from Groww</button>
   </div>
 </div>
@@ -58,7 +61,7 @@
 </div>
 <div class="h-grid h-head" id="h-head" hidden><span>Share</span><span>Verdict</span><span class="num">Value</span><span class="num">Day</span><span class="num">Profit / loss</span><span class="num">Weight</span><span>Check on</span></div>
 <div id="h-list"></div>
-<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict. Prices are the last close, not live. Selling costs are an estimate from Groww's published rates (checked 28 Dec 2026) and do not include tax. Return per year and tax on gains are not shown because Groww's holdings reply has no buy dates.</p>
+<p style="font-size:12px;color:var(--txt-2);margin-top:14px">Verdicts come from fixed rules that have not been backtested, on Yahoo data that may be late or wrong. They are not advice or a forecast. No one can say until what date to hold, so each share has a date to check it again. Headlines are listed for you to read and do not change the verdict. Prices are the last close, not live. Selling costs are an estimate from Groww's published rates (checked 28 Dec 2026) and do not include tax. Return per year and tax need your Groww order history file. Tax is an estimate at 20% short-term and 12.5% long-term above ₹1.25 lakh a year, plus 4% cess (checked 29 Dec 2026); it leaves out surcharge and losses carried from earlier years.</p>
 {% endblock %}
 {% block extra_js %}
 <script>
@@ -80,6 +83,46 @@ function spark(values) {
   return `<svg viewBox="0 0 300 80" width="100%" role="img" aria-label="Price over the last year, low ${rupees(lo)}, high ${rupees(hi)}"><polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="1.5"/></svg>`;
 }
 
+function taxLines(r) {
+  const h = report.history;
+  if (!h) return "";
+  const x = h.shares[r.symbol];
+  if (!x) return '<p class="v-warn">Order history does not add up to this quantity (bonus, split, transfer or an older purchase), so no return or tax is shown.</p>';
+  return `<p class="dim">First bought ${x.first_bought} · ${x.long_quantity} of ${r.quantity} held over 12 months${x.next_long_date ? ` · next shares turn long-term on ${x.next_long_date}` : ""}<br>
+    Return per year: ${x.xirr == null ? "held too briefly to state" : pc(x.xirr)} · gain short-term ${gain(x.short_gain)}, long-term ${gain(x.long_gain)}</p>`;
+}
+
+function returns() {
+  const h = report.history;
+  if (!h) return "";
+  const line = (name, value) => `<div class="chk" style="grid-template-columns:200px 1fr"><strong>${name}</strong><span>${value}</span></div>`;
+  return `<div class="panel"><h3>Returns and tax</h3>`
+    + line("Return per year (XIRR)", h.xirr == null ? "not enough history" : pc(h.xirr))
+    + line("Open gain, short-term", gain(h.short_gain))
+    + line("Open gain, long-term", gain(h.long_gain))
+    + line(`Sold since ${h.year_from}`, `short ${gain(h.realised_short)}, long ${gain(h.realised_long)}`)
+    + line("Tax on those sales", rs(h.tax_on_realised))
+    + line("Extra tax if all sold now", rs(h.tax_if_sold))
+    + `<p class="dim">Orders from ${h.from} to ${h.to}.${h.unmatched.length ? ` Left out: ${h.unmatched.join(", ")}.` : ""}</p></div>`;
+}
+
+function upload(body) {
+  return api("/api/holdings/history", "POST", body).then(data => {
+    if (!data.ok) return toast(data.error || "Import failed", "err");
+    toast(data.trades ? `Imported ${data.trades} orders` : "Order history removed", "ok");
+    render(data.report);
+  });
+}
+
+function importFile() {
+  const file = $("h-file").files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => upload({name: file.name, file: reader.result.split(",")[1] || ""});
+  reader.readAsDataURL(file);
+  $("h-file").value = "";
+}
+
 function card(r) {
   const t = r.tech;
   const money = r.priced ? `${r.quantity} shares × ${rupees(r.price, 2)} (close of ${r.as_of})` : "No price found; value shown is at cost";
@@ -95,7 +138,7 @@ function card(r) {
     <span class="dim"><span class="lbl">Check on</span>${r.check_on}</span></summary>
   <div class="h-body">
     <div><h4>Why</h4>${list(r.why)}<h4>What would change it</h4>${list(r.watch.length ? r.watch : ["Nothing specific yet"])}
-      <h4>Your position</h4><p class="dim">${hidden ? "Amounts hidden" : money}<br>${hidden ? "" : cost}</p>${hidden ? "" : exit}</div>
+      <h4>Your position</h4><p class="dim">${hidden ? "Amounts hidden" : money}<br>${hidden ? "" : cost}</p>${hidden ? "" : exit}${taxLines(r)}</div>
     <div><h4>Evidence</h4>${r.pillars.map(p => `<p style="margin-bottom:7px"><span class="${STATE[p.state][0]}">${STATE[p.state][1]}</span> <strong>${p.name}</strong><br><span class="dim">${p.text}</span></p>`).join("") || "<p>Not enough price history.</p>"}</div>
     <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${pc(t.m1)} · 3m ${pc(t.m3)} · 12m ${pc(t.m12)} (NIFTY gap ${t.m12_vs_nifty == null ? "—" : t.m12_vs_nifty + " points"}) · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
       <h4>News</h4>${r.news.length ? list(r.news.map(n => `<a href="${n.url}" target="_blank" rel="noopener noreferrer">${n.title}</a> <span class="dim">${n.date}</span>`)) : "<p>No headlines found.</p>"}</div>
@@ -123,6 +166,7 @@ function render(next) {
   const ready = !!report && report.version === VERSION;
   for (const id of ["h-kpis", "h-tools", "h-head"]) $(id).hidden = !ready;
   $("h-csv").disabled = !ready;
+  $("h-forget").hidden = !(ready && report.history);
   $("h-hide").textContent = hidden ? "Show amounts" : "Hide amounts";
   $("h-hide").setAttribute("aria-pressed", hidden);
   if (!ready) {
@@ -141,6 +185,7 @@ function render(next) {
   $("h-panels").innerHTML =
     `<div class="panel"><h3>Risk spread check</h3>${report.checks.map(c => `<div class="chk">${mark(c)}<strong>${c.name}</strong><span class="dim">${c.text}</span></div>`).join("")}</div>`
     + `<div class="panel"><h3>By sector</h3>${report.sectors.map(x => `<div class="bar"><span>${x.name}</span><span><i style="width:${x.weight}%"></i></span><span class="num">${x.weight}%</span></div>`).join("")}</div>`;
+  $("h-panels").innerHTML += returns();
   const notes = [...report.warnings, ...(report.note ? [report.note] : [])];
   $("h-warn").innerHTML = notes.length ? `<div class="warnbox">${list(notes)}</div>` : "";
   const chosen = $("h-filter").value;
@@ -172,6 +217,9 @@ async function refreshHoldings() {
 window.addEventListener("load", async () => {
   $("h-btn").onclick = refreshHoldings;
   $("h-csv").onclick = downloadCsv;
+  $("h-import").onclick = () => $("h-file").click();
+  $("h-file").onchange = importFile;
+  $("h-forget").onclick = () => upload({clear: true});
   $("h-hide").onclick = () => {
     hidden = !hidden;
     try { localStorage.setItem("holdings-hide", hidden ? "1" : "0"); } catch (e) {}

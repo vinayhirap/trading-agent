@@ -1,9 +1,9 @@
 """API for the My Holdings page."""
 import asyncio
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from src.portfolio import analysis
+from src.portfolio import analysis, history
 from src.portfolio.groww_api import GrowwError, credentials, fetch_holdings
 from src.portfolio.groww_connector import GrowwConnector
 from web.safety import SafeJSONResponse
@@ -35,9 +35,34 @@ def refresh() -> dict:
     return report
 
 
+def with_history(report: dict | None) -> dict | None:
+    """Worked out on every read, so a newly imported file shows at once."""
+    trades = history.load()
+    if not report or not trades or report.get("version") != analysis.VERSION:
+        return report
+    return {**report, "history": history.summarise(report["rows"], trades)}
+
+
 @router.get("")
 async def get_report():
-    return {"ok": True, "report": analysis.load()}
+    return {"ok": True, "report": with_history(analysis.load())}
+
+
+@router.post("/history")
+async def post_history(request: Request):
+    try:
+        body = await request.json()
+        if body.get("clear"):
+            history.clear()
+            return {"ok": True, "trades": 0, "report": analysis.load()}
+        connector = GrowwConnector()
+        count = await asyncio.to_thread(history.import_file, str(body.get("file", "")), str(body.get("name", "")),
+                                        lambda name: connector._resolve_symbol(name, name) if name else "")
+        return {"ok": True, "trades": count, "report": with_history(analysis.load())}
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    except Exception as e:
+        return {"ok": False, "error": f"Import failed ({type(e).__name__})."}
 
 
 @router.post("/refresh")
@@ -46,7 +71,7 @@ async def post_refresh():
         return {"ok": False, "error": "A refresh is already running."}
     async with _lock:
         try:
-            return {"ok": True, "report": await asyncio.to_thread(refresh)}
+            return {"ok": True, "report": with_history(await asyncio.to_thread(refresh))}
         except RuntimeError as e:
             return {"ok": False, "error": str(e)}
         except Exception as e:
