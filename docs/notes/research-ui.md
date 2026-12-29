@@ -42,3 +42,7 @@ Critical: `swing_nse.py` and `momentum_nse.py` did not check that `universe.csv`
 Ids are renumbered on every rebuild, so results after any rebuild could use the wrong companies
 (win rate 8.7% one day, 26% the next). Both now stop, and older reports show as not valid.
 Open: every NSE-store figure since `universe.csv` was made (26 Dec) needs a rerun, including in other notes.
+
+Later 29 Dec:
+- `win/swing_audit.ps1` (new, read-only): trades across price jumps, and the swing test without charges. Not yet run on real data.
+- `compare_data.py` waits and retries shares Angel One refused (twice).
