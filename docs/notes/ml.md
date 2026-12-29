@@ -126,3 +126,7 @@ Sample dates were counted back from the newest day, so one new day moved all pas
 2006-01-01, all 5 weekly grids are trained and every start day is tested. Headline return is the median, the fall check
 uses the worst. Still single-grid: the holding-rules table and the live record. A run does about 5 times the model work.
 Also open: strategy.compare crashes if either side of 2020 has under 250 days (Low, not reachable with real data).
+
+## Entry price and rules table (29 Dec 2026)
+Live record and live rules measured from the next day's close; the backtest buys at the next open (Medium). Fixed.
+Holding-rules table now uses all start days too (median return, worst fall). Supersedes "still single-grid" above.

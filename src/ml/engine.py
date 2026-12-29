@@ -261,7 +261,7 @@ def predict_latest(panel, calendar, h):
     return now
 
 
-def update_ledger(new: pd.DataFrame, closes: dict, calendar, cost, path: Path = LEDGER) -> dict:
+def update_ledger(new: pd.DataFrame, closes: dict, calendar, cost, path: Path = LEDGER, opens=None) -> dict:
     """Keep every live top-20 call and score it once its window closes."""
     old = pd.read_csv(path, parse_dates=["asof"]) if path.exists() else pd.DataFrame()
     if len(old):    # the update runs daily; record one set of calls a week, or the record repeats itself
@@ -279,7 +279,8 @@ def update_ledger(new: pd.DataFrame, closes: dict, calendar, cost, path: Path = 
             s = closes.get(r.symbol)
             if s is None or i + h >= len(calendar):
                 continue
-            a, b = s.asof(calendar[i + 1]), s.asof(calendar[i + h])
+            entry = (opens or {}).get(r.symbol, s)          # bought at the next open, as in the backtest
+            a, b = entry.asof(calendar[i + 1]), s.asof(calendar[i + h])
             if a and a == a and b == b:
                 rows.append(b / a - 1 - cost)
         live[key] = {"closed": len(rows), "open": int((both["horizon"] == key).sum()) - len(rows),
@@ -320,7 +321,8 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         return frames, calendar, closes
 
     frames, calendar, closes = _cached(cache and cache / "base.pkl", prepare)
-    panel, oos_by = None, {key: [] for key in HORIZONS}
+    opens = {sym: df.set_index("date")["open"] for sym, _, df in frames}
+    panel, extras, oos_by = None, [], {key: [] for key in HORIZONS}
     for phase in range(STEP):
         log(f"Training on weekly grid {phase + 1} of {STEP} ...")
         grid = _cached(cache and cache / f"panel_{phase}.pkl",
@@ -328,9 +330,11 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         for key, h in HORIZONS.items():
             oos_by[key].append(_cached(cache and cache / f"oos_{key}_{phase}.pkl",
                                        lambda: walk_forward(grid, calendar, h)))
+        extras.append(grid.loc[grid["in_universe"], ["date", "symbol", "vol21", "breadth", "in_universe"]])
         if phase == 0:
             panel = grid          # today's ranks and the live record use this one
     del frames
+    extra = pd.concat(extras, ignore_index=True)
     cost = cost_fraction(trade_value)
     report = {"run_at": datetime.now().isoformat(timespec="seconds"), "asof": str(calendar[-1].date()),
               "trade_value": trade_value, "universe": UNIVERSE, "horizons": {},
@@ -341,13 +345,13 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         oos = oos_by[key][0]
         res = evaluate(oos_by[key], h, cost, bench, calendar, closes)
         res.update(label=LABELS[key], days=h, buckets=calibration(pd.concat(oos_by[key], ignore_index=True), h))
-        res["rules"] = strategy.compare(oos, panel, h, STEP, trade_value * 3, cost_fraction, closes, calendar, bench)
+        res["rules"] = strategy.compare(oos_by[key], extra, h, STEP, trade_value * 3, cost_fraction, closes, calendar, bench)
         report["horizons"][key] = res
         now = predict_latest(panel, calendar, h)
         res["forward"] = strategy.live_update(
             ledger.with_name("rules.csv"), now[now["in_universe"]].rename(columns={"vol21": "vol"}),
             key, h, cost_fraction(trade_value), closes, calendar,
-            cost_of=cost_fraction, capital=trade_value * 3)
+            opens=opens, cost_of=cost_fraction, capital=trade_value * 3)
         for r in now.itertuples():
             s = stocks.setdefault(r.symbol, {"close": round(float(r.raw_close), 2), "tested": bool(r.in_universe)})
             if r.in_universe:       # accuracy was measured on these shares only
@@ -355,7 +359,7 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
                 if r.rank <= 20:
                     ledger_rows.append((calendar[-1], key, r.symbol, int(r.rank)))
     new = pd.DataFrame(ledger_rows, columns=["asof", "horizon", "symbol", "rank"])
-    report["live"] = update_ledger(new, closes, calendar, cost, ledger)
+    report["live"] = update_ledger(new, closes, calendar, cost, ledger, opens=opens)
     report["stocks"] = stocks
     out.mkdir(parents=True, exist_ok=True)
     write_atomic(out / "predictions.json", json.dumps(report, separators=(",", ":")))
