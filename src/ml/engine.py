@@ -5,6 +5,7 @@ For each horizon it estimates which liquid shares will do better than the others
 in the app comes from predictions made on years the model had not seen.
 """
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -28,6 +29,14 @@ UNIVERSE = 500          # most traded shares on each date, judged with that date
 MIN_PRICE = 20.0
 TOP = (3, 20)           # 3 = your position limit, 20 = steadier read of the ranking
 SLIPPAGE = 0.001        # each side
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Replace a file in one step, so a stopped run cannot leave half a record."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="")
+    os.replace(tmp, path)
 
 
 def cost_fraction(trade_value: float) -> float:
@@ -254,7 +263,7 @@ def update_ledger(new: pd.DataFrame, closes: dict, calendar, cost, path: Path = 
         new = new[np.array(due, dtype=bool)]
     both = pd.concat([old, new], ignore_index=True).drop_duplicates(["asof", "horizon", "symbol"], keep="first")
     path.parent.mkdir(parents=True, exist_ok=True)
-    both.to_csv(path, index=False)
+    write_atomic(path, both.to_csv(index=False))
     live = {}
     for key, h in HORIZONS.items():
         rows = []
@@ -319,7 +328,8 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
         now = predict_latest(panel, calendar, h)
         res["forward"] = strategy.live_update(
             ledger.with_name("rules.csv"), now[now["in_universe"]].rename(columns={"vol21": "vol"}),
-            key, h, cost_fraction(trade_value), closes, calendar)
+            key, h, cost_fraction(trade_value), closes, calendar,
+            cost_of=cost_fraction, capital=trade_value * 3)
         for r in now.itertuples():
             s = stocks.setdefault(r.symbol, {"close": round(float(r.raw_close), 2), "tested": bool(r.in_universe)})
             if r.in_universe:       # accuracy was measured on these shares only
@@ -330,5 +340,5 @@ def run(snapshot: Path = mldata.SNAPSHOT, trade_value: float = 8000.0, out: Path
     report["live"] = update_ledger(new, closes, calendar, cost, ledger)
     report["stocks"] = stocks
     out.mkdir(parents=True, exist_ok=True)
-    (out / "predictions.json").write_text(json.dumps(report, separators=(",", ":")))
+    write_atomic(out / "predictions.json", json.dumps(report, separators=(",", ":")))
     return report

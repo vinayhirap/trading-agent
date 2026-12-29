@@ -116,7 +116,8 @@ def compare(oos, panel, h, step, capital, cost_of, closes, calendar, bench) -> d
     market = bench.reindex(calendar, method="ffill")
     market = market[market.index >= rows["date"].min()].dropna()
     return {"chosen": chosen, "variants": out, "split": str(SPLIT.date()),
-            "nifty": {"early": stats(market[market.index < SPLIT]), "later": stats(market[market.index >= SPLIT])}}
+            "nifty": {"early": stats(market[market.index < SPLIT]), "later": stats(market[market.index >= SPLIT]),
+                      "all": stats(market)}}
 
 
 LIVE_RULES = ("top3", "top3_keep", "safe")      # plain replacement, the keep rule, and the risk-rule version
@@ -135,7 +136,7 @@ def _live_move(series, calendar, i: int, h: int, stop):
 
 
 def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, closes: dict,
-                calendar: pd.DatetimeIndex) -> dict:
+                calendar: pd.DatetimeIndex, cost_of=None, capital=None) -> dict:
     """Forward test: decide holdings when a period is over, record them, and score the finished ones.
 
     Nothing already written is changed, so a later model cannot rewrite its own history.
@@ -158,6 +159,10 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
             book = added if book.empty else pd.concat([book, added], ignore_index=True)
             mine = book[(book["horizon"] == horizon) & (book["rule"] == key)]
 
+        if cost_of:
+            cost_now = cost_of(capital * rule.get("weight", 1 / rule["n"]))
+        else:
+            cost_now = cost
         closed, holdings, left = [], [], 0
         for asof, g in mine.groupby("asof"):
             i = calendar.searchsorted(asof)
@@ -168,7 +173,7 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
                 shares.append({"symbol": r.symbol, "stopped": sold,
                                "move_pct": None if move is None else round(move * 100, 1)})
                 if move is not None:
-                    returns.append(move - cost * r.new)
+                    returns.append(move - cost_now * r.new)
             if done and returns:
                 closed.append(sum(returns) * rule.get("weight", 1 / rule["n"]))      # the rest is cash
             elif not done:
@@ -178,6 +183,6 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
                     "total_pct": None if total is None else round(total * 100, 1),
                     "since": str(mine["asof"].min().date()) if len(mine) else None,
                     "holdings": holdings, "days_left": left}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    book.to_csv(path, index=False)
+    from src.ml.engine import write_atomic        # engine imports this module
+    write_atomic(path, book.to_csv(index=False))
     return out

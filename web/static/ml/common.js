@@ -9,8 +9,8 @@
     const res = await fetch("/static/ml/predictions.json", {cache: "no-store"});
     if (!res.ok) throw new Error("none");
     const rep = await res.json();
-    const st = await fetch("/static/ml/status.json", {cache: "no-store"});
-    rep.auto = st.ok ? await st.json() : null;
+    rep.auto = await fetch("/static/ml/status.json", {cache: "no-store"})
+      .then(r => r.ok ? r.json() : null).catch(() => null);    // optional file
     return rep;
   }
 

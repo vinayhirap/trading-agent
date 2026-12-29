@@ -111,3 +111,12 @@ No model was changed. DoubleEnsemble, sequence models and new inputs were not te
 | 1 year | 0.201 / 0.087 | 0.200 / 0.095 | ahead by 0.001 to 2019, behind from 2020 |
 
 No model was changed. Still untested: sequence models, and dated quarterly results as inputs.
+
+## ML page audit (29 Dec 2026)
+Fixed: non-atomic writes of ledger.csv, rules.csv and predictions.json (High); risk-rule live costs used the wrong
+position size, and the page compared its return with a NIFTY figure measured differently (Medium); saved page out of
+date, bad status.json blanked the page (Medium). Added: ranking detail (idea from Alphalens tear sheets), symbol
+suggestions, tab kept in the address, yearly numbers.
+Needs one `python scripts/ml.py` run to fill the new NIFTY figure.
+Open: turnover and decile-spread charts (Low); keep rule ignores rebalancing costs of kept shares (Low); a live pick
+that stops trading stays "open" for ever (Low).

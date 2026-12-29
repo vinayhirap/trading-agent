@@ -11,6 +11,8 @@
 .ml-half i{width:8px;display:block}
 .ml-m{background:var(--blue)}.ml-n{background:var(--txt-3)}
 .ml-gap{margin-bottom:14px}
+.ml-table td:not(:first-child),.ml-table th:not(:first-child){font-variant-numeric:tabular-nums}
+.g2>div{min-width:0}
 @media(max-width:900px){.g2{grid-template-columns:1fr}}
 {% endblock %}
 {% block content %}
@@ -20,7 +22,8 @@
 <div id="ml-warn" role="alert"></div>
 <div class="card ml-gap">
   <div class="card-hd">Look up a share</div>
-  <input class="inp" id="ml-q" placeholder="NSE symbol, for example RELIANCE" aria-label="NSE symbol">
+  <input class="inp" id="ml-q" placeholder="NSE symbol, for example RELIANCE" aria-label="NSE symbol" list="ml-syms" autocomplete="off">
+  <datalist id="ml-syms"></datalist>
   <div id="ml-one" aria-live="polite"></div>
 </div>
 <div class="ml-tabs" id="ml-tabs" role="tablist" aria-label="Horizon"></div>
@@ -64,7 +67,7 @@
       pct(v.early.cagr_pct), pct(v.early.max_dd_pct), pct(v.later.cagr_pct), pct(v.later.max_dd_pct)]);
     rows.push(["NIFTY 50 with dividends", pct(r.nifty.early.cagr_pct), pct(r.nifty.early.max_dd_pct), pct(r.nifty.later.cagr_pct), pct(r.nifty.later.max_dd_pct)]);
     const safe = r.variants.safe;
-    const verdict = safe && safe.all ? `<p>With your risk rules, 2012 to now: <strong>${safe.all.cagr_pct}% a year</strong> (NIFTY ${h.top["3"].nifty_cagr_pct}%),
+    const verdict = safe && safe.all ? `<p>With your risk rules, 2012 to now: <strong>${safe.all.cagr_pct}% a year</strong> (NIFTY ${r.nifty.all ? r.nifty.all.cagr_pct : "—"}%, measured the same way),
       worst fall <strong class="${safe.all.max_dd_pct <= 35 ? "ml-pass" : "ml-fail"}">${safe.all.max_dd_pct}%</strong> (limit 35%). It was added after seeing the other results, so it does not change the verdict.</p>` : "";
     return verdict + table(["Rule", "To 2019, a year", "Worst fall", "From 2020, a year", "Worst fall"], rows) +
       "<p class='dim'>Several rules were tried, so the best one looks better than it is. Only new data can confirm one: see the live test.</p>";
@@ -76,7 +79,7 @@
     return table(["Rule", "Since", "Finished periods", "Result after costs", "Days left", "Now holding (move so far)"], rows.map(r => [
       ML.esc(r.label), r.since || "—", r.closed, pct(r.total_pct), r.days_left,
       r.holdings.map(x => `${ML.esc(x.symbol)} (${pct(x.move_pct)}${x.stopped ? ", stopped out" : ""})`).join(", ") || "—"])) +
-      "<p class='dim'>Recorded before the result was known. A few periods prove nothing, and these are not buy advice.</p>";
+      "<p class='dim'>Recorded before the result was known. A few periods prove nothing, and these are not buy advice. Holdings are fixed when a period starts, so they can differ from today’s Top 20.</p>";
   }
 
   function show(key) {
@@ -95,20 +98,27 @@
       <div class="g2">
         <div>${card("Tests", table(["Check", "Result"], Object.entries(h.checks).map(([n, ok]) => [n, ok ? '<span class="ml-pass">Yes</span>' : '<span class="ml-fail">No</span>'])))}
              ${card("What happened by score (10 is best)", table(["Score", "Beat typical share", "Rose", "Median move"], h.buckets.slice().reverse().map(b => [b.bucket, pct(b.beat_pct), pct(b.up_pct), pct(b.median_pct)])))}</div>
-        <div>${card("Top 20 on " + rep.asof + (h.passed ? "" : " · research only"), table(["Rank", "Share", "Last close"], top.map(([n, s]) => [s[key][1], ML.esc(n), "₹" + s.close])))}</div>
+        <div>${card("Top 20 on " + rep.asof + (h.passed ? "" : " · research only"), table(["Rank", "Share", "Last close"], top.map(([n, s]) => [s[key][1], ML.esc(n), "₹" + s.close.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2})])))}</div>
       </div>
-      ${card('Year by year, top 3 (<span style="color:var(--blue)">model</span> and NIFTY 50)', bars(t3.yearly))}
+      ${card('Year by year, top 3 (<span style="color:var(--blue)">model</span> and NIFTY 50)', bars(t3.yearly) + `<details><summary>Show the numbers</summary>${table(["Year", "Model", "NIFTY 50"], t3.yearly.map(y => [y.year, pct(y.model_pct), pct(y.nifty_pct)]))}</details>`)}
+      ${card("Ranking detail", table(["Measure", "Top 3", "Top 20"], [
+        ["Picks that beat the typical share", "picks_beat_median_pct"], ["Periods that made money", "periods_up_pct"],
+        ["Periods that beat NIFTY 50", "beat_nifty_pct"], ["Buying every covered share, a year", "universe_cagr_pct"],
+        ["12-month momentum, a year", "momentum_cagr_pct"]].map(([n, f]) => [n, pct(t3[f]), pct(h.top["20"][f])]))
+        + `<p class="dim">Ranking skill was above zero on ${pct(h.ic_positive_pct)} of test dates.</p>`)}
       ${card("Holding rules compared", rules(h))}
       ${card("Live test of the keep rule", forward(h))}
       <p class="dim">${h.label}: ${h.periods} separate periods, ${h.from} to ${h.to}. Cost ${h.cost_pct}% a round trip. Backtests are past results and do not promise returns.</p>`;
   }
 
   $("ml-sub").textContent = `NSE prices to ${rep.asof} · ${rep.universe} most traded shares`;
+  $("ml-syms").innerHTML = Object.keys(rep.stocks).filter(s => rep.stocks[s].tested).sort().map(s => `<option value="${ML.esc(s)}">`).join("");
   $("ml-warn").innerHTML = ML.warnings(rep);
   $("ml-tabs").innerHTML = ML.KEYS.map(k => `<button class="btn btn-ghost btn-sm" role="tab" data-k="${k}">${rep.horizons[k].label} · ${ML.verdict(rep.horizons[k]).replace(": research only", "")}</button>`).join("");
-  $("ml-tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.k); });
+  $("ml-tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { history.replaceState(null, "", "#" + b.dataset.k); show(b.dataset.k); } });
   $("ml-q").addEventListener("input", e => { $("ml-one").innerHTML = e.target.value.trim() ? ML.symbolTable(rep, e.target.value) : ""; });
-  show("medium");
+  const asked = location.hash.slice(1);
+  show(ML.KEYS.includes(asked) ? asked : "medium");
 })();
 </script>
 {% endblock %}
