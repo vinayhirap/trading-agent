@@ -110,3 +110,9 @@ Changed outside the UI: `paper_broker.py` (absolute path, daily backup, keeps 14
 New: `/api/paper`, `/api/paper/stop` (up only), `/api/paper/trades.csv`, NIFTY 50 comparison.
 Sales recorded before this change have no `opened_at`, so each still counts as one trade.
 Not tested: Windows, real NIFTY candles, your existing ledger.
+
+## 29 Dec 2026: live chart
+The chart now starts a new candle from the live price (it only stretched the last one, so new candles waited
+for the 30 s history reload), keeps it when history lags, updates the averages, and shows a countdown.
+Candle high and low come from prices sampled about once a second; the reload corrects them from Angel One.
+Fixed: an exact `raw === display` test stopped live updates when a price had more than 2 decimals.
