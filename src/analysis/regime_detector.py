@@ -54,7 +54,7 @@ REGIME_PARAMS = {
         "size_multiplier":   1.0,
         "allowed_signals":   ["BUY", "STRONG BUY"],
         "strategy":          "TREND_FOLLOWING",
-        "description":       "Strong uptrend — trend signals reliable. Buy dips. Full size.",
+        "description":       "Strong uptrend on daily candles.",
     },
     Regime.BEAR_TREND: {
         "signal_multiplier": 0.7,
@@ -62,7 +62,7 @@ REGIME_PARAMS = {
         "size_multiplier":   0.7,
         "allowed_signals":   ["SELL", "STRONG SELL"],
         "strategy":          "TREND_FOLLOWING",
-        "description":       "Strong downtrend — avoid fresh longs. Short or stay in cash.",
+        "description":       "Strong downtrend on daily candles. Avoid fresh buying.",
     },
     Regime.RANGING_LOW: {
         "signal_multiplier": 0.85,
@@ -70,7 +70,7 @@ REGIME_PARAMS = {
         "size_multiplier":   0.9,
         "allowed_signals":   ["BUY", "SELL", "STRONG BUY", "STRONG SELL"],
         "strategy":          "MEAN_REVERSION",
-        "description":       "Sideways low-vol — mean reversion works. Trade RSI extremes.",
+        "description":       "No strong trend, and volatility is not high.",
     },
     Regime.RANGING_HIGH: {
         "signal_multiplier": 0.6,
@@ -78,7 +78,7 @@ REGIME_PARAMS = {
         "size_multiplier":   0.5,
         "allowed_signals":   [],
         "strategy":          "WAIT",
-        "description":       "High-vol chop — reduce size, widen stops. Prefer waiting.",
+        "description":       "High volatility without a clear trend. Prefer waiting.",
     },
 }
 
@@ -152,71 +152,81 @@ class RuleBasedRegimeDetector:
         macd_chg  = _f("macd_hist_chg", 0)
         vol_ratio = _f("vol_ratio",   1.0)
 
-        sup, con = [], []
-        trend_score = 0
-        vol_score   = 0
+        notes: list[tuple[str, str]] = []        # (what was seen, what it points to)
+        note = lambda side, text: notes.append((side, text))
+        direction = 0          # which way: DI, moving averages, MACD
+        vol_score = 0
 
-        # ── Trend signals ─────────────────────────────────────────────────────
+        # ── Trend strength (ADX has no direction) ─────────────────────────────
         if adx > 30:
-            trend_score += 3; sup.append(f"ADX {adx:.0f} — strong trend")
+            strength = 3; note("strong", f"ADX {adx:.0f}: strong trend")
         elif adx > 25:
-            trend_score += 2; sup.append(f"ADX {adx:.0f} — moderate trend")
+            strength = 2; note("strong", f"ADX {adx:.0f}: moderate trend")
         elif adx > 20:
-            trend_score += 1
+            strength = 1
         else:
-            trend_score -= 1; sup.append(f"ADX {adx:.0f} — ranging")
+            strength = -1; note("flat", f"ADX {adx:.0f}: weak or no trend")
 
         if di_diff > 5:
-            trend_score += 2; sup.append(f"+DI dominates ({di_diff:+.0f}) — bullish")
+            direction += 2; note("up", f"+DI leads ({di_diff:+.0f})")
         elif di_diff < -5:
-            trend_score -= 2; sup.append(f"-DI dominates ({di_diff:+.0f}) — bearish")
+            direction -= 2; note("down", f"-DI leads ({di_diff:+.0f})")
 
         if ema9_pct > 0 and ema50_pct > 0:
-            trend_score += 2; sup.append("Above EMA9+EMA50 — bullish alignment")
+            direction += 2; note("up", "Close is above the 9 and 50-day averages")
         elif ema9_pct < 0 and ema50_pct < 0:
-            trend_score -= 2; sup.append("Below EMA9+EMA50 — bearish alignment")
+            direction -= 2; note("down", "Close is below the 9 and 50-day averages")
         else:
-            con.append("Mixed EMA — no clean trend")
+            note("flat", "Close is between the 9 and 50-day averages")
 
         if macd_h > 0 and macd_chg > 0:
-            trend_score += 1; sup.append("MACD rising — momentum accelerating")
+            direction += 1; note("up", "MACD momentum rising")
         elif macd_h < 0 and macd_chg < 0:
-            trend_score -= 1; sup.append("MACD falling — downtrend strengthening")
+            direction -= 1; note("down", "MACD momentum falling")
         else:
-            con.append("MACD not confirming direction")
+            note("flat", "MACD does not confirm a direction")
+
+        # Strength is added on the side the direction points to, so a fall counts like a rise
+        trend_score = direction + (strength if direction > 0 else -strength if direction < 0 else 0)
 
         # ── Volatility signals ────────────────────────────────────────────────
         if atr_ratio > 2.5:
-            vol_score += 3; sup.append(f"ATR {atr_ratio:.1f}× — extreme volatility")
+            vol_score += 3; note("vol", f"ATR {atr_ratio:.1f}× its average: extreme volatility")
         elif atr_ratio > 1.8:
-            vol_score += 2; sup.append(f"ATR {atr_ratio:.1f}× — elevated volatility")
+            vol_score += 2; note("vol", f"ATR {atr_ratio:.1f}× its average: high volatility")
         elif atr_ratio > 1.3:
             vol_score += 1
         elif atr_ratio < 0.7:
-            vol_score -= 1; sup.append(f"ATR {atr_ratio:.1f}× — compressed (breakout risk)")
+            vol_score -= 1; note("flat", f"ATR {atr_ratio:.1f}× its average: unusually quiet")
 
         if bb_width > 0.08:
-            vol_score += 1; sup.append(f"BB width {bb_width:.3f} — wide bands")
+            vol_score += 1; note("vol", f"Bollinger width {bb_width:.3f}: wide")
         elif bb_width < 0.02:
-            vol_score -= 1; sup.append(f"BB width {bb_width:.3f} — squeeze forming")
+            vol_score -= 1; note("flat", f"Bollinger width {bb_width:.3f}: narrow")
 
         if vol_ratio > 2.0:
-            vol_score += 1; sup.append(f"Volume {vol_ratio:.1f}× average — unusual")
+            vol_score += 1; note("vol", f"Volume {vol_ratio:.1f}× its average")
 
         # ── Classification ────────────────────────────────────────────────────
         if adx > 20 and trend_score >= 3:
             regime   = Regime.BULL_TREND
             raw_conf = min(0.95, 0.55 + (trend_score - 3) * 0.08 + (adx - 25) * 0.005)
+            agrees = {"up", "strong"}
         elif adx > 20 and trend_score <= -3:
             regime   = Regime.BEAR_TREND
             raw_conf = min(0.95, 0.55 + (abs(trend_score) - 3) * 0.08 + (adx - 25) * 0.005)
+            agrees = {"down", "strong"}
         elif vol_score >= 2:
             regime   = Regime.RANGING_HIGH
             raw_conf = min(0.90, 0.55 + (vol_score - 2) * 0.1)
-            con.append("High volatility but weak trend — choppy")
+            agrees = {"flat", "vol"}
         else:
             regime   = Regime.RANGING_LOW
             raw_conf = min(0.85, 0.55 + max(0, 20 - adx) * 0.01)
+            agrees = {"flat"}
+
+        sup = [text for side, text in notes if side in agrees]
+        con = [text for side, text in notes if side not in agrees]
 
         # RSI refinements
         if regime == Regime.BULL_TREND and rsi < 35:
@@ -226,10 +236,14 @@ class RuleBasedRegimeDetector:
             con.append(f"RSI {rsi:.0f} overbought in bear — bounce risk")
             raw_conf *= 0.9
         if regime == Regime.RANGING_LOW and (rsi < 30 or rsi > 70):
-            sup.append(f"RSI {rsi:.0f} extreme in ranging — high-prob reversal")
+            sup.append(f"RSI {rsi:.0f} is at an extreme for a sideways market")
             raw_conf = min(raw_conf * 1.1, 0.90)
 
         p = REGIME_PARAMS[regime]
+        description = p["description"]
+        if regime in (Regime.RANGING_LOW, Regime.RANGING_HIGH) and adx > 25:
+            description = ("Price is moving strongly but the direction signals disagree. "
+                           "Do not treat this as a sideways market.")
         return RegimeResult(
             regime=regime, confidence=round(raw_conf, 3),
             signal_multiplier=p["signal_multiplier"],
@@ -237,7 +251,7 @@ class RuleBasedRegimeDetector:
             size_multiplier=p["size_multiplier"],
             allowed_signals=p["allowed_signals"],
             strategy=p["strategy"],
-            description=p["description"],
+            description=description,
             adx=adx, atr_ratio=atr_ratio, rsi=rsi, ema_slope=ema9_pct,
             supporting_factors=sup, conflicting_factors=con,
         )
@@ -298,22 +312,9 @@ class HMMRegimeDetector:
             return {"trained": False, "reason": str(e)}
 
     def detect(self, features: pd.Series) -> RegimeResult:
-        rule_result = self._rule.detect(features)
-        if not self._trained or self._model is None:
-            return rule_result
-        try:
-            avail = [c for c in REGIME_FEATURE_COLS if c in features.index]
-            X = np.array([[features.get(c, 0) for c in avail]], dtype=np.float32)
-            X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
-            X_s = self._scaler.transform(X)
-            probs = self._model.predict_proba(X_s)[0]
-            hmm_conf = float(probs.max())
-            # Blend: 60% rule-based + 40% HMM confidence
-            rule_result.confidence = round(0.6 * rule_result.confidence + 0.4 * hmm_conf, 3)
-            rule_result.supporting_factors.append(f"HMM confidence {hmm_conf:.0%}")
-        except Exception:
-            pass
-        return rule_result
+        # The HMM is not used here: its states are unlabelled, so how sure it is of one of
+        # them says nothing about whether the rule's label is right.
+        return self._rule.detect(features)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────

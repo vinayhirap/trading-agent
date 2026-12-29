@@ -191,13 +191,13 @@ def _fetch_regime() -> str:
         from src.analysis.regime_detector import RegimeDetector
         from src.data.manager import DataManager
         from src.data.models import Interval
+        from src.features.feature_engine import FeatureEngine
         dm     = DataManager()
         df     = dm.get_ohlcv("NIFTY50", Interval.D1, days_back=120)
         if df.empty:
             return "UNKNOWN"
-        rd     = RegimeDetector()
-        result = rd.detect(df["close"])
-        return getattr(result, "regime", "UNKNOWN")
+        features = FeatureEngine().build(df, drop_na=False)   # the detector reads indicators, not prices
+        return RegimeDetector().detect(features.iloc[-1]).regime.value
     except Exception:
         return "UNKNOWN"
 
@@ -235,8 +235,9 @@ def build_summary() -> str:
 
     # ── Header ────────────────────────────────────────────────────────────
     regime_icons = {
-        "TRENDING_UP": "📈 TRENDING UP", "TRENDING_DOWN": "📉 TRENDING DOWN",
-        "RANGING": "↔️ RANGING", "VOLATILE": "⚡ VOLATILE", "UNKNOWN": "◼ UNKNOWN",
+        "BULL_TREND": "📈 BULL TREND", "BEAR_TREND": "📉 BEAR TREND",
+        "RANGING_LOW": "↔️ RANGING, LOW VOLATILITY", "RANGING_HIGH": "⚡ RANGING, HIGH VOLATILITY",
+        "UNKNOWN": "◼ UNKNOWN",
     }
     regime_label = regime_icons.get(regime.upper(), f"◼ {regime}")
 

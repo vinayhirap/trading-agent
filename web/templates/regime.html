@@ -1,28 +1,61 @@
 {% extends "base.html" %}
 {% block title %}Market regime{% endblock %}
+{% block extra_css %}
+.rg-top{margin-bottom:14px}
+.rg-name{font-size:24px;font-weight:700}
+.rg-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.rg-cards .kpi-val{font-variant-numeric:tabular-nums}
+.rg-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px}
+.rg-two ul{margin:0;padding-left:18px}.rg-two li{margin:4px 0}
+.rg-scroll{overflow-x:auto}
+.rg-scroll table{width:100%;border-collapse:collapse}
+.rg-scroll tr.on td{background:var(--bg-3);font-weight:600}
+.rg-note{color:var(--txt-2);font-size:13px}
+{% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Market regime</div>
-  <div class="page-sub">Trend and volatility read from about 120 days of daily candles. It describes the past and is not a forecast.</div></div>
-  <select class="sel" id="reg-sym" aria-label="Symbol">{% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","GOLD","SILVER","CRUDEOIL","BTC","ETH"] %}<option>{{ s }}</option>{% endfor %}</select>
+  <div class="page-sub">What daily candles show about trend and volatility now. It is not a forecast, and it has not been tested as a trading signal.</div></div>
+  <select class="sel" id="reg-sym" aria-label="Symbol">{% for group, names in [("Indices", ["NIFTY50","BANKNIFTY","NIFTYIT"]), ("Shares", ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN"]), ("Global prices in US dollars", ["GOLD","SILVER","CRUDEOIL","BTC","ETH"])] %}<optgroup label="{{ group }}">{% for s in names %}<option>{{ s }}</option>{% endfor %}</optgroup>{% endfor %}</select>
 </div>
 <div id="out" aria-live="polite"><div class="card empty">Loading…</div></div>
+
+<div class="card rg-top"><div class="card-hd">How the label is decided</div>
+  <div class="rg-scroll"><table><thead><tr><th scope="col">Label</th><th scope="col">When</th></tr></thead><tbody>
+    <tr data-regime="BULL_TREND"><td>Bull trend</td><td>ADX above 20, and direction signals plus trend strength clearly point up</td></tr>
+    <tr data-regime="BEAR_TREND"><td>Bear trend</td><td>The same test pointing down</td></tr>
+    <tr data-regime="RANGING_HIGH"><td>Ranging high</td><td>No clear trend, and volatility well above normal</td></tr>
+    <tr data-regime="RANGING_LOW"><td>Ranging low</td><td>Everything else, including strong moves whose direction signals disagree</td></tr>
+  </tbody></table></div>
+  <p class="rg-note">Direction comes from +DI against −DI, the 9 and 50-day averages, and MACD. The candle for today may be unfinished, and prices can be up to a day old. ADX here reacts faster than the standard Wilder ADX, so it can differ from your chart.</p>
+</div>
 {% endblock %}
 {% block extra_js %}
 <script>
 let asked = "";
+const items = list => list.length ? `<ul>${list.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : `<span class="dim">Nothing</span>`;
+function paint(r) {
+  const f = r.features, tone = r.regime === "BULL_TREND" ? "up" : r.regime === "BEAR_TREND" ? "dn" : "";
+  const kpis = [["ADX 14 (trend strength)", num(f.adx, 1)], ["RSI 14", num(f.rsi_14, 1)],
+    ["Volatility (ATR against its 20-day average)", num(f.atr_ratio, 2) + "×"], ["Rule score (not a probability)", num(r.confidence * 100, 0) + " of 100"]];
+  $("out").innerHTML = `<div class="card rg-top"><div class="rg-name ${tone}">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div><div class="rg-note">Suggested size factor ${num(r.size_multiplier)}×, for information only: no order uses it.</div></div>
+    <div class="rg-cards">${kpis.map(([k, v]) => `<div class="kpi"><div class="kpi-lbl">${k}</div><div class="kpi-val">${v}</div></div>`).join("")}</div>
+    <div class="rg-two"><div class="card"><div class="card-hd">Supports this label</div>${items(r.supporting)}</div>
+      <div class="card"><div class="card-hd">Does not fit it</div>${items(r.conflicting)}</div></div>`;
+}
+const mark = name => document.querySelectorAll("tr[data-regime]").forEach(t => t.classList.toggle("on", t.dataset.regime === name));
 async function load() {
   const sym = asked = $("reg-sym").value;
-  $("out").innerHTML = `<div class="card empty"><span class="spin"></span> Reading ${esc(sym)}…</div>`;
+  mark("");
+  $("out").innerHTML = `<div class="card empty rg-top"><span class="spin"></span> Reading ${esc(sym)}…</div>`;
   const d = await api("/api/regime?symbol=" + sym);
   if (sym !== asked) return;   // an older reply must not overwrite a newer choice
-  if (!d.ok) { $("out").innerHTML = `<div class="card empty">No reading for ${esc(sym)}: not enough daily price history was returned. Try again when the data source responds.</div>`; return; }
-  const r = d.regime, f = r.features;
-  const list = (title, items, cls) => `<div class="card"><div class="card-hd">${title}</div>${items.length ? items.map(i => `<div class="${cls}">${esc(i)}</div>`).join("") : `<span class="dim">None</span>`}</div>`;
-  $("out").innerHTML = `<div class="card" style="margin-bottom:14px"><div style="font-size:24px;font-weight:700">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div></div>
-    <div class="kpi-row">${[["ADX", num(f.adx, 1)], ["RSI 14", num(f.rsi_14, 1)], ["ATR ratio", num(f.atr_ratio, 3)], ["Confidence of the rule", num(r.confidence * 100, 0) + "%"],
-      ["Signal multiplier", num(r.signal_multiplier) + "×"], ["Size multiplier", num(r.size_multiplier) + "×"], ["Stop multiplier", num(r.sl_multiplier) + "×"]]
-      .map(([k, v]) => `<div class="kpi"><div class="kpi-lbl">${k}</div><div class="kpi-val">${v}</div></div>`).join("")}</div>
-    <div class="g2">${list("For this reading", r.supporting, "up")}${list("Against it", r.conflicting, "dn")}</div>`;
+  if (!d.ok) {
+    $("out").innerHTML = `<div class="card empty rg-top">No reading for ${esc(sym)}. The daily price history could not be read. <button class="btn btn-sm" id="rg-retry">Try again</button></div>`;
+    $("rg-retry").onclick = load;
+    return;
+  }
+  paint(d.regime);
+  mark(d.regime.regime);
 }
 $("reg-sym").onchange = load;
 load();
