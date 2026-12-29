@@ -92,29 +92,32 @@ def stats(curve: pd.Series) -> dict:
 
 
 def compare(oos, panel, h, step, capital, cost_of, closes, calendar, bench) -> dict:
-    """oos has date, symbol, score, fwd{h}; panel supplies volatility and market breadth."""
-    extra = panel.loc[panel["in_universe"], ["date", "symbol", "vol21", "breadth"]]
-    rows = oos.merge(extra, on=["date", "symbol"]).rename(columns={f"fwd{h}": "fwd", "vol21": "vol"})
-    offsets = sorted({0, (h // step) // 3, 2 * (h // step) // 3})
+    """oos: one table (date, symbol, score, fwd{h}) or one per weekly grid; every start day of each is tested.
+    panel supplies volatility and market breadth for all those dates."""
+    extra = panel.loc[panel["in_universe"], ["date", "symbol", "vol21", "breadth"]].drop_duplicates(["date", "symbol"])
+    grids = [o.merge(extra, on=["date", "symbol"]).rename(columns={f"fwd{h}": "fwd", "vol21": "vol"})
+             for o in ([oos] if isinstance(oos, pd.DataFrame) else oos)]
+
+    def middle(found):
+        cagr = [x["cagr_pct"] for x in found if x["cagr_pct"] is not None]
+        fall = [x["max_dd_pct"] for x in found if x["max_dd_pct"] is not None]
+        return {"cagr_pct": round(float(np.median(cagr)), 1) if cagr else None,
+                "max_dd_pct": max(fall) if fall else None}
     out = {}
     for key, rule in VARIANTS.items():
         size = capital * rule.get("weight", 1 / rule["n"])
         curves = [simulate(rows, h, step, rule, cost_of(size), closes, calendar, o)
-                  for o in offsets]
+                  for rows in grids for o in range(h // step)]
         parts = {}
         for name, cut in (("early", lambda c: c[c.index < SPLIT]), ("later", lambda c: c[c.index >= SPLIT])):
-            s = [stats(cut(c)) for c in curves]
-            parts[name] = {"cagr_pct": round(float(np.median([x["cagr_pct"] for x in s])), 1),
-                           "max_dd_pct": max(x["max_dd_pct"] for x in s)}
-        whole = [stats(c) for c in curves]
-        parts["all"] = {"cagr_pct": round(float(np.median([x["cagr_pct"] for x in whole])), 1),
-                        "max_dd_pct": max(x["max_dd_pct"] for x in whole)}
+            parts[name] = middle([stats(cut(c)) for c in curves])
+        parts["all"] = middle([stats(c) for c in curves])
         out[key] = {"label": rule["label"], "positions": rule["n"],
                     "later_addition": rule.get("later_addition", False), **parts}
     eligible = {k: v for k, v in out.items() if v["positions"] <= 3 and not v["later_addition"]}
-    chosen = max(eligible, key=lambda k: eligible[k]["early"]["cagr_pct"] / max(eligible[k]["early"]["max_dd_pct"], 1))
+    chosen = max(eligible, key=lambda k: (eligible[k]["early"]["cagr_pct"] or 0) / max(eligible[k]["early"]["max_dd_pct"] or 0, 1))
     market = bench.reindex(calendar, method="ffill")
-    market = market[market.index >= rows["date"].min()].dropna()
+    market = market[market.index >= min(g["date"].min() for g in grids)].dropna()
     return {"chosen": chosen, "variants": out, "split": str(SPLIT.date()),
             "nifty": {"early": stats(market[market.index < SPLIT]), "later": stats(market[market.index >= SPLIT]),
                       "all": stats(market)}}
@@ -123,20 +126,22 @@ def compare(oos, panel, h, step, capital, cost_of, closes, calendar, bench) -> d
 LIVE_RULES = ("top3", "top3_keep", "safe")      # plain replacement, the keep rule, and the risk-rule version
 
 
-def _live_move(series, calendar, i: int, h: int, stop):
-    """(return since the next close, whether the stop sold it) over the period that began on day i."""
+def _live_move(series, calendar, i: int, h: int, stop, opens=None):
+    """(return since the next open, as in the backtest, whether the stop sold it) over the period that began on day i."""
     if series is None or i + 1 >= len(calendar):
         return None, False
     window = calendar[i + 1:min(i + h, len(calendar) - 1) + 1]
     path = series.reindex(window, method="ffill").to_numpy(float)
     if not len(path) or not path[0] > 0 or np.isnan(path).any():
         return None, False
-    path, sold = apply_stop(path / path[0], stop) if stop else (path / path[0], False)
+    entry = np.nan if opens is None else opens.get(window[0], np.nan)
+    path = path / (entry if entry > 0 else path[0])
+    path, sold = apply_stop(path, stop) if stop else (path, False)
     return float(path[-1] - 1), sold
 
 
 def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, closes: dict,
-                calendar: pd.DatetimeIndex, cost_of=None, capital=None) -> dict:
+                calendar: pd.DatetimeIndex, cost_of=None, capital=None, opens=None) -> dict:
     """Forward test: decide holdings when a period is over, record them, and score the finished ones.
 
     Nothing already written is changed, so a later model cannot rewrite its own history.
@@ -153,7 +158,7 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
             held = list(mine.loc[mine["asof"] == last, "symbol"]) if len(mine) else []
             if held and rule.get("stop"):
                 i = calendar.searchsorted(last)
-                held = [s for s in held if not _live_move(closes.get(s), calendar, i, h, rule["stop"])[1]]
+                held = [s for s in held if not _live_move(closes.get(s), calendar, i, h, rule["stop"], (opens or {}).get(s))[1]]
             chosen = pick(now, held, rule)
             added = pd.DataFrame([(today, horizon, key, s, int(s not in held)) for s in chosen], columns=cols)
             book = added if book.empty else pd.concat([book, added], ignore_index=True)
@@ -169,7 +174,8 @@ def live_update(path, now: pd.DataFrame, horizon: str, h: int, cost: float, clos
             done = i + h < len(calendar)
             returns, shares = [], []
             for r in g.itertuples():
-                move, sold = _live_move(closes.get(r.symbol), calendar, i, h, rule.get("stop"))
+                move, sold = _live_move(closes.get(r.symbol), calendar, i, h, rule.get("stop"),
+                                        (opens or {}).get(r.symbol))
                 shares.append({"symbol": r.symbol, "stopped": sold,
                                "move_pct": None if move is None else round(move * 100, 1)})
                 if move is not None:

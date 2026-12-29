@@ -19,7 +19,6 @@ def test_whole_run_covers_every_start_day(tmp_path, monkeypatch):
     monkeypatch.setattr(engine.mldata, "stocks", lambda *a: iter(items))
     monkeypatch.setattr(engine.mldata, "nifty_total_return",
                         lambda *a: pd.Series(range(1000, 1000 + len(days)), index=pd.DatetimeIndex(days), dtype=float))
-    monkeypatch.setattr(engine.strategy, "compare", lambda *a: {})    # needs years of data; unchanged here
     class Quick:                                # the model itself is not under test
         def fit(self, X, y):
             return self
@@ -31,5 +30,6 @@ def test_whole_run_covers_every_start_day(tmp_path, monkeypatch):
     rep = engine.run(out=tmp_path, ledger=tmp_path / "ledger.csv", log=lambda *a: None)
     top = rep["horizons"]["medium"]["top"]["3"]
     assert top["starts"] == 65                  # 5 grids x 13 offsets
+    assert rep["horizons"]["medium"]["rules"]["variants"]["top3"]["all"]["cagr_pct"] is not None
     assert top["worst_start_cagr_pct"] <= top["model_cagr_pct"] <= top["best_start_cagr_pct"]
     assert top["daily_min_dd_pct"] <= top["daily_max_dd_pct"]
