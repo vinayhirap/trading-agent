@@ -1,17 +1,13 @@
 # trading-agent/src/backtesting/backtest_engine.py
 """
-Backtesting Engine v3 — Ideal System
+Daily-candle backtest of one fixed indicator rule, long only, NSE delivery costs.
 
-Improvements vs v2:
-  1. Confidence gate 55% (was 50%)
-  2. Trailing stop loss — moves SL up after +1% profit
-  3. Daily loss limit — halts after -2% day loss
-  4. Cache-first data loading
-  5. max(1, qty) — fixes BTC/NIFTY 0-trade bug
-  6. Regime-aware signal (ADX gate)
+Signals use the closed candle and fill at the next open. Candles before the start date only warm up
+the indicators. Buy-and-hold is measured over the same days, after its own costs.
 """
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+import math
 from pathlib import Path
 from typing import Optional
 import pandas as pd
@@ -35,6 +31,8 @@ MIN_CONFIDENCE       = 0.55
 DAILY_LOSS_LIMIT_PCT = 0.02
 TRAILING_TRIGGER_PCT = 0.01
 TRAILING_STEP_PCT    = 0.005
+WARMUP_BARS          = 50
+IST                  = "Asia/Kolkata"
 
 
 @dataclass
@@ -103,6 +101,10 @@ class BacktestEngine:
         use_daily_limit: bool  = True,
         min_confidence:  float = MIN_CONFIDENCE,
     ):
+        if not (math.isfinite(initial_capital) and initial_capital > 0):
+            raise ValueError("Capital must be a positive number.")
+        if not 0 < risk_per_trade <= 0.02:
+            raise ValueError("Risk per trade must be above 0 and at most 2%.")
         self.initial_capital = initial_capital
         self.risk_per_trade  = risk_per_trade
         self.atr_sl_mult     = atr_sl_mult
@@ -119,26 +121,39 @@ class BacktestEngine:
             f"trailing={'on' if self.use_trailing else 'off'}"
         )
 
+        if start_date >= end_date:
+            raise ValueError("The start date must be before the end date.")
         if df is None:
+            from src.data.models import ALL_SYMBOLS, AssetClass
+            info = ALL_SYMBOLS.get(symbol)
+            if info and info.asset_class in (AssetClass.FUTURES, AssetClass.CRYPTO):
+                raise ValueError("Commodities and crypto are not supported: their candles are in US dollars "
+                                 "and the costs here are for NSE shares.")
             df = self._load_data(symbol, start_date, end_date)
+            if df is not None and not df.empty:      # today's candle may still be forming
+                df = self._ist_dates(df)
+                df = df[df.index.date < pd.Timestamp.now(tz=IST).date()]
 
         if df is None or len(df) < 50:
             return self._empty_result(symbol, start_date, end_date)
 
-        df = df.loc[
-            (df.index.date >= start_date) &
-            (df.index.date <= end_date)
-        ].copy()
+        full = self._ist_dates(df)
+        full = full[full.index.date <= end_date]
+        before = int((full.index.date < start_date).sum())
+        df = full[full.index.date >= start_date].copy()
 
         if len(df) < 30:
             return self._empty_result(symbol, start_date, end_date)
 
-        featured = self._compute_features(df)
+        featured = self._compute_features(full)
         if featured is None or featured.empty:
             return self._empty_result(symbol, start_date, end_date)
 
-        benchmark = self._build_benchmark(df, self.initial_capital)
-        trades, equity_curve, halted_days = self._simulate(symbol, df, featured)
+        featured = featured.loc[df.index]
+        warm = min(max(0, WARMUP_BARS - before), len(df) - 2)
+        benchmark = self._build_benchmark(df.iloc[warm:], self.initial_capital)
+        trades, equity_curve, halted_days = self._simulate(symbol, df, featured, warm)
+        equity_curve = equity_curve.iloc[warm:]
 
         daily_returns = pd.Series(dtype=float)
         if equity_curve is not None and len(equity_curve) > 1:
@@ -178,7 +193,7 @@ class BacktestEngine:
 
     # ── Simulation ────────────────────────────────────────────────────────────
 
-    def _simulate(self, symbol, df, featured):
+    def _simulate(self, symbol, df, featured, warm=WARMUP_BARS):
         cash          = self.initial_capital
         position      = None
         pending       = None
@@ -186,13 +201,13 @@ class BacktestEngine:
         trades        = []
         equity        = {}
         trade_num     = 0
-        WARMUP        = 50
         halted_days   = 0
         bars          = featured.index.tolist()
 
         current_day       = None
         day_start_capital = cash
         day_halted        = False
+        last_equity       = cash
 
         for i, idx in enumerate(bars):
             bar   = df.loc[idx]
@@ -205,10 +220,10 @@ class BacktestEngine:
             # New day
             if today != current_day:
                 current_day       = today
-                day_start_capital = cash + (position["quantity"] * price if position else 0)
+                day_start_capital = last_equity          # value at the previous close
                 day_halted        = False
 
-            if i < WARMUP:
+            if i < warm:
                 equity[idx] = cash
                 continue
 
@@ -237,7 +252,9 @@ class BacktestEngine:
             if position:
                 exit_price, reason = None, None
                 if position["side"] == "BUY":
-                    if low  <= position["sl"]:     exit_price, reason = min(position["sl"], opn), "SL_HIT"   # gaps fill worse
+                    if low  <= position["sl"]:     # gaps fill worse
+                        exit_price = min(position["sl"], opn)
+                        reason = "TRAILING_STOP" if position["sl_adjustments"] else "SL_HIT"
                     elif high >= position["target"]:exit_price, reason = position["target"], "TARGET_HIT"
                 else:
                     if high >= position["sl"]:     exit_price, reason = position["sl"],     "SL_HIT"
@@ -273,7 +290,7 @@ class BacktestEngine:
                         position["sl_adjustments"] = position.get("sl_adjustments", 0) + 1
 
             # SL / Target exit
-            equity[idx] = cash + (position["quantity"] * price if position else 0)
+            equity[idx] = last_equity = cash + (position["quantity"] * price if position else 0)
 
         # Force close at end
         if position:
@@ -385,22 +402,26 @@ class BacktestEngine:
     def _charges(self, price, qty, side):
         return leg_charges(price, qty, side)["total"]
 
+    @staticmethod
+    def _ist_dates(df):
+        """Daily candles are stored in UTC, where an Indian day can carry the previous date."""
+        if df.index.tz is None:
+            return df
+        out = df.copy()
+        out.index = out.index.tz_convert(IST).normalize()
+        return out[~out.index.duplicated(keep="last")].sort_index()
+
     def _load_data(self, symbol, start, end):
-        try:
-            from src.data.store import LocalDataStore
-            cached = LocalDataStore().load(f"{symbol}_1d.parquet")
-            if cached is not None and len(cached) > 100:
-                return cached
-        except Exception:
-            pass
         try:
             from src.data.manager import DataManager
             from src.data.models import Interval
-            df = DataManager().get_ohlcv(symbol, Interval.D1, days_back=(end-start).days+120)
+            # history is counted back from today, not from the end date
+            days = (datetime.now().date() - start).days + 120
+            df = DataManager().get_ohlcv(symbol, Interval.D1, days_back=days)
             if not df.empty:
                 return df
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Backtest data for {symbol}: {type(e).__name__}")
         try:
             import yfinance as yf
             from src.data.models import ALL_SYMBOLS
@@ -434,7 +455,13 @@ class BacktestEngine:
             return None
 
     def _build_benchmark(self, df, capital):
-        return (df["close"] * capital / float(df["close"].iloc[0])).rename("benchmark")
+        """Buy at the first open, hold, sell at the last close: slippage and charges on both."""
+        fill = float(df["open"].iloc[0]) * (1 + SLIPPAGE_PCT)
+        units = (capital - self._charges(fill, capital / fill, "BUY")) / fill
+        value = (df["close"].astype(float) * units).rename("benchmark")
+        sell = float(df["close"].iloc[-1]) * (1 - SLIPPAGE_PCT)
+        value.iloc[-1] = units * sell - self._charges(sell, units, "SELL")
+        return value
 
     def _empty_result(self, symbol, start, end):
         return BacktestResult(

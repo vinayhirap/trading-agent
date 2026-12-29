@@ -44,11 +44,11 @@ class BacktestReport:
         # Benchmark return
         if not r.benchmark.empty:
             r.benchmark_return = round(
-                (float(r.benchmark.iloc[-1]) / float(r.benchmark.iloc[0]) - 1) * 100, 2
+                (float(r.benchmark.iloc[-1]) / r.initial_capital - 1) * 100, 2
             )
 
         # Annualised return
-        n_days  = (r.end_date - r.start_date).days
+        n_days  = (r.equity_curve.index[-1] - r.equity_curve.index[0]).days   # days actually tested
         n_years = max(n_days / 365, 0.01)
         r.annual_return = round(
             ((r.final_capital / r.initial_capital) ** (1 / n_years) - 1) * 100, 2

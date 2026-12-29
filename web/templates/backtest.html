@@ -20,9 +20,12 @@
       <select class="sel" id="bt-sym" style="width:100%">
         <optgroup label="NSE shares">{% for s in ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO","BAJFINANCE","MARUTI"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
         <optgroup label="Indices">{% for s in ["NIFTY50","BANKNIFTY","NIFTYIT","SENSEX"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
-        <optgroup label="Commodities (US dollar futures)">{% for s in ["GOLD","SILVER","CRUDEOIL","COPPER"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
-        <optgroup label="Crypto">{% for s in ["BTC","ETH","SOL"] %}<option>{{ s }}</option>{% endfor %}</optgroup>
       </select></div>
+    <p class="dim" style="font-size:11px;margin:-4px 0 10px">NSE only. An index cannot be bought directly, and one unit may not fit a small account.</p>
+    <div class="fg" style="display:flex;gap:6px" role="group" aria-label="Date range">
+      <button type="button" class="btn btn-ghost btn-sm" data-years="1">1 year</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-years="3">3 years</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-years="5">5 years</button></div>
     <div class="fg"><label class="lbl" for="bt-start">Start date</label><input class="inp" id="bt-start" type="date"></div>
     <div class="fg"><label class="lbl" for="bt-end">End date</label><input class="inp" id="bt-end" type="date"></div>
     <div class="fg"><label class="lbl" for="bt-capital">Capital (₹)</label><input class="inp" id="bt-capital" type="number" value="25000" min="1000"></div>
@@ -38,11 +41,21 @@
       <div style="height:240px"><canvas id="equity-canvas"></canvas></div>
     </div>
     <div class="card" id="trades-card" style="display:none">
-      <div class="card-hd">Trades</div>
+      <div class="card-hd">Trades <button class="btn btn-ghost btn-sm" id="bt-csv">Download CSV</button></div>
       <div class="tbl-wrap" style="max-height:320px;overflow:auto">
         <table><thead><tr><th>Entry</th><th>Exit</th><th>Qty</th><th>Buy ₹</th><th>Sell ₹</th><th>Net P&L ₹</th><th>Charges ₹</th><th>Exit reason</th></tr></thead>
         <tbody id="bt-trades"></tbody></table>
       </div>
+    </div>
+    <div class="card" id="years-card" style="display:none">
+      <div class="card-hd">By year</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Year</th><th>Rule</th><th>Buy and hold</th><th>Trades closed</th></tr></thead><tbody id="bt-years"></tbody></table></div>
+      <p class="dim" style="font-size:11px;margin-top:6px">Approximate: read from the chart points.</p>
+    </div>
+    <div class="card" id="runs-card" style="display:none">
+      <div class="card-hd">Your recent runs <button class="btn btn-ghost btn-sm" id="bt-clear">Clear</button></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Symbol</th><th>Period</th><th>Rule</th><th>Buy and hold</th><th>Trades</th></tr></thead><tbody id="bt-runs"></tbody></table></div>
+      <p class="dim" style="font-size:11px;margin-top:6px" id="bt-runs-note"></p>
     </div>
   </div>
 </div>
@@ -58,13 +71,14 @@ let chart = null;
 
 function fail(message) {
   el("bt-results").textContent = message;
-  el("equity-card").style.display = el("trades-card").style.display = "none";
+  for (const id of ["equity-card", "trades-card", "years-card"]) el(id).style.display = "none";
 }
 
 async function runBacktest() {
   const symbol = el("bt-sym").value, start = el("bt-start").value, end = el("bt-end").value;
   const capital = Number(el("bt-capital").value), risk = Number(el("bt-risk").value) / 100;
   if (!start || !end || start >= end) return toast("Choose a start date before the end date", "err");
+  if (end > todayIST()) return toast("The end date cannot be in the future", "err");
   if (!(capital > 0) || !(risk > 0 && risk <= 0.02)) return toast("Capital must be positive and risk at most 2%", "err");
   const btn = el("bt-btn");
   btn.disabled = true; btn.textContent = "Running…";
@@ -72,38 +86,65 @@ async function runBacktest() {
   try {
     const data = await api("/api/backtest/run", "POST", {symbol, start, end, capital, risk});
     if (!data.ok) return fail("Backtest failed: " + (data.error || "unknown error"));
-    render(data.result);
+    // the same settings on NIFTY 50, for its buy-and-hold over the period
+    let nifty = symbol === "NIFTY50" ? data.result.benchmark_return : null;
+    if (nifty == null) {
+      const n = await api("/api/backtest/run", "POST", {symbol: "NIFTY50", start, end, capital, risk});
+      if (n.ok) nifty = n.result.benchmark_return;
+    }
+    render(data.result, nifty, start);
+    remember(data.result);
   } finally {
     btn.disabled = false; btn.textContent = "Run backtest";
   }
 }
 
-function render(r) {
-  const beat = r.total_return > r.benchmark_return && r.total_return > 0;
+let trades = [], symbolShown = "";
+function render(r, nifty, asked) {
+  const from = r.equity_curve[0].date, to = r.equity_curve.at(-1).date;
+  const beat = r.total_return > 0 && r.total_return > r.benchmark_return && nifty != null && r.total_return > nifty;
   const verdict = !r.n_trades
     ? "No trades. Either the rule never fired, or one unit did not fit the risk budget."
-    : beat ? `Returned more than buying and holding ${r.symbol}. Still in-sample: not proof of an edge.`
-           : `Did not beat buying and holding ${r.symbol}, or lost money. Do not trade this rule.`;
+    : nifty == null ? "The NIFTY 50 comparison could not be run, so this result cannot be judged."
+    : beat ? `Beat buying and holding both ${r.symbol} and NIFTY 50 after costs. One run is not proof of an edge.`
+           : `Lost money, or did not beat buying and holding ${r.symbol} and NIFTY 50. Do not trade this rule.`;
+  const late = (new Date(from) - new Date(asked)) / 864e5 > 10;
+  const why = {};
+  r.trades.forEach(t => { const w = why[t.reason] ||= [0, 0]; w[0]++; w[1] += t.pnl; });
   const rows = [
-    ["Rule return", pct(r.total_return)], ["Buy and hold, same symbol", pct(r.benchmark_return)],
+    ["Tested", `${from} to ${to}`],
+    ["Rule return", pct(r.total_return)], ["Rule return per year", pct(r.annual_return)],
+    ["Buy and hold " + r.symbol + ", after costs", pct(r.benchmark_return)],
+    ["Buy and hold NIFTY 50, after costs", pct(nifty)],
     ["Final value", money(r.final_capital)], ["Worst drawdown", pct(r.max_drawdown)],
-    ["Trades", r.n_trades], ["Win rate", r.win_rate == null ? "—" : r.win_rate.toFixed(1) + "%"],
-    ["Expectancy per trade", money(r.expectancy)], ["Average win", money(r.avg_win)],
-    ["Average loss", money(r.avg_loss)], ["Profit factor", n2(r.profit_factor)],
-    ["Sharpe ratio", n2(r.sharpe_ratio)], ["Total charges", money(r.total_charges)],
+    ["Trades", r.n_trades], ["Win rate", !r.n_trades ? "—" : r.win_rate.toFixed(1) + "%"],
+    ["Expectancy per trade", r.n_trades ? money(r.expectancy) : "—"], ["Average win", r.n_trades ? money(r.avg_win) : "—"],
+    ["Average loss", r.n_trades ? money(r.avg_loss) : "—"],
+    ["Profit factor", r.n_trades && r.profit_factor == null ? "no losing trade" : n2(r.profit_factor)],
+    ["Sharpe ratio", r.n_trades ? n2(r.sharpe_ratio) : "—"],
+    ["Total charges", `${money(r.total_charges)} (${(r.total_charges / r.initial_capital * 100).toFixed(1)}% of capital)`],
+    ...Object.entries(why).map(([k, [count, pnl]]) => [`Exits: ${k.replace(/^SL_/, "STOP_LOSS_").replaceAll("_", " ").toLowerCase()}`, `${count}, net ${money(pnl)}`]),
   ];
+  const note = text => `<p style="color:var(--gold);margin-bottom:8px">${text}</p>`;
   el("bt-results").innerHTML =
     `<div class="verdict ${beat && r.n_trades ? "good" : "bad"}">${verdict}</div>` +
-    (r.n_trades < 50 ? `<p style="color:var(--gold);margin-bottom:8px">Only ${r.n_trades} trades: too few to judge.</p>` : "") +
-    rows.map(([k, v]) => `<div class="metric-row"><span class="dim">${k}</span><span class="mono">${v}</span></div>`).join("");
+    (late ? note(`Price history starts later than you asked: testing began ${from}.`) : "") +
+    (r.n_trades < 50 ? note(`Only ${r.n_trades} trades: too few to judge.`) : "") +
+    rows.map(([k, v]) => `<div class="metric-row"><span class="dim">${esc(k)}</span><span class="mono">${esc(v)}</span></div>`).join("");
+  trades = r.trades; symbolShown = r.symbol;
+  renderYears(r);
 
   el("trades-card").style.display = r.trades.length ? "" : "none";
   el("bt-trades").innerHTML = r.trades.slice().reverse().map(t =>
     `<tr><td>${t.entry_date}</td><td>${t.exit_date}</td><td>${t.qty}</td><td>${n2(t.entry)}</td><td>${n2(t.exit)}</td>
      <td class="${t.pnl > 0 ? "up" : "dn"}">${n2(t.pnl)}</td><td>${n2(t.charges)}</td><td>${t.reason.replaceAll("_", " ").toLowerCase()}</td></tr>`).join("");
 
-  el("equity-card").style.display = "";
   if (chart) chart.destroy();
+  if (typeof Chart === "undefined") {        // the chart library comes from the internet
+    el("equity-card").style.display = "none";
+    return;
+  }
+  el("equity-card").style.display = "";
   const hold = Object.fromEntries(r.benchmark_curve.map(p => [p.date, p.value]));
   const line = (label, data, color, dash) => ({label, data, borderColor: color, borderDash: dash, borderWidth: 2, pointRadius: 0, spanGaps: true});
   chart = new Chart(el("equity-canvas"), {
@@ -118,9 +159,53 @@ function render(r) {
   });
 }
 
-const today = new Date(), back = new Date();
-back.setFullYear(back.getFullYear() - 2);
-el("bt-end").value = todayIST();
-el("bt-start").value = back.toISOString().slice(0, 10);
+function renderYears(r) {
+  const lastOfYear = curve => Object.fromEntries(curve.map(p => [p.date.slice(0, 4), p.value]));
+  const rule = lastOfYear(r.equity_curve), hold = lastOfYear(r.benchmark_curve);
+  let a = r.initial_capital, b = r.initial_capital;
+  el("bt-years").innerHTML = Object.keys(rule).map(year => {
+    const x = (rule[year] / a - 1) * 100, y = hold[year] ? (hold[year] / b - 1) * 100 : null;
+    a = rule[year]; b = hold[year] ?? b;
+    return `<tr><td>${year}</td><td>${pct(x)}</td><td>${pct(y)}</td><td>${r.trades.filter(t => t.exit_date.startsWith(year)).length}</td></tr>`;
+  }).join("");
+  el("years-card").style.display = "";
+}
+
+/* kept in this browser only, so that trying many settings is visible */
+const RUNS = "backtest-runs";
+const readRuns = () => { try { return JSON.parse(localStorage.getItem(RUNS)) || []; } catch { return []; } };
+function showRuns() {
+  const runs = readRuns();
+  el("runs-card").style.display = runs.length ? "" : "none";
+  el("bt-runs").innerHTML = runs.map(x =>
+    `<tr><td>${esc(x.symbol)}</td><td>${esc(x.period)}</td><td>${pct(x.rule)}</td><td>${pct(x.hold)}</td><td>${esc(x.trades)}</td></tr>`).join("");
+  el("bt-runs-note").textContent = runs.length > 4
+    ? `${runs.length} different runs kept. The best of many tries is usually luck.` : "";
+}
+function remember(r) {
+  const run = {symbol: r.symbol, period: `${r.equity_curve[0].date} to ${r.equity_curve.at(-1).date}`,
+    rule: r.total_return, hold: r.benchmark_return, trades: r.n_trades};
+  const rest = readRuns().filter(x => x.symbol !== run.symbol || x.period !== run.period || x.rule !== run.rule);
+  try { localStorage.setItem(RUNS, JSON.stringify([run, ...rest].slice(0, 20))); } catch {}
+  showRuns();
+}
+el("bt-clear").onclick = () => { try { localStorage.removeItem(RUNS); } catch {} showRuns(); };
+el("bt-csv").onclick = () => {
+  const keys = ["entry_date", "exit_date", "qty", "entry", "exit", "pnl", "charges", "reason"];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([[keys, ...trades.map(t => keys.map(k => t[k]))].join("\n")], {type: "text/csv"}));
+  link.download = `backtest-${symbolShown}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+function setRange(years) {
+  const end = todayIST(), d = new Date(end);
+  d.setFullYear(d.getFullYear() - years);
+  el("bt-end").value = end;
+  el("bt-start").value = d.toISOString().slice(0, 10);
+}
+document.querySelectorAll("[data-years]").forEach(b => b.onclick = () => setRange(Number(b.dataset.years)));
+setRange(3);
+showRuns();
 </script>
 {% endblock %}
