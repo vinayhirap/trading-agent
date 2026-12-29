@@ -9,6 +9,8 @@ import pandas as pd
 import pytest
 
 import web.candles as candles
+from src.data import angel_candles
+from src.data.models import Interval
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = (ROOT / "web/templates/charts.html").read_text(encoding="utf-8")
@@ -94,6 +96,56 @@ def test_units(symbol, unit):
 def test_the_chart_library_only_gets_copies_of_the_candles():
     # it rewrites "YYYY-MM-DD" in place, which stopped daily and weekly candles updating
     assert not re.search(r"bars\.(setData\(rows\)|update\(last\))", PAGE)
+
+
+class Login:
+    """Stands in for the feed's login: rejects the token until it is renewed."""
+
+    def __init__(self, renews=True):
+        self.logins, self.renews, self._auth_token = 0, renews, "x"
+        self._smart_api = self.api(False)
+
+    def api(self, good):
+        rows = [["2026-12-24T00:00:00+05:30", 1, 2, 1, 2, 3]]
+        reply = {"status": True, "data": rows} if good else {"success": False, "errorCode": "AG8001", "data": ""}
+        return type("Api", (), {"getCandleData": lambda self, p: reply})()
+
+    def _authenticate(self):
+        self.logins += 1
+        self._smart_api = self.api(self.renews)
+        return True
+
+
+def use(monkeypatch, login):
+    import src.streaming.angel_one_ticker as feed
+    monkeypatch.setattr(feed, "angel_one_ticker", login)
+    monkeypatch.setattr(angel_candles, "_last_login", None)
+    monkeypatch.setattr(angel_candles, "MIN_GAP", 0)
+
+
+def test_an_expired_login_is_renewed_and_the_request_repeated(monkeypatch):
+    login = Login()
+    use(monkeypatch, login)
+    assert len(angel_candles.fetch("RELIANCE", Interval.D1, 5)) == 1 and login.logins == 1
+
+
+def test_a_login_that_stays_rejected_is_not_retried_again_and_again(monkeypatch):
+    login = Login(renews=False)
+    use(monkeypatch, login)
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match="expired"):
+            angel_candles.fetch("RELIANCE", Interval.D1, 5)
+    assert login.logins == 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
+@pytest.mark.parametrize("instrument,side", [("BUY PUT", "sell"), ("BUY CALL", "buy"), ("SELL", "sell"),
+                                             ("BUY", "buy"), ("HOLD", "hold")])
+def test_signal_colour(instrument, side):
+    shared = (ROOT / "web/static/js/app.js").read_text(encoding="utf-8")
+    body = re.search(r"^function verdict\(s\).*?^}", shared, re.M | re.S).group(0)
+    script = f"{body}\nconsole.log(verdict({{price: 1, recommended_instrument: {json.dumps(instrument)}}}).side)"
+    assert subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip() == side
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")

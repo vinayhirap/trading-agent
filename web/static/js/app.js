@@ -135,7 +135,8 @@ function mergeSignals(data) {
 function verdict(s) {
   if (!s || !s.price) return {text: "No signal", side: "none", score: null};
   const text = String(s.recommended_instrument || s.action || "HOLD").toUpperCase();
-  const side = /BUY|CALL/.test(text) ? "buy" : /SELL|PUT/.test(text) ? "sell" : "hold";
+  // bearish first: "BUY PUT" is a bet on a fall
+  const side = /SELL|PUT/.test(text) ? "sell" : /BUY|CALL/.test(text) ? "buy" : "hold";
   return {text, side, score: Math.round((s.confidence || 0) * 100)};
 }
 const chip = v => `<span class="chip ${v.side}">${esc(v.text)}</span>`;
