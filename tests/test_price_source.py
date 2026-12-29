@@ -50,3 +50,19 @@ def test_impossible_exchange_rate_is_ignored(monkeypatch):
     price_store.update("USDINR", 95.33)
     price_store.update("USDINR", 1.99, source="angel")
     assert price_store.get("USDINR", fallback=False) == 95.33
+
+
+def test_a_delayed_yahoo_bar_is_not_fresh():
+    from datetime import datetime, timedelta, timezone
+    import pandas as pd
+    from src.streaming.price_store import PriceStore
+    store = PriceStore()
+    bar = pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=15)
+    store.update("SBIN", 800.0, as_of=store._quote_time("SBIN", bar))
+    assert store.age_seconds("SBIN") > 800 and store.is_stale("SBIN")
+    store._yfinance_fallback = lambda s: 800.0               # the same number, no quote time
+    store.get("SBIN")
+    assert store.is_stale("SBIN")
+    assert store._quote_time("USDINR", bar) is None           # a shut currency market keeps its rate
+    store.update("SBIN", 801.0, as_of=datetime.now(timezone.utc) + timedelta(hours=1))
+    assert 0 <= store.age_seconds("SBIN") < 5

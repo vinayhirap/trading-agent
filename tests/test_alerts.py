@@ -287,3 +287,22 @@ def test_page_sends_alert_types_the_server_accepts():
     page = Path("web/templates/alerts.html").read_text(encoding="utf-8")
     options = re.search(r'id="a-type".*?</select>', page, re.S).group(0)
     assert set(re.findall(r'value="(\w+)"', options)) == set(pam.ALERT_TYPES)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_signal_switch_covers_nsp_and_tradingview(monkeypatch, tmp_path, enabled):
+    from src.alerts.telegram_sender import TelegramSender
+    from src.integrations.tradingview import send_with_retry
+    from src.nsp.nsp_signal_engine import NSPSignalEngine
+    monkeypatch.setattr(ds, "_PREFS_FILE", tmp_path / "prefs.json")
+    ds.NotificationPrefs.load().set("signal_alert", enabled)
+    monkeypatch.setenv("NSP_ALERTS", "1")
+    sent = []
+    monkeypatch.setattr(TelegramSender, "is_configured", True, raising=False)
+    monkeypatch.setattr(TelegramSender, "send_message", lambda self, text, *a, **k: sent.append(text) or True)
+    monkeypatch.setattr(TelegramSender, "send_once", lambda self, key, ttl, text: sent.append(text) or True)
+    engine = NSPSignalEngine.__new__(NSPSignalEngine)
+    engine.telegram = TelegramSender()
+    engine._alert("nsp", "k")
+    send_with_retry("tv")
+    assert len(sent) == (2 if enabled else 0)

@@ -16,3 +16,4 @@ Branch `chat/prices`. 26 Dec 2026. Linux, Python 3.12. Not run with a live Angel
 - High: ticks were matched by token number alone, although numbers repeat across exchanges. Now
   matched by (exchange, token). Likely cause of the bad value, not confirmed on a live feed.
 - The range check on rates comes from the other fix (3decaba).
+\n## 29 Dec 2026\n- Fixed (Medium): a delayed Yahoo 1-minute bar for NSE shares and indices was stamped with the fetch time,\n  so it counted as fresh. Age now runs from the bar. Without Angel One, a delayed feed now shows as stale.\n- Open: Single-symbol fallback lookups (`fast_info`) carry no quote time; a changed value counts as new.\n

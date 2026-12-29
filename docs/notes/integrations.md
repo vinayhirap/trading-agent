@@ -74,3 +74,4 @@ The Cloudflare quick tunnel connected (its address changes on every start).
 A real TradingView alert, Angel One holdings, funds and candles, the NIFTY 50 download, the dashboard page
 in a real browser on the owner's PC, the Pine snippet. Add `","product":"intraday` to the Pine message
 for intraday use.
+\n## 29 Dec 2026\n- TradingView bridge messages now obey the Signal Alerts switch. `report --telegram` still sends.\n

@@ -16,7 +16,7 @@ MCX Note:
   freely available proxy. MCX premium is typically 2-5% above COMEX.
 """
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from collections import deque
 from loguru import logger
 
@@ -210,8 +210,8 @@ class PriceStore:
         """"angel" for a broker price, "other" for anything else."""
         return self._sources.get(symbol.upper())
 
-    def update(self, symbol: str, price: float, source: str = "other"):
-        """Store RAW price — no conversion."""
+    def update(self, symbol: str, price: float, source: str = "other", as_of: datetime | None = None):
+        """Store RAW price — no conversion. as_of is when the quote was made, if that is known."""
         sym = symbol.upper()
         low, high = self.PLAUSIBLE_RATE.get(sym, (None, None))
         if low and not low <= price <= high:
@@ -227,7 +227,7 @@ class PriceStore:
                 return
             self._sources[sym]    = source
             self._prices[sym]     = price
-            self._timestamps[sym] = now
+            self._timestamps[sym] = min(as_of, now) if as_of else now
             if sym not in self._history:
                 self._history[sym] = deque(maxlen=self.MAX_HISTORY)
             self._history[sym].append((now, price))
@@ -272,7 +272,8 @@ class PriceStore:
                 if age > self.FALLBACK_REFRESH_SECONDS:
                     fresh = self._yfinance_fallback(sym)
                     if fresh:
-                        self.update(sym, fresh)
+                        # this lookup carries no quote time: the same number again is not newer
+                        self.update(sym, fresh, as_of=ts if fresh == price else None)
                         return fresh
             return price
 
@@ -403,7 +404,7 @@ class PriceStore:
                                     if col is not None and not col.empty:
                                         px = float(col.iloc[-1])
                                         if px > 0:
-                                            self.update(sym, px)
+                                            self.update(sym, px, as_of=self._quote_time(sym, col.index[-1]))
                                 except Exception:
                                     pass
                 except Exception:
@@ -416,6 +417,18 @@ class PriceStore:
             f"PriceStore: background refresh started "
             f"({interval_seconds}s, {len(symbols)} symbols)"
         )
+
+    @staticmethod
+    def _quote_time(symbol: str, bar_start) -> datetime | None:
+        """When a 1-minute NSE bar was current, so a delayed one is not counted as fresh.
+        Other markets keep the fetch time: a shut currency market's last rate is still the rate."""
+        from src.data.models import ALL_SYMBOLS, AssetClass
+        info = ALL_SYMBOLS.get(symbol)
+        if info and info.asset_class not in (AssetClass.EQUITY, AssetClass.INDEX):
+            return None
+        if getattr(bar_start, "tzinfo", None) is None:
+            return None
+        return bar_start.to_pydatetime().astimezone(timezone.utc) + timedelta(seconds=60)
 
     # ── yfinance fallback ─────────────────────────────────────────────────────
 

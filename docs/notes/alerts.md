@@ -41,9 +41,7 @@ Added: triggered and expired list with delivery result, "Set again", distance to
 is waiting, 365-day expiry, 50-alert limit.
 
 Open:
-- Medium (prices): a delayed fallback quote counts as fresh, because age is measured from the fetch.
-  Read in code, not reproduced. (An earlier line about `update_batch` was wrong: nothing calls it.)
-- Medium: NSP and TradingView messages ignore the page switches.
+- Fixed 29 Dec: delayed-quote freshness and the NSP / TradingView switches.
 - Added 28 Dec: pause, edit, day-change % (needs the Angel One previous close; NSE and MCX only).
 - No check for splits or bonuses.
 

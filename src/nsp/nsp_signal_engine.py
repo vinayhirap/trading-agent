@@ -47,6 +47,7 @@ from loguru import logger
 # -- Project imports ─────────────────────────────────────────────────────────
 from src.data.adapters.angel_one_adapter import AngelOneAdapter
 from src.data.models import Interval
+from src.alerts.daily_summary import NotificationPrefs
 from src.alerts.telegram_sender import TelegramSender
 from src.nsp.nsp_manager import nsp_manager
 
@@ -668,6 +669,8 @@ class NSPSignalEngine:
         if os.getenv("NSP_ALERTS") != "1":
             logger.info("NSP alert not sent (failed backtest; set NSP_ALERTS=1 for paper testing)")
             return
+        if not NotificationPrefs.load().is_enabled("signal_alert"):
+            return
         self.telegram.send_once(key, 86400, "PAPER ONLY: NSP failed its backtest.\n" + message)
 
     # -- Public tick (called by scheduler) ─────────────────────────────────
@@ -708,7 +711,8 @@ def _run_scheduler() -> None:
     engine = NSPSignalEngine()
 
     # restarts must not repeat this, and it is pointless when NSP alerts are off
-    if engine.telegram.is_configured and os.getenv("NSP_ALERTS") == "1":
+    if (engine.telegram.is_configured and os.getenv("NSP_ALERTS") == "1"
+            and NotificationPrefs.load().is_enabled("signal_alert")):
         active = nsp_manager.active_symbols()
         engine.telegram.send_once(
             f"nsp:started:{datetime.now(IST).date()}", 86400,
