@@ -100,6 +100,13 @@ async function runBacktest() {
 }
 
 let trades = [], symbolShown = "";
+function likelyRange(list) {
+  if (list.length < 2) return "—";
+  const mean = list.reduce((a, t) => a + t.pnl, 0) / list.length;
+  const sd = Math.sqrt(list.reduce((a, t) => a + (t.pnl - mean) ** 2, 0) / (list.length - 1));
+  const half = 2 * sd / Math.sqrt(list.length);
+  return `${money(mean - half)} to ${money(mean + half)}`;
+}
 function render(r, nifty, asked) {
   const from = r.equity_curve[0].date, to = r.equity_curve.at(-1).date;
   const beat = r.total_return > 0 && r.total_return > r.benchmark_return && nifty != null && r.total_return > nifty;
@@ -122,6 +129,8 @@ function render(r, nifty, asked) {
     ["Average loss", r.n_trades ? money(r.avg_loss) : "—"],
     ["Profit factor", r.n_trades && r.profit_factor == null ? "no losing trade" : n2(r.profit_factor)],
     ["Sharpe ratio", r.n_trades ? n2(r.sharpe_ratio) : "—"],
+    ["Result before charges", money(r.final_capital - r.initial_capital + r.total_charges)],
+    ["Average trade, rough 95% range", likelyRange(r.trades)],
     ["Total charges", `${money(r.total_charges)} (${(r.total_charges / r.initial_capital * 100).toFixed(1)}% of capital)`],
     ...Object.entries(why).map(([k, [count, pnl]]) => [`Exits: ${k.replace(/^SL_/, "STOP_LOSS_").replaceAll("_", " ").toLowerCase()}`, `${count}, net ${money(pnl)}`]),
   ];

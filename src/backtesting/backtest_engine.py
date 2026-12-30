@@ -105,6 +105,7 @@ class BacktestEngine:
             raise ValueError("Capital must be a positive number.")
         if not 0 < risk_per_trade <= 0.02:
             raise ValueError("Risk per trade must be above 0 and at most 2%.")
+        self.entry_rule      = None     # optional (day, signal, confidence) -> (signal, confidence)
         self.initial_capital = initial_capital
         self.risk_per_trade  = risk_per_trade
         self.atr_sl_mult     = atr_sl_mult
@@ -274,6 +275,8 @@ class BacktestEngine:
                 halted_days += 1
 
             signal, conf = self._signal(feat)
+            if self.entry_rule is not None and not position:
+                signal, conf = self.entry_rule(today, signal, conf)
             if position is None:
                 if not day_halted and "BUY" in signal and conf >= self.min_confidence:
                     pending = (signal, conf, float(feat.get("atr_14", price * 0.015)))

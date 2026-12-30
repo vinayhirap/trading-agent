@@ -8,3 +8,8 @@ forming candle used; page broke without the chart library. Low: trailing exits l
 
 Open: one symbol and one fixed rule, so no out-of-sample test; symbols are picked with hindsight;
 fills assume the stop or target price is available; no DP fee netting for same-day sells.
+
+## Many-share test
+`win\\backtest_universe.ps1` runs the same rule on the point-in-time NSE universe, two periods, against
+random entries. It needs `nse_sync.ps1` and `nse_universe.ps1` first. Limits: not a portfolio, no NIFTY 50
+comparison, no dividends, a delisted share is closed at its last price (optimistic).
