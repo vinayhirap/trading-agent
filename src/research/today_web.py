@@ -13,6 +13,7 @@ from loguru import logger
 from config.settings import settings
 from src.analysis.fii_dii_tracker import previous_trading_day
 from src.execution.paper_broker import PaperBroker
+from src.research import market_context
 from src.research import today as view
 from web.safety import SafeJSONResponse
 
@@ -55,6 +56,11 @@ def scan():
             _scan.update(running=True, error="")
             threading.Thread(target=run_scan, daemon=True).start()
     return {"ok": True, **_scan}
+
+
+@router.get("/context")
+def market_today():
+    return {"ok": True, "data": market_context.context()}
 
 
 @router.get("")

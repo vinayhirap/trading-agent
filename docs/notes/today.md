@@ -25,3 +25,12 @@
 
 ## Not tested
 A real scan (no Yahoo here), live Angel prices on the page, Windows.
+
+## 30 Dec 2026: market context (saves.md T6)
+"Market today" box: NIFTY, India VIX, one-day expected move, breadth, sectors, last FII/DII day. Context only.
+Source: NSE `allIndices`, via `GET /api/today/context`. Not run against NSE from the build machine:
+`python scripts/context_log.py --check`.
+
+`win\context_log.ps1` saves the 09:30 breadth reading to `data/context/`. Rule fixed before any data exists:
+after 60 readings, if NIFTY 500 advances exceed declines, does NIFTY close above its 09:31 level more often than
+on all days?

@@ -14,6 +14,7 @@
   </div>
 </div>
 <div id="td-msg" class="dim" aria-live="polite">Loading…</div>
+<div id="td-ctx"></div>
 <div id="td-out"></div>
 {% endblock %}
 {% block extra_js %}
@@ -95,6 +96,25 @@ function render(d) {
   $("td-out").innerHTML = html;
 }
 
+function renderContext(c) {
+  const pct = v => v === null ? "—" : `<span class="${tone(v)}">${signed(v, 2)}%</span>`;
+  let body = c.error ? `<p class="dn">${esc(c.error)}</p>` : `<div class="kpi-row">${
+    kpi("NIFTY 50", num(c.nifty.last), pct(c.nifty.change_pct))}${
+    kpi("India VIX", c.vix.last === null ? "—" : num(c.vix.last), pct(c.vix.change_pct))}${
+    kpi("Expected day move", c.move ? "±" + num(c.move.points) : "—", c.move ? `${num(c.move.low)} to ${num(c.move.high)}` : "")}${
+    Object.entries(c.breadth).map(([n, b]) => kpi(n + " up / down", `${b.advances} / ${b.declines}`, `${b.unchanged} unchanged`)).join("")}</div>`
+    + list([["Sector", "ui"], ["Today", "r"]], c.sectors.map(x => [esc(x.name), pct(x.change_pct)]));
+  const f = c.flows;
+  body += f ? `<p>FII ${signed(f.fii_net, 0)} Cr, DII ${signed(f.dii_net, 0)} Cr on ${esc(f.date)}. <a href="/fii-dii">History</a></p>`
+    : '<p class="dim">No FII/DII figures saved yet. Open the <a href="/fii-dii">FII/DII page</a>.</p>';
+  body += `<p class="dim">${c.error ? "" : `NSE ${esc(c.time)}, read ${esc(c.read_at)}. `}Context only, not a signal. The expected move is what India VIX implies from the previous close, not a limit.</p>`;
+  $("td-ctx").innerHTML = box("Market today", body);
+}
+async function loadContext() {
+  const res = await api("/api/today/context");
+  if (res.ok) renderContext(res.data);
+}
+
 async function load() {
   const res = await api("/api/today");
   if (!res.ok) { $("td-msg").textContent = res.error || "The server did not answer"; return; }
@@ -108,6 +128,8 @@ async function load() {
 $("td-scan").onclick = async () => { $("td-scan").disabled = true; await api("/api/today/scan", "POST"); await load(); };
 load();
 every(10000, load);
+loadContext();
+every(60000, loadContext);
 }
 </script>
 {% endblock %}

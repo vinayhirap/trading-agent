@@ -75,3 +75,6 @@ data/alert_history.json
 
 # Option chain snapshots
 data/options/
+
+# Morning breadth readings
+data/context/
