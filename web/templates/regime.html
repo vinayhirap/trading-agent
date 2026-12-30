@@ -11,6 +11,13 @@
 .rg-scroll table{width:100%;border-collapse:collapse}
 .rg-scroll tr.on td{background:var(--bg-3);font-weight:600}
 .rg-note{color:var(--txt-2);font-size:13px}
+.rg-line{display:flex;height:26px;border-radius:var(--r-sm);overflow:hidden}
+.rg-line span{flex:1 1 0;min-width:0}
+.rg-BULL_TREND{background:var(--green)}.rg-BEAR_TREND{background:var(--red)}
+.rg-RANGING_HIGH{background:var(--gold)}.rg-RANGING_LOW{background:var(--border-2)}
+.rg-key{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 0;font-size:12px;color:var(--txt-2)}
+.rg-key i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.rg-scroll th.num,.rg-scroll td.num{text-align:right;font-variant-numeric:tabular-nums}
 {% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Market regime</div>
@@ -33,14 +40,29 @@
 <script>
 let asked = "";
 const items = list => list.length ? `<ul>${list.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : `<span class="dim">Nothing</span>`;
-function paint(r) {
+const NAMES = {BULL_TREND: "Bull trend", BEAR_TREND: "Bear trend", RANGING_HIGH: "Ranging high", RANGING_LOW: "Ranging low"};
+const movePct = v => v === null || v === undefined ? "—" : (v > 0 ? "+" : "") + num(v, 2) + "%";
+const share = v => v === null || v === undefined ? "—" : num(v, 0) + "%";
+function history(h) {
+  if (!h) return `<div class="card rg-top rg-note">Not enough candles for a history.</div>`;
+  const cells = after => `<td class="num">${movePct(after["5"].median_pct)}</td><td class="num">${share(after["5"].rose_pct)}</td><td class="num">${movePct(after["20"].median_pct)}</td><td class="num">${share(after["20"].rose_pct)}</td>`;
+  const rows = h.rows.map(r => `<tr><td>${NAMES[r.regime]}${r.days && r.spells < 20 ? ' <span class="dim">(too few spells to judge)</span>' : ""}</td><td class="num">${r.days}</td><td class="num">${r.spells}</td>${cells(r.after)}</tr>`).join("");
+  return `<div class="card rg-top"><div class="card-hd">The last ${h.timeline.length} sessions</div>
+      <div class="rg-line" role="img" aria-label="Regime label for each of the last ${h.timeline.length} sessions">${h.timeline.map(([d, l]) => `<span class="rg-${esc(l)}" title="${esc(d)}: ${NAMES[l]}"></span>`).join("")}</div>
+      <div class="rg-key">${Object.entries(NAMES).map(([k, v]) => `<span><i class="rg-${k}"></i>${v}</span>`).join("")}<span>${esc(h.timeline[0][0])} to ${esc(h.as_of)}, oldest on the left</span></div></div>
+    <div class="card rg-top"><div class="card-hd">What price did next, ${esc(h.from)} to ${esc(h.to)}</div>
+      <div class="rg-scroll"><table><thead><tr><th scope="col">Label that day</th><th scope="col" class="num">Days</th><th scope="col" class="num">Spells</th><th scope="col" class="num">Middle move, 5 days</th><th scope="col" class="num">Rose, 5 days</th><th scope="col" class="num">Middle move, 20 days</th><th scope="col" class="num">Rose, 20 days</th></tr></thead>
+        <tbody>${rows}<tr><td><b>All days</b></td><td class="num">${h.all_days["5"].days}</td><td class="num">—</td>${cells(h.all_days)}</tr></tbody></table></div>
+      <p class="rg-note">Measured from the next day's close. A label tells you something only if its row is clearly different from All days. Nearby days overlap, so count spells, not days. No costs are included, and this is not a backtest.</p></div>`;
+}
+function paint(r, h) {
   const f = r.features, tone = r.regime === "BULL_TREND" ? "up" : r.regime === "BEAR_TREND" ? "dn" : "";
   const kpis = [["ADX 14 (trend strength)", num(f.adx, 1)], ["RSI 14", num(f.rsi_14, 1)],
     ["Volatility (ATR against its 20-day average)", num(f.atr_ratio, 2) + "×"], ["Rule score (not a probability)", num(r.confidence * 100, 0) + " of 100"]];
-  $("out").innerHTML = `<div class="card rg-top"><div class="rg-name ${tone}">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div><div class="rg-note">Suggested size factor ${num(r.size_multiplier)}×, for information only: no order uses it.</div></div>
+  $("out").innerHTML = `<div class="card rg-top"><div class="rg-name ${tone}">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div>${h ? `<div class="rg-note">Candle of ${esc(h.as_of)}${h.unfinished ? " (today, still forming)" : ""}. This label has held for ${h.sessions_in_row} session${h.sessions_in_row === 1 ? "" : "s"}, since ${esc(h.since)}.</div>` : ""}<div class="rg-note">Suggested size factor ${num(r.size_multiplier)}×, for information only: no order uses it.</div></div>
     <div class="rg-cards">${kpis.map(([k, v]) => `<div class="kpi"><div class="kpi-lbl">${k}</div><div class="kpi-val">${v}</div></div>`).join("")}</div>
     <div class="rg-two"><div class="card"><div class="card-hd">Supports this label</div>${items(r.supporting)}</div>
-      <div class="card"><div class="card-hd">Does not fit it</div>${items(r.conflicting)}</div></div>`;
+      <div class="card"><div class="card-hd">Does not fit it</div>${items(r.conflicting)}</div></div>` + history(h);
 }
 const mark = name => document.querySelectorAll("tr[data-regime]").forEach(t => t.classList.toggle("on", t.dataset.regime === name));
 async function load() {
@@ -54,7 +76,7 @@ async function load() {
     $("rg-retry").onclick = load;
     return;
   }
-  paint(d.regime);
+  paint(d.regime, d.history);
   mark(d.regime.regime);
 }
 $("reg-sym").onchange = load;

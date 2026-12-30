@@ -1238,6 +1238,7 @@ async def api_options_oi(symbol: str = "NIFTY50"):
 @api.get("/regime")
 def api_regime(symbol: str = "NIFTY50"):
     try:
+        from src.analysis import regime_history
         from src.analysis.regime_detector import RegimeDetector
         from src.data.manager import DataManager
         from src.data.models import Interval
@@ -1247,12 +1248,13 @@ def api_regime(symbol: str = "NIFTY50"):
         fe = FeatureEngine()
         rd = RegimeDetector()
 
-        df = dm.get_ohlcv(symbol, Interval.D1, days_back=120)
+        df = dm.get_ohlcv(symbol, Interval.D1, days_back=regime_history.DAYS_BACK)
         feats  = fe.build(df, drop_na=False)
         result = rd.detect(feats.iloc[-1])   # detect() takes pd.Series
 
         return {
             "ok": True,
+            "history": regime_history.summarise(feats),
             "regime": {
                 "regime":           result.regime.value,
                 "confidence":       result.confidence,
@@ -1261,13 +1263,6 @@ def api_regime(symbol: str = "NIFTY50"):
                 "size_multiplier":  result.size_multiplier,
                 "strategy":         result.strategy,
                 "description":      result.description,
-                "method":           "HMM+Rule" if result.confidence > 0.7 else "Rule-based",
-                "trade_verdict":    (
-                    "TRADE LONG"  if result.regime.value == "BULL_TREND"  else
-                    "TRADE SHORT" if result.regime.value == "BEAR_TREND"  else
-                    "MEAN REVERT" if result.regime.value == "RANGING_LOW" else
-                    "REDUCE SIZE"
-                ),
                 "features": {
                     "adx":      result.adx,
                     "atr_ratio":result.atr_ratio,
