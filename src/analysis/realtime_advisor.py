@@ -581,7 +581,7 @@ class RealtimeAdvisorService:
         # change per symbol to avoid flooding the DB every 30s
         try:
             from src.analysis.learning_engine_v2 import price_to_record
-            prior = float(df["close"].iloc[-2])           # last row may itself carry the live price
+            prior = float(candles["close"].iloc[-2])      # the last row may itself carry the live price
             entry = price_to_record(price_store.get(symbol, fallback=False), price_store.age_seconds(symbol),
                                     prior, self._get_asset_class(symbol))
             if action != "HOLD" and market_open_for(symbol) and entry:
