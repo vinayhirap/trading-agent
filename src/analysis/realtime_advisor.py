@@ -580,7 +580,11 @@ class RealtimeAdvisorService:
         # Only record actionable signals (not HOLD) and throttle to once per signal
         # change per symbol to avoid flooding the DB every 30s
         try:
-            if action != "HOLD" and market_open_for(symbol):
+            from src.analysis.learning_engine_v2 import price_to_record
+            prior = float(df["close"].iloc[-2])           # last row may itself carry the live price
+            entry = price_to_record(price_store.get(symbol, fallback=False), price_store.age_seconds(symbol),
+                                    prior, self._get_asset_class(symbol))
+            if action != "HOLD" and market_open_for(symbol) and entry:
                 prev = getattr(self, "_last_recorded_bias", {})
                 prev_bias = prev.get(symbol, {}).get("bias")
                 prev_conf = prev.get(symbol, {}).get("conf", 0)
@@ -595,7 +599,7 @@ class RealtimeAdvisorService:
                         confidence   = round(final_conf, 3),
                         asset_class  = self._get_asset_class(symbol),
                         regime       = regime or "UNKNOWN",
-                        entry_price  = round(close, 2),
+                        entry_price  = round(entry, 2),
                         horizon_bars = 5,
                     )
                     le.check_and_resolve_all()

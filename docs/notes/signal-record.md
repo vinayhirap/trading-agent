@@ -6,3 +6,6 @@ calculator input reset every minute, unescaped values (Medium). Added: average m
 waiting list. Raw records are never deleted.
 Open: web/main.py (shared) still sends the unused `ev`, `recent`, `pending`; accuracy is before charges; MCX signals have
 no rupee price history here so stay waiting; weights learned from outcomes are not read by anything.
+Entry price (30 Dec): the advisor stored the live price with no age or sanity check (High). Now stored only if under
+2 minutes old and within 8% (index) or 15% of the previous close; scoring applies the same limit to old entries.
+Open: the price shown on the advice card is still unchecked; cause of the NIFTYIT and GOLD values not identified.

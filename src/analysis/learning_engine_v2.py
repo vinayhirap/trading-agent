@@ -63,6 +63,18 @@ def _day(ts) -> object:
     return (datetime.fromisoformat(ts) + IST).date()
 
 
+def plausible(price: float, close: float, asset_class: str) -> bool:
+    """Is a price believable beside the daily close? An index rarely moves 8% in a day."""
+    return price > 0 and close > 0 and abs(price / close - 1) <= (0.08 if asset_class == "index" else 0.15)
+
+
+def price_to_record(live, age, last_close: float, asset_class: str):
+    """The entry price to store, or None when the live price is old, missing or out of line."""
+    if age is None or age > 120 or not live or not plausible(live, last_close, asset_class):
+        return None
+    return float(live)
+
+
 def first_per_day(preds: list) -> list:
     """The advisor records a signal again after a restart or a confidence change: count the first of each day."""
     seen = {}
@@ -232,8 +244,8 @@ class LearningEngineV2:
                     h = p["horizon_bars"]
                     if not len(before) or len(after) < h:
                         continue
-                    # a source in other units (MCX rupees against a dollar future) cannot score this
-                    if abs(before.iloc[-1] / p["entry_price"] - 1) > 0.25:
+                    # a wrong stored price, or a source in other units (MCX rupees, dollar future): leave unscored
+                    if not plausible(p["entry_price"], float(before.iloc[-1]), p["asset_class"]):
                         unpriced.append(symbol)
                         continue
                     resolved += self.resolve(p["id"], float(after.iloc[h - 1]) / p["entry_price"] - 1)
