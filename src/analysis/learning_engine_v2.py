@@ -26,6 +26,9 @@ Integration:
   - PredictionEngine reads feature importance to prioritise signals
 """
 import json
+import os
+import threading
+import time
 import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -50,6 +53,23 @@ DEFAULT_ASSET_TRUST = {
     "crypto":   1.0,
     "options":  0.8,
 }
+
+_LOCK = threading.RLock()          # one writer at a time; every change re-reads the file first
+_resolver = {"last": 0.0}
+IST = timedelta(hours=5, minutes=30)
+
+
+def _day(ts) -> object:
+    return (datetime.fromisoformat(ts) + IST).date()
+
+
+def first_per_day(preds: list) -> list:
+    """The advisor records a signal again after a restart or a confidence change: count the first of each day."""
+    seen = {}
+    for p in sorted(preds, key=lambda x: x["timestamp"]):
+        seen.setdefault((p["symbol"], p["signal"], _day(p["timestamp"])), p)
+    return list(seen.values())
+
 
 MIN_SAMPLES_TO_ADJUST = 10   # need this many resolved predictions before adjusting
 MAX_WEIGHT             = 0.70
@@ -108,7 +128,9 @@ class LearningEngineV2:
     ) -> str:
         """Record a new prediction. Returns prediction ID."""
         pid = str(uuid.uuid4())[:12]
-        self._db["predictions"].append({
+        with _LOCK:
+            self._db = self._load()
+            self._db["predictions"].append({
             "id":           pid,
             "symbol":       symbol,
             "signal":       signal,
@@ -124,8 +146,8 @@ class LearningEngineV2:
             "actual_return":None,
             "resolved_at":  None,
             "extra":        extra or {},
-        })
-        self._save()
+            })
+            self._save()
         return pid
 
     def resolve(self, pid: str, actual_return: float) -> bool:
@@ -133,6 +155,14 @@ class LearningEngineV2:
         Resolve a prediction with the actual outcome.
         actual_return: price change as fraction (0.02 = +2%)
         """
+        _LOCK.acquire()
+        try:
+            self._db = self._load()
+            return self._resolve_locked(pid, actual_return)
+        finally:
+            _LOCK.release()
+
+    def _resolve_locked(self, pid: str, actual_return: float) -> bool:
         for p in self._db["predictions"]:
             if p["id"] == pid and not p["resolved"]:
                 signal = p["signal"]
@@ -174,45 +204,52 @@ class LearningEngineV2:
         return count
 
     def check_and_resolve_all(self, dm=None) -> int:
-        """
-        Auto-resolve pending predictions using current prices.
-        Compares entry_price to current price to compute return.
-        """
+        """Score each signal at the close of its horizon_bars-th trading day, never at today's price."""
         if dm is None:
             try:
                 from src.data.manager import DataManager
                 dm = DataManager()
-            except Exception:
+            except Exception as e:
+                logger.warning(f"LearningEngineV2: no price source, nothing scored: {e}")
                 return 0
+        import pandas as pd
+        today = (datetime.now(timezone.utc) + IST).date()
+        waiting = {}
+        for p in self._load()["predictions"]:
+            if not p["resolved"] and p.get("entry_price", 0) > 0 and _day(p["timestamp"]) < today:
+                waiting.setdefault(p["symbol"], []).append(p)
 
-        resolved = 0
-        pending  = [
-            p for p in self._db["predictions"]
-            if not p["resolved"] and p.get("entry_price", 0) > 0
-        ]
-
-        for p in pending:
+        resolved, unpriced = 0, []
+        for symbol, preds in waiting.items():
             try:
-                age_bars = (
-                    datetime.now(timezone.utc) -
-                    datetime.fromisoformat(p["timestamp"])
-                ).days
-                if age_bars < p["horizon_bars"]:
-                    continue   # not yet time to resolve
-
-                current_price = dm.get_latest_price(p["symbol"])
-                if not current_price:
-                    continue
-
-                ret = (current_price - p["entry_price"]) / p["entry_price"]
-                self.resolve(p["id"], ret)
-                resolved += 1
-            except Exception:
-                continue
-
-        if resolved:
-            logger.info(f"LearningEngineV2: auto-resolved {resolved} predictions")
+                age = (today - min(_day(p["timestamp"]) for p in preds)).days
+                close = dm.get_ohlcv(symbol, days_back=age + 20)["close"].dropna()
+                days = (pd.DatetimeIndex(close.index) + IST).date
+                for p in preds:
+                    start = _day(p["timestamp"])
+                    before = close[days <= start]
+                    after = close[(days > start) & (days < today)]       # finished days only
+                    h = p["horizon_bars"]
+                    if not len(before) or len(after) < h:
+                        continue
+                    # a source in other units (MCX rupees against a dollar future) cannot score this
+                    if abs(before.iloc[-1] / p["entry_price"] - 1) > 0.25:
+                        unpriced.append(symbol)
+                        continue
+                    resolved += self.resolve(p["id"], float(after.iloc[h - 1]) / p["entry_price"] - 1)
+            except Exception as e:
+                unpriced.append(symbol)
+                logger.debug(f"LearningEngineV2: {symbol} not scored: {e}")
+        if resolved or unpriced:
+            logger.info(f"LearningEngineV2: scored {resolved}; no usable price for {sorted(set(unpriced))}")
         return resolved
+
+    def resolve_in_background(self):
+        """At most every 15 minutes, so opening the page scores what is due without waiting for prices."""
+        if time.time() - _resolver["last"] < 900:
+            return
+        _resolver["last"] = time.time()
+        threading.Thread(target=self.check_and_resolve_all, daemon=True).start()
 
     def get_component_weights(self) -> dict:
         """Get current component weights for hybrid engine."""
@@ -224,16 +261,29 @@ class LearningEngineV2:
 
     def get_accuracy_stats(self, symbol: str = None, asset_class: str = None) -> dict:
         """Compute accuracy statistics, optionally filtered."""
-        preds = [
-            p for p in self._db["predictions"] if p["resolved"]
-        ]
+        if not symbol and not asset_class:
+            self.resolve_in_background()
+        rows = first_per_day(self._db["predictions"])
         if symbol:
-            preds = [p for p in preds if p["symbol"] == symbol]
+            rows = [p for p in rows if p["symbol"] == symbol]
         if asset_class:
-            preds = [p for p in preds if p["asset_class"] == asset_class]
+            rows = [p for p in rows if p["asset_class"] == asset_class]
+        preds = [p for p in rows if p["resolved"]]
+        newest = sorted(rows, key=lambda p: p["timestamp"], reverse=True)
+        counts = {"recorded": len(rows), "waiting": len(rows) - len(preds),
+                  "repeats": 0 if symbol or asset_class else len(self._db["predictions"]) - len(rows),
+                  "recent": [p for p in newest if p["resolved"]][:20],
+                  "open": [p for p in newest if not p["resolved"]][:20]}
 
         if not preds:
-            return {"total": 0, "accuracy": 0.0, "by_signal": {}, "by_regime": {}}
+            return {"total": 0, "accuracy": 0.0, "by_signal": {}, "by_regime": {}, **counts}
+
+        # return in the signal's direction, before charges
+        moves = [-p["actual_return"] if "SELL" in p["signal"] else p["actual_return"]
+                 for p in preds if p["signal"] != "HOLD"]
+        lost = -sum(m for m in moves if m < 0)
+        counts["avg_move"] = sum(moves) / len(moves) if moves else None
+        counts["profit_factor"] = round(sum(m for m in moves if m > 0) / lost, 2) if lost else None
 
         n_total   = len(preds)
         n_correct = sum(1 for p in preds if p["outcome"] == "CORRECT")
@@ -279,6 +329,7 @@ class LearningEngineV2:
             "errors":       errors,
             "weights":      self.get_component_weights(),
             "asset_trust":  dict(self._db["asset_trust"]),
+            **counts,
         }
 
     def get_misclassification_report(self) -> list[dict]:
@@ -427,10 +478,11 @@ class LearningEngineV2:
         Groups predictions by confidence bucket and measures accuracy.
         """
         buckets = {
+            "under 50%": (0.0, 0.50),
             "50-60%": (0.50, 0.60),
             "60-70%": (0.60, 0.70),
             "70-80%": (0.70, 0.80),
-            "80%+":   (0.80, 1.00),
+            "80%+":   (0.80, 1.01),
         }
         calibration = {}
         for label, (lo, hi) in buckets.items():
@@ -486,7 +538,9 @@ class LearningEngineV2:
                 data.setdefault("predictions",       [])
                 return data
             except Exception as e:
-                logger.warning(f"LearningV2: corrupt store, resetting — {e}")
+                backup = STORE_PATH.with_name(f"{STORE_PATH.stem}.corrupt-{int(time.time())}.json")
+                os.replace(STORE_PATH, backup)          # never overwrite a record we could not read
+                logger.error(f"LearningV2: unreadable store kept as {backup.name}: {e}")
 
         return {
             "component_weights": dict(DEFAULT_COMPONENT_WEIGHTS),
@@ -497,8 +551,10 @@ class LearningEngineV2:
 
     def _save(self):
         try:
-            with open(STORE_PATH, "w") as f:
-                json.dump(self._db, f, indent=2, default=str)
+            tmp = STORE_PATH.with_name(STORE_PATH.name + ".tmp")
+            with _LOCK:
+                tmp.write_text(json.dumps(self._db, indent=2, default=str), encoding="utf-8")
+                os.replace(tmp, STORE_PATH)
         except Exception as e:
             logger.error(f"LearningV2 save failed: {e}")
 
