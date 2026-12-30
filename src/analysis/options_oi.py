@@ -1,45 +1,15 @@
-# trading-agent/src/analysis/options_oi.py
 """
-NSE Options OI Analysis — PCR + Max Pain + OI Buildup
+NSE option chain: put-call ratio, max pain and open interest by strike.
+Context only. None of these has a tested direction.
 
-Why options data matters:
-  - Options writers (market makers, institutions) are almost always right
-  - Heavy call writing at a strike = resistance wall (price won't cross easily)
-  - Heavy put writing at a strike = support floor (price won't fall below easily)
-  - PCR > 1.3 = too many puts = contrarian bullish (put writers will defend)
-  - PCR < 0.7 = too many calls = contrarian bearish (call writers will cap rally)
-  - Max Pain = strike where maximum options expire worthless = magnet for price
-
-Data source:
-  NSE options chain API (free, public):
-  https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY
-  https://www.nseindia.com/api/option-chain-indices?symbol=BANKNIFTY
-
-This is the same data displayed on NSE website — completely free.
-
-Key signals:
-  1. PCR (Put-Call Ratio) — sentiment gauge
-  2. Max Pain — price magnet at expiry
-  3. OI Buildup — where new positions are being added
-  4. IV (Implied Volatility) — expected move size
-  5. Change in OI — which strikes are being added/unwound
-
-Usage:
-    from src.analysis.options_oi import OptionsOIAnalyzer
-    analyzer = OptionsOIAnalyzer()
-    chain = analyzer.get_chain("NIFTY")
-    signal = analyzer.get_signal("NIFTY")
-
-Wire into app.py:
-    elif page == "📊 Options OI":
-        from src.analysis.options_oi import render_options_oi_page
-        render_options_oi_page()
+NSE retired /api/option-chain-indices. The expiry list now comes from
+option-chain-contract-info and the chain from option-chain-v3.
 """
 from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 import requests
@@ -47,8 +17,8 @@ from loguru import logger
 
 ROOT      = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / "data" / "cache" / "options_oi"
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
-CACHE_TTL_MIN = 5   # options data is time-sensitive — refresh every 5 minutes
+CACHE_TTL_MIN = 5   # options data is time-sensitive
+BASE = "https://www.nseindia.com"
 
 
 # ── Data models ───────────────────────────────────────────────────────────────
@@ -88,7 +58,7 @@ class OptionsChain:
 
     @property
     def pcr(self) -> float:
-        """Put-Call Ratio by OI. >1 = more puts = bearish sentiment."""
+        """Put OI / call OI. It does not say who opened the positions, so it has no direction."""
         if self.total_call_oi == 0:
             return 1.0
         return round(self.total_put_oi / self.total_call_oi, 3)
@@ -156,23 +126,6 @@ class OptionsChain:
         return 0.0
 
 
-@dataclass
-class OptionsSignal:
-    symbol:          str
-    spot:            float
-    pcr:             float
-    max_pain:        float
-    max_pain_gap_pct:float   # % gap between spot and max pain
-    pcr_signal:      str     # BULLISH / BEARISH / NEUTRAL
-    oi_buildup:      str
-    resistance:      list[float]
-    support:         list[float]
-    expected_move:   float
-    verdict:         str     # overall verdict
-    confidence:      float
-    reasoning:       list[str]
-
-
 # ── Options Analyzer ──────────────────────────────────────────────────────────
 
 class OptionsOIAnalyzer:
@@ -185,8 +138,8 @@ class OptionsOIAnalyzer:
                            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept":          "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Referer":         "https://www.nseindia.com/",
+        "Accept-Encoding": "gzip, deflate",
+        "Referer":         "https://www.nseindia.com/option-chain",
         "Connection":      "keep-alive",
     }
 
@@ -211,225 +164,98 @@ class OptionsOIAnalyzer:
         force_refresh:bool = False,
     ) -> Optional[OptionsChain]:
         """
-        Fetch options chain from NSE.
-        n_strikes: number of strikes each side of ATM
-        expiry_index: 0=nearest, 1=next, 2=monthly
+        n_strikes: number of strikes each side of ATM. expiry_index: 0 = nearest, 1 = next.
+        Returns None when NSE cannot be read: an old chain is never passed off as current.
         """
-        nse_sym  = self.SYMBOL_MAP.get(symbol.upper(), symbol.upper())
-        cache_key = CACHE_DIR / f"chain_{nse_sym}_{expiry_index}.json"
+        nse_sym = self.SYMBOL_MAP.get(symbol.upper(), symbol.upper())
+        cache = CACHE_DIR / f"v3_{nse_sym}_{expiry_index}.json"
 
-        # Check cache
-        if not force_refresh and cache_key.exists():
-            age_min = (time.time() - cache_key.stat().st_mtime) / 60
-            if age_min < CACHE_TTL_MIN:
-                try:
-                    return self._parse_cached(cache_key, nse_sym, n_strikes, expiry_index)
-                except Exception:
-                    pass
-
-        # Fetch from NSE
-        raw = self._fetch_nse(nse_sym)
-        if raw:
+        if not force_refresh and cache.exists() and time.time() - cache.stat().st_mtime < CACHE_TTL_MIN * 60:
             try:
-                cache_key.write_text(json.dumps(raw))
-            except Exception:
-                pass
-            return self._parse_chain(raw, nse_sym, n_strikes, expiry_index)
-
-        # Angel One fallback when NSE blocked
-        angel_raw = self._fetch_angel_one(nse_sym)
-        if angel_raw:
-            try:
-                cache_key.write_text(json.dumps(angel_raw))
-            except Exception:
-                pass
-            return self._parse_chain(angel_raw, nse_sym, n_strikes, expiry_index)
-
-        # Stale cache last resort
-        if cache_key.exists():
-            try:
-                logger.info("Options: using stale cache for " + nse_sym)
-                return self._parse_cached(cache_key, nse_sym, n_strikes, expiry_index)
+                return self._parse_chain(json.loads(cache.read_text()), nse_sym, n_strikes)
             except Exception:
                 pass
 
-        return None
-
-    def get_signal(self, symbol: str) -> Optional[OptionsSignal]:
-        """
-        High-level signal from options chain analysis.
-        Returns None if data unavailable.
-        """
-        chain = self.get_chain(symbol)
-        if not chain:
+        raw = self._fetch_nse(nse_sym, expiry_index)
+        if not raw:
             return None
-        return self._compute_signal(chain)
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(raw))
+        except OSError:
+            pass
+        return self._parse_chain(raw, nse_sym, n_strikes)
 
     # ── NSE fetch ─────────────────────────────────────────────────────────────
 
-    def _fetch_nse(self, nse_sym: str) -> Optional[dict]:
-        try:
-            # Refresh cookies first
+    def _get_json(self, url: str) -> Optional[dict]:
+        """One API call, renewing NSE's cookies once if it is refused."""
+        for _ in range(2):
             if not self._cookie_refreshed:
-                self._session.get("https://www.nseindia.com", timeout=10)
-                time.sleep(0.5)
+                self._session.get(BASE, timeout=10)
+                self._session.get(f"{BASE}/option-chain", timeout=10)
                 self._cookie_refreshed = True
-
-            url  = f"https://www.nseindia.com/api/option-chain-indices?symbol={nse_sym}"
             resp = self._session.get(url, timeout=15)
-
             if resp.status_code == 200:
-                data = resp.json()
-                if data.get("records"):
-                    logger.info(f"Options chain fetched: {nse_sym}")
-                    return data
-            elif resp.status_code == 401:
-                # Cookie expired — refresh
-                self._cookie_refreshed = False
-                self._session.get("https://www.nseindia.com", timeout=10)
-                time.sleep(1)
-                resp = self._session.get(url, timeout=15)
-                if resp.status_code == 200:
-                    return resp.json()
-
-            # 404 is normal outside NSE market hours (9:15–15:30 IST)
-            if resp.status_code == 404:
-                logger.debug(f"NSE options chain 404 for {nse_sym} — expected outside market hours")
-            else:
-                logger.warning(f"NSE options chain returned {resp.status_code}")
-
-        except requests.exceptions.Timeout:
-            logger.warning(f"Options chain timeout for {nse_sym}")
-        except Exception as e:
-            logger.warning(f"Options chain fetch failed: {e}")
-
+                return resp.json()
+            if resp.status_code not in (401, 403):
+                break
+            self._cookie_refreshed = False
+        logger.warning(f"NSE option chain returned {resp.status_code}")
         return None
 
-
-    # ── Angel One options fallback (P4-D) ────────────────────────────────────
-
-    def _fetch_angel_one(self, nse_sym):
-        """Fetch options chain from Angel One SmartAPI when NSE is unavailable."""
+    def _fetch_nse(self, nse_sym: str, expiry_index: int = 0) -> Optional[dict]:
         try:
-            from src.streaming.angel_one_ticker import angel_one_ticker
-            obj = getattr(angel_one_ticker, "_smart_api", None)
-            if obj is None:
+            info = self._get_json(f"{BASE}/api/option-chain-contract-info?symbol={nse_sym}") or {}
+            today = date.today()
+            expiries = sorted(
+                (e for e in info.get("expiryDates", []) if datetime.strptime(e, "%d-%b-%Y").date() >= today),
+                key=lambda e: datetime.strptime(e, "%d-%b-%Y"))
+            if expiry_index >= len(expiries):
                 return None
-            # Angel One SmartAPI: use getOptionChainData or optionData
-            # Try multiple method names as API version varies
-            resp = None
-            for method_name in ("optionData", "getOptionChainData", "option_chain_data"):
-                if hasattr(obj, method_name):
-                    try:
-                        resp = getattr(obj, method_name)({
-                            "name": nse_sym, "expirytype": "NEAR",
-                            "strikecount": "20", "sessiontype": "FUT",
-                        })
-                        break
-                    except Exception:
-                        continue
-
-            if not resp or resp.get("status") is False:
+            expiry = expiries[expiry_index]
+            body = self._get_json(f"{BASE}/api/option-chain-v3?type=Indices&symbol={nse_sym}&expiry={expiry}") or {}
+            records = body.get("records") or {}
+            if not records.get("data"):
                 return None
-            data = resp.get("data", {})
-            if not data:
-                return None
-            spot         = float(data.get("underlyingValue", 0))
-            records_list = []
-            for row in data.get("optionGreeksData", []):
-                ce = row.get("CE", {})
-                pe = row.get("PE", {})
-                records_list.append({
-                    "strikePrice": float(row.get("strikePrice", 0)),
-                    "expiryDate":  row.get("expiryDate", ""),
-                    "CE": {
-                        "openInterest":         int(ce.get("openInterest", 0)),
-                        "changeinOpenInterest": int(ce.get("changeInOI", 0)),
-                        "lastPrice":            float(ce.get("ltp", 0)),
-                        "impliedVolatility":    float(ce.get("iv", 0)),
-                        "totalBuyQuantity":     int(ce.get("bidQty", 0)),
-                        "totalSellQuantity":    int(ce.get("askQty", 0)),
-                        "change":               float(ce.get("change", 0)),
-                    },
-                    "PE": {
-                        "openInterest":         int(pe.get("openInterest", 0)),
-                        "changeinOpenInterest": int(pe.get("changeInOI", 0)),
-                        "lastPrice":            float(pe.get("ltp", 0)),
-                        "impliedVolatility":    float(pe.get("iv", 0)),
-                        "totalBuyQuantity":     int(pe.get("bidQty", 0)),
-                        "totalSellQuantity":    int(pe.get("askQty", 0)),
-                        "change":               float(pe.get("change", 0)),
-                    },
-                })
-            if not records_list:
-                return None
-            expiries = sorted(set(r["expiryDate"] for r in records_list))
-            nse_fmt  = {"records": {
-                "underlyingValue": spot,
-                "expiryDates":     expiries,
-                "data":            records_list,
-            }}
-            logger.info("Options/Angel One: " + nse_sym + " " + str(len(records_list)) + " strikes")
-            return nse_fmt
+            return {"records": records, "expiry": expiry, "fetched_at": datetime.now().isoformat(timespec="seconds")}
         except Exception as e:
-            logger.debug("Angel One options failed (" + nse_sym + "): " + str(e))
+            logger.warning(f"Option chain fetch failed for {nse_sym}: {e}")
             return None
 
     # ── Parsing ───────────────────────────────────────────────────────────────
 
-    def _parse_cached(self, path: Path, symbol: str, n_strikes: int, expiry_index: int) -> OptionsChain:
-        raw = json.loads(path.read_text())
-        return self._parse_chain(raw, symbol, n_strikes, expiry_index)
-
-    def _parse_chain(
-        self, raw: dict, symbol: str, n_strikes: int, expiry_index: int
-    ) -> Optional[OptionsChain]:
+    def _parse_chain(self, raw: dict, symbol: str, n_strikes: int) -> Optional[OptionsChain]:
         try:
-            records = raw.get("records", {})
-            data    = records.get("data", [])
-            if not data:
-                return None
+            records = raw["records"]
+            expiry = raw["expiry"]
 
-            # Spot price
-            spot = float(records.get("underlyingValue", 0))
-            if spot <= 0:
-                # Try to extract from data
-                for item in data[:5]:
-                    ce = item.get("CE", {})
-                    if ce.get("underlyingValue"):
-                        spot = float(ce["underlyingValue"])
-                        break
+            def _strike(item):
+                leg = item.get("CE") or item.get("PE") or {}
+                return float(item.get("strikePrice") or leg.get("strikePrice") or 0)
 
-            # Expiry dates
-            expiries = records.get("expiryDates", [])
-            if not expiries:
-                expiries = list({item.get("expiryDate","") for item in data if item.get("expiryDate")})
-                expiries = sorted([e for e in expiries if e])
-
-            expiry = expiries[min(expiry_index, len(expiries)-1)] if expiries else ""
-
-            # Filter data for selected expiry
-            expiry_data = [item for item in data if item.get("expiryDate") == expiry]
+            # v3 names a row's expiry "expiryDates"; rows of another expiry are never mixed in
+            expiry_data = [i for i in records["data"]
+                           if (i.get("expiryDates") or i.get("expiryDate") or expiry) == expiry and _strike(i)]
             if not expiry_data:
-                expiry_data = data   # fallback: use all
-
-            # ATM strike
-            strikes_in_data = sorted({float(item.get("strikePrice", 0)) for item in expiry_data if item.get("strikePrice")})
-            if not strikes_in_data:
                 return None
 
-            atm = min(strikes_in_data, key=lambda s: abs(s - spot))
+            spot = float(records.get("underlyingValue") or 0)
+            if spot <= 0:
+                spot = next((float(leg["underlyingValue"]) for i in expiry_data
+                             for leg in (i.get("CE"), i.get("PE")) if leg and leg.get("underlyingValue")), 0.0)
+            if spot <= 0:
+                return None
 
-            # Select n_strikes each side
+            strikes_in_data = sorted({_strike(i) for i in expiry_data})
+            atm = min(strikes_in_data, key=lambda s: abs(s - spot))
             atm_idx = strikes_in_data.index(atm)
-            lo      = max(0, atm_idx - n_strikes)
-            hi      = min(len(strikes_in_data), atm_idx + n_strikes + 1)
-            selected_strikes = set(strikes_in_data[lo:hi])
+            selected_strikes = set(strikes_in_data[max(0, atm_idx - n_strikes):atm_idx + n_strikes + 1])
 
             # Build strike data
             strike_map = {}
             for item in expiry_data:
-                sp = float(item.get("strikePrice", 0))
+                sp = _strike(item)
                 if sp not in selected_strikes:
                     continue
 
@@ -467,106 +293,10 @@ class OptionsOIAnalyzer:
                 spot_price  = spot,
                 atm_strike  = atm,
                 strikes     = sorted(strike_map.values(), key=lambda s: s.strike),
-                fetched_at  = datetime.now().isoformat(),
+                fetched_at  = raw.get("fetched_at", ""),
             )
             return chain
 
         except Exception as e:
             logger.error(f"Chain parse failed: {e}")
             return None
-
-    # ── Signal computation ────────────────────────────────────────────────────
-
-    def _compute_signal(self, chain: OptionsChain) -> OptionsSignal:
-        pcr       = chain.pcr
-        max_pain  = chain.max_pain_simple
-        spot      = chain.spot_price
-        gap_pct   = (max_pain - spot) / spot * 100 if spot > 0 else 0
-        oi_signal = chain.oi_buildup_signal
-        reasoning = []
-        score     = 0.0
-
-        # PCR signal
-        if pcr > 1.5:
-            pcr_signal = "STRONG BULLISH"
-            score += 0.30
-            reasoning.append(f"PCR {pcr:.2f} — very high put/call ratio. Extreme fear = contrarian buy.")
-        elif pcr > 1.2:
-            pcr_signal = "BULLISH"
-            score += 0.15
-            reasoning.append(f"PCR {pcr:.2f} — elevated puts. Put writers expect support.")
-        elif pcr < 0.6:
-            pcr_signal = "STRONG BEARISH"
-            score -= 0.30
-            reasoning.append(f"PCR {pcr:.2f} — too many calls. Call writers capping the rally.")
-        elif pcr < 0.8:
-            pcr_signal = "BEARISH"
-            score -= 0.15
-            reasoning.append(f"PCR {pcr:.2f} — bearish sentiment building.")
-        else:
-            pcr_signal = "NEUTRAL"
-            reasoning.append(f"PCR {pcr:.2f} — balanced put/call ratio.")
-
-        # Max pain signal
-        if gap_pct > 1.0:
-            score += 0.15
-            reasoning.append(f"Max pain ₹{max_pain:,.0f} is {gap_pct:.1f}% above spot — price may drift up toward expiry.")
-        elif gap_pct < -1.0:
-            score -= 0.15
-            reasoning.append(f"Max pain ₹{max_pain:,.0f} is {abs(gap_pct):.1f}% below spot — price may drift down toward expiry.")
-        else:
-            reasoning.append(f"Max pain ₹{max_pain:,.0f} close to spot — neutral expiry pressure.")
-
-        # OI buildup
-        if oi_signal == "BULLISH":
-            score += 0.15
-            reasoning.append("OI buildup: put writers adding below spot — support building.")
-        elif oi_signal == "BEARISH":
-            score -= 0.15
-            reasoning.append("OI buildup: call writers adding above spot — resistance strengthening.")
-
-        # Key levels
-        resistance = chain.resistance_strikes
-        support    = chain.support_strikes
-        if resistance:
-            reasoning.append(f"Key resistance: ₹{resistance[0]:,.0f} (highest call OI)")
-        if support:
-            reasoning.append(f"Key support: ₹{support[0]:,.0f} (highest put OI)")
-
-        # Expected move
-        exp_move = chain.expected_move
-        if exp_move > 0:
-            reasoning.append(f"ATM straddle price: ₹{exp_move:,.0f} — expected move ±₹{exp_move:,.0f} by expiry")
-
-        # Verdict
-        if score >= 0.35:
-            verdict    = "BULLISH"
-            confidence = min(0.82, 0.55 + score * 0.4)
-        elif score >= 0.15:
-            verdict    = "MILDLY BULLISH"
-            confidence = 0.60
-        elif score <= -0.35:
-            verdict    = "BEARISH"
-            confidence = min(0.82, 0.55 + abs(score) * 0.4)
-        elif score <= -0.15:
-            verdict    = "MILDLY BEARISH"
-            confidence = 0.60
-        else:
-            verdict    = "NEUTRAL"
-            confidence = 0.50
-
-        return OptionsSignal(
-            symbol           = chain.symbol,
-            spot             = spot,
-            pcr              = pcr,
-            max_pain         = max_pain,
-            max_pain_gap_pct = round(gap_pct, 2),
-            pcr_signal       = pcr_signal,
-            oi_buildup       = oi_signal,
-            resistance       = resistance,
-            support          = support,
-            expected_move    = exp_move,
-            verdict          = verdict,
-            confidence       = round(confidence, 3),
-            reasoning        = reasoning,
-        )

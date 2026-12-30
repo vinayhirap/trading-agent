@@ -27,6 +27,11 @@
   </div>
 </div>
 
+<div class="card" style="margin-bottom:14px">
+  <div class="dim">SEBI study, August 2026: about 90% of individual option buyers lost money (FY25 to FY26).
+    <a href="https://www.sebi.gov.in/sebi_data/attachdocs/aug-2026/1787233601328.pdf" target="_blank" rel="noopener">Read the study</a></div>
+</div>
+
 <!-- Key metrics -->
 <div class="kpi-row" style="margin-bottom:18px">
   <div class="kpi"><div class="kpi-lbl">Spot Price</div><div class="kpi-val" id="k-spot">—</div></div>
@@ -153,7 +158,7 @@ async function loadChain() {
 
   const data = await api(`/api/options-oi?symbol=${sym}`);
   if (!data.ok) {
-    toast("Options data unavailable — NSE API required", "inf");
+    toast("Could not read the option chain from NSE", "inf");
     renderFallback(sym);
     return;
   }
@@ -343,15 +348,15 @@ function renderFallback(sym) {
   for (const id of ["oi-change-chart","maxpain-content","iv-chart"]) document.getElementById(id).textContent = "No data for this symbol.";
   document.getElementById("chain-tbody").innerHTML = `<tr><td colspan="11" class="empty">No data for this symbol.</td></tr>`;
   // Fallback when API unavailable — show guide + placeholder
-  document.getElementById("k-spot").textContent = "NSE only";
+  document.getElementById("k-spot").textContent = "—";
   document.getElementById("k-pcr").textContent  = "N/A";
   document.getElementById("pcr-interpretation").innerHTML =
-    `<div style="color:var(--txt-3);font-size:11px">Options OI requires NSE market hours (9:15 AM – 3:30 PM IST) and Angel One API connection. Outside market hours, use this page as reference for PCR interpretation.</div>`;
+    `<div style="color:var(--txt-3);font-size:11px">NSE did not return an option chain. No old data is shown in its place.</div>`;
   document.getElementById("oi-chart").innerHTML =
     `<div style="color:var(--txt-3);text-align:center;padding:40px">
       <div style="font-size:24px;margin-bottom:8px">📡</div>
-      <div style="font-size:13px;margin-bottom:4px">NSE Options data requires market hours + Angel One API</div>
-      <div style="font-size:11px">9:15 AM – 3:30 PM IST · Monday–Friday · Non-holidays</div>
+      <div style="font-size:13px;margin-bottom:4px">No option chain from NSE</div>
+      <div style="font-size:11px">Try Refresh. To see why, run: python scripts/oi_log.py --check</div>
     </div>`;
 }
 
