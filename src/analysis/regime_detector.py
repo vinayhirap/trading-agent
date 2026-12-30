@@ -62,7 +62,7 @@ REGIME_PARAMS = {
         "size_multiplier":   0.7,
         "allowed_signals":   ["SELL", "STRONG SELL"],
         "strategy":          "TREND_FOLLOWING",
-        "description":       "Strong downtrend on daily candles. Avoid fresh buying.",
+        "description":       "Strong downtrend on daily candles.",
     },
     Regime.RANGING_LOW: {
         "signal_multiplier": 0.85,
@@ -78,7 +78,7 @@ REGIME_PARAMS = {
         "size_multiplier":   0.5,
         "allowed_signals":   [],
         "strategy":          "WAIT",
-        "description":       "High volatility without a clear trend. Prefer waiting.",
+        "description":       "High volatility without a clear trend.",
     },
 }
 

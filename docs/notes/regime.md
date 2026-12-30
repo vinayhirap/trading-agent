@@ -21,3 +21,4 @@ Follow-up (owner agreed to the `web/main.py` edit; regime route only):
 - `src/analysis/regime_history.py`: timeline, sessions in a row, moves 5 and 20 sessions after each label,
   from the next close, about five years. A test checks that no label uses later candles.
 - Candle dates are converted from UTC. Unused `trade_verdict` ("TRADE SHORT") and `method` removed.
+- Medium, fixed: bear and ranging-high descriptions no longer give advice the history does not support.
