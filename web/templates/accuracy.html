@@ -112,8 +112,7 @@ function calcEV() {
 }
 
 function pct(v){ return (v*100).toFixed(1)+"%" }
-const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-const rupees = v => v ? "₹" + v.toLocaleString("en-IN") : "—";
+const entryPrice = v => v ? rupees(v, 2) : "—";
 
 function barHtml(acc, color) {
   const w = Math.min(100, Math.round(acc*100));
@@ -145,7 +144,7 @@ async function loadAccuracy() {
     : '<tr><td colspan="3" class="dim">Nothing scored yet</td></tr>';
   const open = overall.open || [];
   document.getElementById("open-tbody").innerHTML = open.length
-    ? open.map(p => `<tr><td>${esc(p.symbol)}</td><td class="mono">${esc(p.timestamp.slice(0, 10))}</td><td>${esc(p.signal)}</td><td class="mono">${rupees(p.entry_price)}</td></tr>`).join("")
+    ? open.map(p => `<tr><td>${esc(p.symbol)}</td><td class="mono">${esc(p.timestamp.slice(0, 10))}</td><td>${esc(p.signal)}</td><td class="mono">${entryPrice(p.entry_price)}</td></tr>`).join("")
     : '<tr><td colspan="4" class="dim">Nothing waiting</td></tr>';
   const bs = overall.by_signal||{};
   if (bs.BUY)  { document.getElementById("k-buy-acc").textContent=pct(bs.BUY.accuracy);  document.getElementById("k-buy-sub").textContent=`${bs.BUY.correct}/${bs.BUY.total}`; }
