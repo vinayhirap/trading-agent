@@ -72,3 +72,6 @@ data/momentum_nse_report.json
 data/price_alerts.json
 data/notification_prefs.json
 data/alert_history.json
+
+# Option chain snapshots
+data/options/
