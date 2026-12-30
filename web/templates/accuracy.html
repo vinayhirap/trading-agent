@@ -25,7 +25,7 @@
       <div style="color:var(--txt-3);font-size:11px;padding:12px 0;text-align:center">Loading…</div>
     </div>
     <div id="acc-nodata" style="display:none;background:var(--bg-3);border-radius:6px;padding:14px 12px;margin-top:12px;font-size:11px;color:var(--txt-2)">
-      <div style="font-weight:600;color:var(--txt);margin-bottom:6px">No predictions recorded yet</div>
+      <div style="font-weight:600;color:var(--txt);margin-bottom:6px">Nothing scored yet</div>
       Outcomes appear after a recorded signal's holding period ends, with the market open.
     </div>
   </div>
@@ -112,7 +112,9 @@ function calcEV() {
 }
 
 function pct(v){ return (v*100).toFixed(1)+"%" }
-const entryPrice = v => v ? rupees(v, 2) : "—";
+// crypto signals are recorded in dollars, everything else in rupees
+const DOLLAR = ["BTC","ETH","SOL","BNB","XRP","ADA","DOGE","AVAX","DOT","MATIC"];
+const entryPrice = p => !p.entry_price ? "—" : DOLLAR.includes(p.symbol) ? "$" + p.entry_price.toLocaleString("en-US") : rupees(p.entry_price, 2);
 
 function barHtml(acc, color) {
   const w = Math.min(100, Math.round(acc*100));
@@ -144,7 +146,7 @@ async function loadAccuracy() {
     : '<tr><td colspan="3" class="dim">Nothing scored yet</td></tr>';
   const open = overall.open || [];
   document.getElementById("open-tbody").innerHTML = open.length
-    ? open.map(p => `<tr><td>${esc(p.symbol)}</td><td class="mono">${esc(p.timestamp.slice(0, 10))}</td><td>${esc(p.signal)}</td><td class="mono">${entryPrice(p.entry_price)}</td></tr>`).join("")
+    ? open.map(p => `<tr><td>${esc(p.symbol)}</td><td class="mono">${esc(p.timestamp.slice(0, 10))}</td><td>${esc(p.signal)}</td><td class="mono">${entryPrice(p)}</td></tr>`).join("")
     : '<tr><td colspan="4" class="dim">Nothing waiting</td></tr>';
   const bs = overall.by_signal||{};
   if (bs.BUY)  { document.getElementById("k-buy-acc").textContent=pct(bs.BUY.accuracy);  document.getElementById("k-buy-sub").textContent=`${bs.BUY.correct}/${bs.BUY.total}`; }
@@ -185,7 +187,7 @@ async function loadAccuracy() {
     ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--txt-3)">No resolved predictions yet — they appear here once the signal horizon period passes</td></tr>`
     : recent.map(p=>{
         const outcls=p.outcome==="CORRECT"?"up":"dn", ret=p.actual_return!=null?((p.actual_return>=0?"+":"")+(p.actual_return*100).toFixed(2)+"%"):"—";
-        return `<tr><td style="font-weight:600">${esc(p.symbol)}</td><td class="mono">${(p.timestamp||"").slice(0,10)}</td><td>${p.signal?.includes("BUY")?"🟢":p.signal?.includes("SELL")?"🔴":"⚪"} ${esc(p.signal||"—")}</td><td class="mono">${p.confidence?(p.confidence*100).toFixed(0)+"%":"—"}</td><td class="mono">${p.entry_price?"₹"+p.entry_price.toLocaleString("en-IN"):"—"}</td><td style="font-size:10px;color:var(--txt-3)">${esc((p.regime||"—").replace(/_/g," "))}</td><td class="${outcls}">${p.outcome==="CORRECT"?"✅ Correct":"❌ Wrong"}</td><td class="mono ${p.actual_return>0?"up":p.actual_return<0?"dn":""}">${ret}</td></tr>`;
+        return `<tr><td style="font-weight:600">${esc(p.symbol)}</td><td class="mono">${(p.timestamp||"").slice(0,10)}</td><td>${p.signal?.includes("BUY")?"🟢":p.signal?.includes("SELL")?"🔴":"⚪"} ${esc(p.signal||"—")}</td><td class="mono">${p.confidence?(p.confidence*100).toFixed(0)+"%":"—"}</td><td class="mono">${entryPrice(p)}</td><td style="font-size:10px;color:var(--txt-3)">${esc((p.regime||"—").replace(/_/g," "))}</td><td class="${outcls}">${p.outcome==="CORRECT"?"✅ Correct":"❌ Wrong"}</td><td class="mono ${p.actual_return>0?"up":p.actual_return<0?"dn":""}">${ret}</td></tr>`;
       }).join("");
 }
 
