@@ -13,7 +13,7 @@ from src.data.models import Interval
 IST = ZoneInfo("Asia/Kolkata")
 IST_SECONDS = 19800
 # name: (interval fetched, days of history)
-SPANS = {"5m": (Interval.M5, 5), "15m": (Interval.M15, 20), "1h": (Interval.H1, 90),
+SPANS = {"1m": (Interval.M1, 5), "5m": (Interval.M5, 5), "15m": (Interval.M15, 20), "1h": (Interval.H1, 90),
          "1d": (Interval.D1, 750), "1wk": (Interval.D1, 1800)}
 MCX = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC", "ALUMINIUM"}
 CURRENCY = {"USDINR", "EURINR", "GBPINR", "JPYINR"}
@@ -81,7 +81,19 @@ def _unit(symbol: str) -> str:
     return "US dollars" if symbol in CRYPTO else "points" if symbol in INDICES else "rupees"
 
 
+AUCTION_FROM = 15 * 3600 + 30 * 60      # NSE closing auction, seconds after midnight IST
+
+
+def _auction_note(symbol: str, rows: list[dict]) -> str:
+    """Intraday NSE and BSE candles stamped from 15:30 are not normal trading (rule from 7 Dec 2026)."""
+    last = rows[-1]["time"] if rows else None
+    if symbol in MCX | CURRENCY | CRYPTO or not isinstance(last, int) or last % 86400 < AUCTION_FROM:
+        return ""
+    return "Candles from 15:30 are the closing auction, not normal trading."
+
+
 def _answer(symbol: str, source: str, note: str, rows: list[dict]) -> dict:
+    note = " ".join(s for s in (note, _auction_note(symbol, rows)) if s)
     return {"ok": True, "symbol": symbol, "source": source, "unit": _unit(symbol), "note": note,
             "fetched": f"{datetime.now(IST):%H:%M:%S}", "stale": False, "candles": rows}
 

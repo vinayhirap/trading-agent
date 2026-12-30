@@ -148,6 +148,27 @@ def test_signal_colour(instrument, side):
     assert subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip() == side
 
 
+def test_every_interval_has_a_button_and_a_length():
+    buttons = set(re.findall(r'data-tf="(\w+)"', PAGE))
+    assert buttons == set(candles.SPANS)
+    lengths = set(re.findall(r'"(\w+)": \d+', re.search(r"const SECONDS = \{(.*?)\}", PAGE).group(1)))
+    assert buttons - {"1d", "1wk"} == lengths
+
+
+def test_one_minute_candles_load(monkeypatch):
+    monkeypatch.setattr(candles, "_angel", lambda *a: frame(["2026-12-24 04:00", "2026-12-24 04:01"]))
+    first, second = candles.load("TCS", "1m")["candles"]
+    assert second["time"] - first["time"] == 60
+
+
+@pytest.mark.parametrize("symbol,utc,noted", [("NIFTY50", "10:00", True), ("NIFTY50", "09:59", False),
+                                              ("GOLD", "10:00", False)])
+def test_candles_in_the_closing_auction_are_named(monkeypatch, symbol, utc, noted):
+    monkeypatch.setattr(candles, "_angel", lambda *a: frame([f"2026-12-24 {utc}"]))
+    monkeypatch.setattr(candles, "_contract", lambda s: "")
+    assert ("auction" in candles.load(symbol, "1m")["note"]) is noted
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
 def test_indicator_maths():
     path = json.dumps(str(ROOT / "web/static/js/chart-math.js"))

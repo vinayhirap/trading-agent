@@ -31,7 +31,7 @@
   <h1 class="page-title">Charts</h1>
   <select class="sel" id="sym-sel" aria-label="Symbol"></select>
   <div class="seg" id="tf-seg" role="group" aria-label="Candle length">
-    <button type="button" data-tf="5m">5 min</button><button type="button" data-tf="15m">15 min</button><button type="button" data-tf="1h">1 hour</button><button type="button" data-tf="1d">1 day</button><button type="button" data-tf="1wk">1 week</button>
+    <button type="button" data-tf="1m">1 min</button><button type="button" data-tf="5m">5 min</button><button type="button" data-tf="15m">15 min</button><button type="button" data-tf="1h">1 hour</button><button type="button" data-tf="1d">1 day</button><button type="button" data-tf="1wk">1 week</button>
   </div>
   <div class="seg" id="ind-seg" role="group" aria-label="Indicators">
     <button type="button" data-ind="ema20">EMA 20</button><button type="button" data-ind="ema50">EMA 50</button><button type="button" data-ind="vwap">VWAP</button><button type="button" data-ind="volume">Volume</button><button type="button" data-ind="rsi">RSI 14</button>
@@ -67,7 +67,7 @@ const GROUPS = {
 const TV = {NIFTY50: "NSE:NIFTY", BANKNIFTY: "NSE:BANKNIFTY", FINNIFTY: "NSE:CNXFINANCE", NIFTYIT: "NSE:CNXIT", SENSEX: "BSE:SENSEX", "M&M": "NSE:M_M",
   GOLD: "MCX:GOLD1!", SILVER: "MCX:SILVER1!", CRUDEOIL: "MCX:CRUDEOIL1!", NATURALGAS: "MCX:NATURALGAS1!", COPPER: "MCX:COPPER1!", ZINC: "MCX:ZINC1!", ALUMINIUM: "MCX:ALUMINIUM1!",
   USDINR: "FX_IDC:USDINR", EURINR: "FX_IDC:EURINR", GBPINR: "FX_IDC:GBPINR", JPYINR: "FX_IDC:JPYINR", BTC: "BINANCE:BTCUSDT", ETH: "BINANCE:ETHUSDT"};
-const SECONDS = {"5m": 300, "15m": 900, "1h": 3600};
+const SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600};
 const UP = "#35c795", DOWN = "#f2707a", IST_OFFSET = 19800;
 
 /* ── choices: address first, then what was used last ─────────── */

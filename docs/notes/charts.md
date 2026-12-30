@@ -23,3 +23,9 @@ Not verified: live Angel One feed, Windows, real market hours. Browser checks us
 
 Still open: the other candle callers (`src/data/angel_history.py`, `src/integrations/intraday.py`) do not log in again.
 Next: check against the live feed in market hours.
+
+## 2026-12-30
+- Added 1 min candles (5 days of history).
+- Intraday NSE/BSE candles from 15:30 are labelled as the closing auction. Trading hours checked 30 Dec 2026 (secondary sources, not the NSE circular): continuous to 15:30, auction 15:30-15:40, derivatives to 15:45.
+- Open: a 15:30 NIFTY50 5 min candle with a 25,623 high on 29 Dec is unexplained; compare with TradingView.
+- Pine "Confluence Pro v4.5": not ported. Proposal: keep Pine as the signal source and receive its alerts by webhook (integrations area, needs owner approval).
