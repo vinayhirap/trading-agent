@@ -507,7 +507,7 @@ def test_expected_value_calculator(watch):
 def test_live_prices_reach_the_header(watch):
     """The WebSocket connects and prices appear on screen"""
     page = watch.open("/", 1000)
-    expect(page.locator("#rk-feed b")).to_have_text(re.compile(r"live|stale"), timeout=40000)
+    expect(page.locator("#rk-feed b")).to_have_text(re.compile(r"up to date|stale"), timeout=40000)
     expect(page.locator(".ticker-strip [data-px='NIFTY50']")).to_have_text(re.compile(r"\d"), timeout=40000)
 
 

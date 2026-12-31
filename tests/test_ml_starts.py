@@ -14,7 +14,8 @@ def test_a_new_day_does_not_move_past_sample_dates():
 
 
 def test_whole_run_covers_every_start_day(tmp_path, monkeypatch):
-    items = [(f"S{i}", "listed", frame(1900, seed=i, start="2013-01-01")) for i in range(130)]
+    # the engine needs 100 shares on a day, and about 1,400 days for every horizon
+    items = [(f"S{i}", "listed", frame(1400, seed=i, start="2013-01-01")) for i in range(105)]
     days = items[0][2]["date"]
     monkeypatch.setattr(engine.mldata, "stocks", lambda *a: iter(items))
     monkeypatch.setattr(engine.mldata, "nifty_total_return",
