@@ -171,12 +171,16 @@ class FIIDIITracker:
             return {}
         try:
             raw = json.loads(source.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                raise ValueError("not a list of days")
         except (OSError, ValueError) as e:
             logger.error(f"FII/DII history unreadable, set aside as .bad: {e}")
             os.replace(source, source.with_name(source.name + ".bad"))
             return {}
         rows = {}
         for d in raw:
+            if not isinstance(d, dict):
+                continue
             kind = {"nse_api": "nse", "cached_stale": "nse"}.get(d.get("source"), d.get("source"))
             if kind not in RANK:             # unknown origin (old fallbacks): drop
                 continue
@@ -260,9 +264,10 @@ class FIIDIITracker:
             missing = not have or have.date < wanted or have.source != "nse" and have.date == wanted
             due = missing and time.time() - _state["tried"] >= RETRY_SECONDS
             if force_refresh or due:
-                _state["tried"] = time.time()
-                self.fetch()
-                stored = self.rows()
+                _state["tried"] = time.time()     # claimed here, so only one caller asks
+        if force_refresh or due:
+            self.fetch()
+            stored = self.rows()
         if not stored:
             return None
         latest = stored[0]
@@ -314,6 +319,25 @@ def summarise(rows: list[FIIDIIData]) -> dict:
             count += 1
         out["streak"][side] = {"buying": buying, "days": count,
                                "at_least": count == len(run)}     # history ends before the streak does
+        out.setdefault("streak_total", {})[side] = round(sum(getattr(r, f"{side}_net_cr") for r in run[:count]), 2)
+
+    # how unusual the newest day is: share of earlier held days with a smaller flow in either direction
+    earlier = rows[1:251]
+    out["rank"] = {side: None if len(earlier) < 20 else round(100 * sum(
+        abs(getattr(r, f"{side}_net_cr")) < abs(getattr(rows[0], f"{side}_net_cr")) for r in earlier) / len(earlier))
+        for side in ("fii", "dii")}
+    out["rank_days"] = len(earlier)
+
+    # oldest first, for the chart: [date, fii net, dii net, trading days missing just before it]
+    series = []
+    for i in range(min(len(rows), 750) - 1, -1, -1):
+        gap, d = 0, date.fromisoformat(rows[i].date)
+        if i + 1 < len(rows):
+            d = previous_trading_day(d)
+            while str(d) > rows[i + 1].date:
+                gap, d = gap + 1, previous_trading_day(d)
+        series.append([rows[i].date, rows[i].fii_net_cr, rows[i].dii_net_cr, gap])
+    out["series"] = series
 
     months: dict[str, dict] = {}
     for r in rows:

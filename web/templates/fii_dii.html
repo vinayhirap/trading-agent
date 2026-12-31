@@ -2,6 +2,12 @@
 {% block title %}FII/DII flows{% endblock %}
 
 {% block content %}
+<style>
+.flows th:not(:first-child),.flows td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.flows th:last-child.src,.flows td:last-child.src{text-align:left}
+#chart svg{width:100%;height:auto;display:block}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px}
+</style>
 <div class="page-hd">
   <div>
     <div class="page-title">FII and DII flows</div>
@@ -29,14 +35,27 @@
   <div class="kpi"><div class="kpi-lbl">DII, last 20 days</div><div class="kpi-val" id="k-dii20">—</div></div>
 </div>
 
+<div class="card" style="margin-bottom:14px">
+  <div class="card-hd">Flow chart (₹ Cr)</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px">
+    <label>Range <select id="range"><option value="22">1 month</option><option value="66" selected>3 months</option>
+      <option value="250">1 year</option><option value="750">All held</option></select></label>
+    <label>View <select id="view"><option value="day">Each day</option><option value="sum">Running total</option></select></label>
+    <span><span class="key" style="background:#4c8dff"></span>FII<span class="key" style="background:#f0a63a"></span>DII</span>
+    <button class="btn btn-ghost btn-sm" id="csv">Download CSV</button>
+  </div>
+  <div id="chart" class="dim">—</div>
+  <div class="dim" id="chart-sum" style="margin-top:6px"></div>
+</div>
+
 <div class="g2">
   <div class="card">
-    <div class="card-hd">Streaks</div>
+    <div class="card-hd">Streaks and size of the day</div>
     <div id="streaks" class="dim">—</div>
   </div>
   <div class="card">
     <div class="card-hd">By month (net ₹ Cr)</div>
-    <div class="tbl-wrap"><table>
+    <div class="tbl-wrap"><table class="flows">
       <thead><tr><th>Month</th><th>FII</th><th>DII</th><th>Days held</th></tr></thead>
       <tbody id="month-body"></tbody>
     </table></div>
@@ -45,9 +64,9 @@
 
 <div class="card" style="margin-top:14px">
   <div class="card-hd">Last 30 days <span class="dim" id="hist-count" style="font-size:10px"></span></div>
-  <div class="tbl-wrap"><table>
+  <div class="tbl-wrap"><table class="flows">
     <thead><tr><th>Date</th><th>FII buy</th><th>FII sell</th><th>FII net</th>
-      <th>DII buy</th><th>DII sell</th><th>DII net</th><th>Combined</th><th>Source</th></tr></thead>
+      <th>DII buy</th><th>DII sell</th><th>DII net</th><th>Combined</th><th class="src">Source</th></tr></thead>
     <tbody id="hist-tbody"></tbody>
   </table></div>
 </div>
@@ -79,10 +98,48 @@ const dayName = iso => new Date(iso + "T12:00:00+05:30").toLocaleDateString("en-
 const put = (id, v) => { const el = document.getElementById(id); el.textContent = fmtNet(v); el.className = "kpi-val " + netTone(v); };
 const set = (id, text) => { document.getElementById(id).textContent = text; };
 
+let series = [];
+function draw() {
+  const rows = series.slice(-$("range").value), sum = $("view").value === "sum";
+  const box = $("chart");
+  if (!rows.length) { box.textContent = "No days held yet."; $("chart-sum").textContent = ""; return; }
+  let f = 0, d = 0;
+  const pts = rows.map(r => sum ? [r[0], f += r[1], d += r[2]] : r);
+  const W = 1000, Hh = 260, left = 64, top = 8, h = Hh - 30;
+  const all = pts.flatMap(p => [p[1], p[2], 0]), lo = Math.min(...all), hi = Math.max(...all);
+  const y = v => top + (hi - v) / (hi - lo || 1) * h, step = (W - left) / pts.length;
+  const x = i => left + i * step;
+  let marks = "";
+  if (sum) marks = [[1, "#4c8dff"], [2, "#f0a63a"]].map(([k, c]) =>
+    `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map((p, i) => `${x(i) + step / 2},${y(p[k])}`).join(" ")}"/>`).join("");
+  else marks = pts.map((p, i) => [[1, "#4c8dff"], [2, "#f0a63a"]].map(([k, c], n) =>
+    `<rect x="${x(i) + step * (.1 + .4 * n)}" y="${y(Math.max(p[k], 0))}" width="${Math.max(step * .4, .5)}" height="${Math.abs(y(p[k]) - y(0))}" fill="${c}"><title>${p[0]} ${k === 1 ? "FII" : "DII"} ${fmtNet(p[k])}</title></rect>`).join("")).join("");
+  const label = (v) => `<text x="${left - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor">${Math.round(v).toLocaleString("en-IN")}</text>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="FII and DII net flows">
+    <line x1="${left}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" opacity=".4"/>${marks}
+    ${[...new Set([hi, 0, lo])].map(label).join("")}
+    <text x="${left}" y="${Hh - 4}" font-size="11" fill="currentColor">${dayName(rows[0][0])}</text>
+    <text x="${W}" y="${Hh - 4}" font-size="11" text-anchor="end" fill="currentColor">${dayName(rows.at(-1)[0])}</text></svg>`;
+  const missing = rows.slice(1).reduce((n, r) => n + r[3], 0);
+  $("chart-sum").textContent = `${rows.length} days held: FII ${fmtNet(rows.reduce((n, r) => n + r[1], 0))}, DII ${fmtNet(rows.reduce((n, r) => n + r[2], 0))}.` +
+    (missing ? ` ${missing} trading day(s) in this range are missing, so these totals are incomplete.` : "");
+}
+$("range").onchange = $("view").onchange = draw;
+$("csv").onclick = () => {
+  const text = ["date,fii_net_cr,dii_net_cr", ...series.map(r => r.slice(0, 3).join(","))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
+  a.download = "fii_dii_net.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
 async function loadData() {
   const res = await api("/api/fii-dii");
   set("fii-time", "Checked " + new Date().toLocaleTimeString("en-IN"));
   const t = res.ok && res.data.today;
+  series = t ? t.stats.series : [];
+  draw();
   if (!t) {
     set("day-label", "No figures yet");
     set("day-sub", res.ok ? "NSE did not answer. Type the day in below, or try again later." : (res.error || "The server did not answer"));
@@ -101,18 +158,20 @@ async function loadData() {
   put("k-fii", t.fii_net); put("k-dii", t.dii_net); put("k-both", t.fii_net + t.dii_net);
   put("k-fii5", s.windows["5"].fii); put("k-dii5", s.windows["5"].dii);
   put("k-fii20", s.windows["20"].fii); put("k-dii20", s.windows["20"].dii);
-  const streak = (name, x) => `${name}: ${x.buying ? "buying" : "selling"} for ${x.at_least ? "at least " : ""}${x.days} trading day${x.days > 1 ? "s" : ""}`;
-  document.getElementById("streaks").innerHTML = `<div>${streak("FII", s.streak.fii)}</div><div>${streak("DII", s.streak.dii)}</div>` +
-    `<div style="margin-top:8px;font-size:11px">History without a gap: ${s.unbroken_days} trading day(s). 5 and 20 day totals appear once that many are held.</div>`;
+  const streak = (name, x, total) => `${name}: ${x.buying ? "buying" : "selling"} for ${x.at_least ? "at least " : ""}${x.days} trading day${x.days > 1 ? "s" : ""}, ${fmtNet(total)} in all`;
+  const size = s.rank.fii === null ? "Needs 21 held days to compare today with the past." :
+    `Against the ${s.rank_days} earlier days held, this day's flow is larger than ${s.rank.fii}% (FII) and ${s.rank.dii}% (DII).`;
+  document.getElementById("streaks").innerHTML = `<div>${streak("FII", s.streak.fii, s.streak_total.fii)}</div><div>${streak("DII", s.streak.dii, s.streak_total.dii)}</div>` +
+    `<div style="margin-top:8px">${size}</div><div style="margin-top:8px;font-size:11px">History without a gap: ${s.unbroken_days} trading day(s). 5 and 20 day totals appear once that many are held.</div>`;
   document.getElementById("month-body").innerHTML = s.months.map(m =>
     `<tr><td class="ui">${esc(m.month)}</td>${netCell(m.fii)}${netCell(m.dii)}<td class="${m.days < m.trading_days ? "dn" : ""}">${m.days} of ${m.trading_days}</td></tr>`).join("");
 
   const hist = res.data.history || [];
   set("hist-count", hist.length + " day(s) held");
   document.getElementById("hist-tbody").innerHTML = hist.map(r =>
-    `<tr><td class="ui">${esc(r.date)}</td><td>${amt(r.fii_buy)}</td><td>${amt(r.fii_sell)}</td>${netCell(r.fii_net)}` +
+    `<tr><td class="ui">${dayName(r.date)}</td><td>${amt(r.fii_buy)}</td><td>${amt(r.fii_sell)}</td>${netCell(r.fii_net)}` +
     `<td>${amt(r.dii_buy)}</td><td>${amt(r.dii_sell)}</td>${netCell(r.dii_net)}${netCell(r.fii_net + r.dii_net)}` +
-    `<td class="ui">${esc(r.source_name)}</td></tr>`).join("");
+    `<td class="ui src">${esc(r.source_name)}</td></tr>`).join("");
 }
 
 async function submitManual() {
@@ -126,7 +185,6 @@ async function submitManual() {
   if (res.ok) loadData();
 }
 
-loadData();
-setInterval(loadData, 300000);
+window.addEventListener("load", () => { loadData(); setInterval(loadData, 300000); });
 </script>
 {% endblock %}

@@ -67,19 +67,8 @@ def send_fii_dii_extreme_alert(fii_net: float, dii_net: float, date_str: str) ->
 
         combined = fii_net + dii_net
 
-        # Determine signal
-        if fii_net > 2000 and dii_net > 0:
-            signal = "🟢 <b>EXTREME BULL FLOW</b> — FII + DII both buying heavily"
-        elif fii_net < -2000 and dii_net < 0:
-            signal = "🔴 <b>EXTREME BEAR FLOW</b> — FII + DII both selling"
-        elif fii_net < -2000:
-            signal = "🔴 <b>HEAVY FII SELLING</b> — watch for Nifty weakness"
-        elif fii_net > 2000:
-            signal = "🟢 <b>HEAVY FII BUYING</b> — Nifty likely bullish"
-        elif abs(dii_net) > 2000:
-            signal = "📡 <b>EXTREME DII FLOW</b> — domestic institutions moving large"
-        else:
-            signal = "📡 <b>EXTREME INSTITUTIONAL FLOW</b>"
+        # what happened, not what comes next: no forecast here has been tested
+        signal = "Large flow. Context only, not a signal."
 
         fii_sign = "+" if fii_net >= 0 else ""
         dii_sign = "+" if dii_net >= 0 else ""
