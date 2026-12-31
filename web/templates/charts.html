@@ -338,6 +338,7 @@ function tick() {
   if (slot > last.time) {   // a new candle starts at this price
     last = {time: slot, open: px, high: px, low: px, close: px, volume: 0, live: true};
     rows.push(last);
+    setTimeout(load, 3000);                 // the finished candle, and the script's answer to it
   } else Object.assign(last, {close: px, high: Math.max(last.high, px), low: Math.min(last.low, px), live: true});
   bars.update(copy(last)); paintIndicators(); paintLevels(); paintLegend();
 }
@@ -414,12 +415,13 @@ async function runPine() {
   const sym = symbol(), frame = tf, done = closedRows();
   if (!done.length) return;
   const cost = Number($("pine-cost").value);
-  const key = [sym, frame, done.length, done[done.length - 1].time, cost, source.length].join();
+  const end = done[done.length - 1];       // its values are in the key: a corrected candle is run again
+  const key = [sym, frame, done.length, end.time, end.high, end.low, end.close, cost, source.length].join();
   if (key === pine.key || pine.worker) return;
   pine.key = key;
   pineSay("Running the script…");
   let minuteRows = done;
-  if (frame !== "1m") {
+  if (frame !== "1m" && done.some(r => r.volume > 0)) {      // only volume rules read the 1 minute candles
     const d = await api(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=1m`);
     minuteRows = d.ok ? d.candles : done;
   }

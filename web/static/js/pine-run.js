@@ -44,10 +44,44 @@ const PineRun = (() => {
     };
   }
 
-  /* Two places where PineTS 0.13.1 differs from TradingView, put right before it runs the script. */
+  /* The arguments of a call starting at `from` (just after its bracket), and where the bracket closes. */
+  function callArguments(text, from) {
+    const list = [];
+    let depth = 0, start = from, quote = "";
+    for (let i = from; i < text.length; i++) {
+      const c = text[i];
+      if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === "(" || c === "[") depth++;
+      else if (c === ")" && depth === 0) { list.push(text.slice(start, i)); return {list, end: i}; }
+      else if (c === ")" || c === "]") depth--;
+      else if (c === "," && depth === 0) { list.push(text.slice(start, i)); start = i + 1; }
+    }
+    return null;
+  }
+
+  /* PineTS loses a box passed by position into a user type, so deleted zones stayed for ever.
+     Passed by name it is kept: name every positional argument of Type.new(..). */
+  function nameArguments(source) {
+    const types = [...source.matchAll(/^type[ \t]+(\w+)[^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)+)/gm)].map(([, name, body]) =>
+      [name, body.split("\n").map(line => line.replace(/\/\/.*/, "").split("=")[0].trim().split(/\s+/).pop()).filter(Boolean)]);
+    for (const [name, fields] of types) {
+      const call = new RegExp(`\\b${name}\\.new\\(`, "g");
+      let match;
+      while ((match = call.exec(source))) {
+        const from = match.index + match[0].length, args = callArguments(source, from);
+        if (!args || args.list.some((a, i) => i >= fields.length && a.trim())) continue;
+        const named = args.list.map((a, i) => /^\s*\w+\s*=(?!=)/.test(a) || !a.trim() ? a.trim() : `${fields[i]} = ${a.trim()}`);
+        source = source.slice(0, from) + named.join(", ") + source.slice(args.end);
+      }
+    }
+    return source;
+  }
+
+  /* Places where PineTS 0.13.1 differs from TradingView, put right before it runs the script. */
   function prepare(source, commodity) {
     const end = 'time + timeframe.in_seconds() * 1000, "Asia/Kolkata"';
-    return source.replace(/\r\n?/g, "\n")
+    return nameArguments(source.replace(/\r\n?/g, "\n"))
       // "var table t = on ? table.new(..) : na" is rebuilt on every candle and ends up empty
       .replace(/^([ \t]*var[ \t]+table[ \t]+\w+[ \t]*=)[^?\n]+\?[ \t]*(table\.new\(.*\))[ \t]*:[ \t]*na[ \t]*$/gm, "$1 $2")
       // session.islastbar_regular is true on the newest candle even at midday, which forces the end-of-day exit

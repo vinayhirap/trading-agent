@@ -45,3 +45,9 @@ Next: check against the live feed in market hours.
 - Fixed: the script's `na` placeholder drawings crashed the run ("reading 'time'").
 - Intraday NSE/BSE charts no longer show 15:30-15:45 candles (the owner's chart had a 400 point auction spike).
 - A candle request that gets no data back is repeated once after 1.5 s. The cause on the owner's PC is assumed to be the rate limit, not confirmed.
+
+## 2026-12-31, alerts
+- Fixed: PineTS lost a `box` passed by position into a user type, so deleted zones stayed. `prepare()` now names the arguments of `Type.new()`.
+- `web/pine_watch.py`: Telegram alerts from `data/pine/*.pine` (ignored by git). Entries, exits and labels at candle close; live price against SL/TP in between. Obeys the "Signal Alerts" switch. Starts on the first chart request, so no change to main.py.
+- Not verified: real Telegram delivery, live Angel One timing, run time of the owner's script.
+- Strategy not tuned. Owner's stats at 15 points cost were negative on 1m and 5m.

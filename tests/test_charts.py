@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 import web.candles as candles
+import web.pine_watch as watch
 from src.data import angel_candles
 from src.data.models import Interval
 
@@ -17,8 +18,9 @@ PAGE = (ROOT / "web/templates/charts.html").read_text(encoding="utf-8")
 
 
 @pytest.fixture(autouse=True)
-def empty_cache():
+def empty_cache(monkeypatch, tmp_path):
     candles._cache.clear()
+    monkeypatch.setattr(watch, "FOLDER", tmp_path)       # never the owner's script or Telegram
 
 
 def frame(times, **columns):
@@ -285,3 +287,86 @@ console.log(JSON.stringify({{
     assert out["flat"] == 50
     assert out["vwap"] == [1, 1.5, 50]
     assert out["none"] == 0 and out["short"] == 0
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
+def test_pine_type_arguments_are_named():
+    path = json.dumps(str(ROOT / "web/static/js/pine-run.js"))
+    script = f"""
+const P = require({path});
+const src = 'type Z\\n    float top\\n    box bx\\n    int tests = 0\\n\\nz = Z.new(f(a, b), box.new(1, 2, 3, "a)"))\\ny = Z.new(top = 1, bx = na)\\n';
+console.log(JSON.stringify(P.prepare(src, false)));
+"""
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert 'z = Z.new(top = f(a, b), bx = box.new(1, 2, 3, "a)"))' in out
+    assert "y = Z.new(top = 1, bx = na)" in out
+
+
+def watcher():
+    sent = []
+    return watch.Watch("NIFTY50", "5m", lambda key, text: sent.append((key, text))), sent
+
+
+LONG = {"levels": [["Entry", 100.0], ["SL", 90.0], ["TP1", 110.0], ["TP2", 120.0]],
+        "marks": [{"time": 600, "text": "BUY"}]}
+NOON = __import__("datetime").datetime(2026, 12, 31, 12, 0)
+
+
+def test_an_entry_on_the_closed_candle_is_reported_with_its_levels():
+    w, sent = watcher()
+    w.closed(LONG, 600, 100.0)
+    assert len(sent) == 1 and "BUY" in sent[0][1] and "SL 90.00 | TP1 110.00 | TP2 120.00" in sent[0][1]
+    assert "Paper only" in sent[0][1]
+
+
+def test_old_events_are_not_reported():
+    w, sent = watcher()
+    w.closed(LONG, 900, 100.0)
+    assert sent == []
+
+
+def test_live_price_reaching_a_level_is_reported_once():
+    w, sent = watcher()
+    w.closed(LONG, 900, 100.0)
+    for price in (105, 111, 112, 89, 88):
+        w.touched(price, 1200, NOON)
+    assert [t.split("<b>")[1].split("</b>")[0] for _, t in sent] == ["TP1", "SL"]
+
+
+def test_the_close_does_not_repeat_a_live_alert_and_splits_joint_targets():
+    w, sent = watcher()
+    w.closed(LONG, 900, 100.0)
+    w.touched(111, 1200, NOON)
+    w.closed({**LONG, "marks": LONG["marks"] + [{"time": 1200, "text": "TP1+2"}]}, 1200, 121.0)
+    keys = [k for k, _ in sent]
+    # the live alert and the close share a key, so the sender's history lets only one through
+    assert [k.rsplit(":", 2)[1:] for k in keys] == [["1200", "TP1"], ["1200", "TP1"], ["1200", "TP2"]]
+
+
+def test_a_short_trade_is_watched_the_other_way_round():
+    w, sent = watcher()
+    w.closed({"levels": [["Entry", 100.0], ["SL", 110.0], ["TP1", 90.0]], "marks": []}, 900, 100.0)
+    w.touched(95, 1200, NOON)
+    w.touched(89, 1200, NOON)
+    assert len(sent) == 1 and "TP1" in sent[0][1]
+
+
+def test_targets_already_hit_are_not_announced_again():
+    w, sent = watcher()
+    w.closed({**LONG, "marks": LONG["marks"] + [{"time": 900, "text": "TP1"}]}, 1200, 115.0)
+    w.touched(111, 1500, NOON)
+    assert sent == []
+
+
+@pytest.mark.parametrize("clock,expected", [("09:17", None), ("09:20", "09:15"), ("12:03", "11:55"),
+                                             ("15:30", "15:25"), ("15:45", None)])
+def test_which_candle_has_just_closed(clock, expected):
+    from datetime import datetime, timezone
+
+    now = datetime.fromisoformat(f"2026-12-31T{clock}:00+05:30").astimezone(watch.IST)
+    got = watch.closed_candle("NIFTY50", 5, now)
+    assert (got and f"{datetime.fromtimestamp(got, timezone.utc):%H:%M}") == expected
+
+
+def test_alerts_stay_off_without_a_script():
+    assert watch.config() is None and any(".pine" in p for p in watch.problems())

@@ -24,6 +24,7 @@ STALE_LIMIT = 900       # how long old Angel One candles are preferred over swit
 
 _cache: dict = {}       # (symbol, interval) -> (stored at, keep for, result)
 _locks: dict = {}       # one fetch per chart at a time; a slow one does not hold up the others
+_stored: dict = {}      # (symbol, interval) -> wall clock of the cached answer
 _guard = threading.Lock()
 
 
@@ -131,7 +132,14 @@ def _fetch(symbol: str, name: str, last_good: tuple | None) -> dict:
     return _answer(symbol, "Yahoo, may be delayed", " ".join(s for s in said if s), rows)
 
 
-def load(symbol: str, name: str) -> dict:
+STEPS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600}
+
+
+def load(symbol: str, name: str, fresh: bool = False) -> dict:
+    if not fresh:                                  # the app's first chart request starts the alerts
+        from web import pine_watch
+
+        pine_watch.start()
     if name not in SPANS or symbol not in symbols():
         return {"ok": False, "error": "Unknown symbol or interval"}
     key = (symbol, name)
@@ -139,7 +147,10 @@ def load(symbol: str, name: str) -> dict:
         lock = _locks.setdefault(key, threading.Lock())
     with lock:
         hit = _cache.get(key)
-        if hit and time.monotonic() - hit[0] < hit[1]:
+        # an answer from before the latest candle closed is missing that candle's final values
+        step = STEPS.get(name)
+        closed_since = step and hit and hit[2].get("ok") and time.time() // step != _stored.get(key, 0) // step
+        if hit and not fresh and not closed_since and time.monotonic() - hit[0] < hit[1]:
             return hit[2]
         last_good = _cache.get((*key, "angel"))
         try:
@@ -151,6 +162,7 @@ def load(symbol: str, name: str) -> dict:
             fresh_angel = result["source"] == "Angel One" and not result["stale"]
             keep = (300 if name in ("1d", "1wk") else 25) if fresh_angel or symbol in CRYPTO else FALLBACK_KEEP
             _cache[key] = (time.monotonic(), keep, result)
+            _stored[key] = time.time()
             if fresh_angel:
                 _cache[(*key, "angel")] = (time.monotonic(), keep, result)
         return result
