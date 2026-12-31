@@ -56,7 +56,7 @@ FEEDS = {
     },
     "gold": {
         "kitco":          "https://www.kitco.com/rss/",
-        "google_gold":    _google("gold price MCX"),
+        "google_gold":    _google("MCX gold OR comex gold OR bullion"),
     },
     "crypto": {
         "coindesk":       "https://www.coindesk.com/arc/outboundfeeds/rss/",
@@ -64,7 +64,7 @@ FEEDS = {
     },
     "global": {
         "reuters_world":  _google("site:reuters.com markets"),
-        "ap_business":    _google("site:apnews.com business"),
+        "ap_business":    _google("site:apnews.com (stocks OR economy OR inflation OR oil)"),
     },
     "forex": {
         "investing_fx":   "https://www.investing.com/rss/news_14.rss",
@@ -83,6 +83,27 @@ GNEWS_QUERIES = {
     "BTC":       "Bitcoin price crypto",
     "ETH":       "Ethereum price crypto",
 }
+
+# used under the same name when a publisher's own feed returns nothing
+FALLBACKS = {
+    "coindesk":     _google("site:coindesk.com"),
+    "kitco":        _google("site:kitco.com gold OR silver"),
+    "moneycontrol": _google("site:moneycontrol.com markets"),
+}
+
+# section pages and daily city-wise price listings are not news
+FILLER = re.compile(r"latest news|(gold|silver)\b.*\b(rates?|prices?) today|city[- ]wise", re.I)
+
+
+def is_filler(title: str) -> bool:
+    return len(title.split()) < 4 or FILLER.search(title) is not None
+
+
+def title_key(title: str) -> str:
+    """The same story reworded in order, or tagged "Analysis-", counts once."""
+    bare = re.sub(r"^(analysis|exclusive|explainer|factbox)\s*[-:]\s*", "", title.lower())
+    return " ".join(sorted(re.findall(r"[a-z0-9]+", bare)))
+
 
 FETCH_TIMEOUT = 8    # seconds per feed
 MAX_WORKERS   = 10   # parallel threads
@@ -148,7 +169,7 @@ class ParallelFetcher:
         # every request has its own timeout, so no future can hang
         with ThreadPoolExecutor(max_workers=self._max_workers) as executor:
             futures = {
-                executor.submit(self._fetch_one_feed, source, url, cat): source
+                executor.submit(self._fetch_source, source, url, cat): source
                 for source, url, cat in feed_tasks
             }
             for future in as_completed(futures):
@@ -165,8 +186,8 @@ class ParallelFetcher:
         seen    = set()
         deduped = []
         for item in all_items:
-            h = re.sub(r"[^a-z0-9]", "", item.title.lower())
-            if h not in seen:
+            h = title_key(item.title)
+            if h not in seen and not is_filler(item.title):
                 seen.add(h)
                 deduped.append(item)
 
@@ -222,6 +243,12 @@ class ParallelFetcher:
         return result
 
     # ── Internal ──────────────────────────────────────────────────────────────
+
+    def _fetch_source(self, source_name: str, url: str, feed_cat: str) -> list[RawNewsItem]:
+        items = self._fetch_one_feed(source_name, url, feed_cat)
+        if not items and source_name in FALLBACKS:
+            items = self._fetch_one_feed(source_name, FALLBACKS[source_name], feed_cat)
+        return items
 
     def _fetch_one_feed(
         self, source_name: str, url: str, feed_cat: str

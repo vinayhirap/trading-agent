@@ -8,3 +8,8 @@
 - Sentiment is a finance keyword list (src/news/sentiment.py). Accuracy not measured.
 - Not run against the live feeds (no network where this was written); the page lists sources that return nothing.
 - Not done: FinBERT (needs torch, a large download); limiting the API route (web/main.py is shared).
+
+## 1 Jan 2027 (from the owner's live page)
+- 11 of 14 sources answered; coindesk, kitco and moneycontrol now fall back to a Google News search (not run live).
+- Dropped section pages and city-wise bullion price listings; reworded or "Analysis-" copies count once.
+- Fed/ECB rate news no longer tags Indian banks; fewer false matches (autos, reliance on, gold medal, Nifty Bank).

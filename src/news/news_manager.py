@@ -11,6 +11,7 @@ import requests
 import feedparser
 from loguru import logger
 
+from src.news.parallel_fetcher import FEEDS
 from src.news.sentiment import score as finance_sentiment
 
 SOURCE_SCORES = {
@@ -27,17 +28,9 @@ SOURCE_SCORES = {
     "newsapi":           0.65,
 }
 
-CRUDE_RSS_FEEDS = {
-    "oilprice":       "https://oilprice.com/rss/main",
-    "reuters_energy": "https://feeds.reuters.com/reuters/businessNews",
-}
-
-INDIA_RSS_FEEDS = {
-    "moneycontrol":   "https://www.moneycontrol.com/rss/marketoutlook.xml",
-    "economic_times": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
-    "business_std":   "https://www.business-standard.com/rss/markets-106.rss",
-    "livemint":       "https://www.livemint.com/rss/markets",
-}
+# one feed list for the whole app: see parallel_fetcher.py
+CRUDE_RSS_FEEDS = FEEDS["crude_oil"]
+INDIA_RSS_FEEDS = FEEDS["india_market"]
 
 CRUDE_KEYWORDS = {
     "bullish": ["supply cut", "opec cut", "production cut", "inventory draw",
