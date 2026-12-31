@@ -306,3 +306,10 @@ def test_signal_switch_covers_nsp_and_tradingview(monkeypatch, tmp_path, enabled
     engine._alert("nsp", "k")
     send_with_retry("tv")
     assert len(sent) == (2 if enabled else 0)
+
+
+def test_every_model_signal_says_it_is_unproven():
+    from src.alerts.signal_formatter import UNPROVEN, format_signal_telegram
+    from src.alerts.telegram_sender import _enrich_if_signal
+    text = format_signal_telegram("SBIN", {"bias": "BUY", "price": 800.0, "confidence": 0.7})
+    assert text.startswith(UNPROVEN) and _enrich_if_signal(text) == text

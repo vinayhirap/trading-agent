@@ -777,6 +777,9 @@ class RealtimeAdvisorService:
                 f"Session: {advice.session_label or '-'} Regime: {advice.regime}"
             )
 
+        from src.alerts.signal_formatter import UNPROVEN
+        if UNPROVEN not in message:               # the fallback text above
+            message = f"{UNPROVEN}\n{message}"
         try:
             self._telegram.send_once(key, 86400, message)
         except Exception as exc:

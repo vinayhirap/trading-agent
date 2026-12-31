@@ -208,6 +208,10 @@ def _crypto_futures_section(symbol: str, side: str, price_inr: float,
     return "\n".join(lines)
 
 
+# Said on every model signal: none of the rules behind them has passed a test after costs.
+UNPROVEN = "⚠️ <b>UNPROVEN, paper only.</b> No rule here has beaten costs in testing. Do not trade on this alone."
+
+
 def format_signal_telegram(
     symbol:  str,
     signal:  dict,
@@ -312,4 +316,4 @@ def format_signal_telegram(
         "🤖 <i>AI Trading Agent</i>",
     ]
 
-    return "\n".join(lines)
+    return "\n".join([UNPROVEN, *lines])
