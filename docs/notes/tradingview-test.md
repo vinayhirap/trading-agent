@@ -6,8 +6,9 @@ refused alerts invisible (Medium); unescaped HTML, column alignment, no auto-ref
 Added: refused-request log, profit factor, open-trade net, equity curve, last alert received.
 
 Open:
-- Medium: drawdown counts closed trades only, so it understates open-position losses.
-- Medium: swing and intraday books of one strategy each assume the full capital and position limit.
+- Fixed later: drawdown includes open positions at daily closes; intraday entries share cash, slots and
+  risk with swing positions; test alerts are labelled apart.
+- Low: swing sizing ignores earlier intraday profit or loss; daily loss limit is counted per book.
 - Low: alerts.jsonl is re-read for every new alert.
 
 Not done: browser view, live NSE/Angel One/TradingView calls, re-check of charges or TradingView IPs.

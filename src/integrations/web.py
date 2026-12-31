@@ -42,7 +42,9 @@ def snapshot(data_dir=store.DATA_DIR, nse_dir=forward.NSE_DIR, limits=None) -> d
     return {"strategies": strategies, "alerts": recent, "lists": lists,
             "prices_to": str(as_of.date()) if as_of is not None else None,
             "prices_stale": as_of is not None and _age(str(as_of.date()), today) > 4,
-            "last_received": _time(everything[-1]["received"]) if everything else None,
+            "last_received": _time(rows[-1]["received"]) if rows else None,
+            "last_test": next((_time(r["received"]) for r in reversed(everything)
+                               if r["strategy"] == "bridge_test"), None),
             "refused": [{"when": _time(r.get("when")), "reason": str(r.get("reason", ""))}
                         for r in store.read_refused(data_dir)[-5:][::-1]],
             "account": account}

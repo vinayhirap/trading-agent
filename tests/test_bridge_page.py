@@ -1,9 +1,10 @@
 import json
 
+import pandas as pd
 import pytest
 
 from src.integrations import alerts as store
-from src.integrations import forward, web
+from src.integrations import forward, intraday, web
 
 LIMITS = forward.Limits(25000)
 
@@ -36,3 +37,22 @@ def test_receiver_records_why_without_the_request(tmp_path):
     assert TestClient(app).post("/tv", content=b'{"secret":"guess-123"}').status_code == 401
     saved = (tmp_path / "refused.json").read_text()
     assert "wrong secret" in saved and "guess-123" not in saved
+
+
+def test_drawdown_counts_an_open_loss():
+    days = pd.to_datetime(["2026-01-05", "2026-01-06"])
+    trade = {"entry_date": days[0], "exit_date": None, "entry": 100.0, "qty": 10, "charges": 0.0, "net": -200.0,
+             "closes": pd.Series([100.0, 80.0], index=days)}
+    assert forward.summary({"trades": [trade], "skipped": []}, 1000)["max_drawdown"] == pytest.approx(0.2)
+
+
+def test_swing_positions_take_intraday_slots(tmp_path):
+    (tmp_path / "candles").mkdir()
+    (tmp_path / "candles" / "X_2026-01-06.csv").write_text(
+        "time,open,high,low,close,volume\n2026-01-06T10:00:00,100,101,99,100,1\n2026-01-06T15:15:00,100,101,99,100,1\n")
+    alert = {"strategy": "s", "symbol": "X", "day": "2026-01-06", "received": "2026-01-06T04:00:00+00:00",
+             "product": "intraday", "action": "buy", "exchange": "NSE", "price": 100.0, "stop": 95.0, "target": None}
+    held = [{"symbol": f"H{n}", "entry_date": pd.Timestamp("2026-01-05"), "exit_date": None, "entry": 100.0,
+             "qty": 1, "stop": 95.0, "net": 0.0} for n in range(3)]
+    assert len(intraday.replay([alert], LIMITS, tmp_path)["s"]["trades"]) == 1
+    assert not intraday.replay([alert], LIMITS, tmp_path, {"s": held})["s"]["trades"]

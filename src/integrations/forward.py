@@ -257,14 +257,31 @@ def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dic
     return books
 
 
+def _drawdown(trades: list, capital: float) -> float:
+    """Largest fall from a peak, day by day, with open positions valued at that day's close."""
+    days = {t["exit_date"].normalize() for t in trades if t["exit_date"] is not None}
+    for t in trades:
+        closes = t.get("closes")
+        if closes is not None:
+            end = closes.index[-1] if t["exit_date"] is None else t["exit_date"]
+            days.update(closes.index[(closes.index >= t["entry_date"]) & (closes.index <= end)])
+    peak, worst = capital, 0.0
+    for day in sorted(days):
+        equity = capital
+        for t in trades:
+            if t["exit_date"] is not None and t["exit_date"].normalize() <= day:
+                equity += t["net"]
+            elif t.get("closes") is not None and t["entry_date"] <= day:
+                seen = t["closes"][t["closes"].index <= day]
+                equity += (seen.iloc[-1] - t["entry"]) * t["qty"] - t["charges"]
+        peak = max(peak, equity)
+        worst = max(worst, (peak - equity) / peak)
+    return float(worst)
+
+
 def summary(book: dict, capital: float, market: pd.Series | None = None) -> dict:
     closed = sorted((t for t in book["trades"] if t["exit_date"] is not None), key=lambda t: t["exit_date"])
-    equity = peak = capital
-    drawdown = 0.0
-    for t in closed:
-        equity += t["net"]
-        peak = max(peak, equity)
-        drawdown = max(drawdown, (peak - equity) / peak)
+    drawdown = _drawdown(book["trades"], capital)
     n = len(closed)
     net = sum(t["net"] for t in closed)
     span = (max(t["exit_date"] for t in closed) - min(t["entry_date"] for t in closed)).days if n else 0
@@ -302,7 +319,8 @@ def all_books(alerts: list[dict], limits: Limits, nse_dir: Path = NSE_DIR, data_
     swing = [a for a in alerts if not intraday.is_intraday(a)]
     history, days = load_history({a["symbol"] for a in swing}, nse_dir)
     books = replay(swing, history, days, limits) if days else {}
-    books.update({f"{k} (intraday)": v for k, v in intraday.replay(alerts, limits, data_dir).items()})
+    held = {name: book["trades"] for name, book in books.items()}
+    books.update({f"{k} (intraday)": v for k, v in intraday.replay(alerts, limits, data_dir, held).items()})
     return books, (pd.Timestamp(days[-1]) if days else None)
 
 
