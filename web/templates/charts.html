@@ -60,6 +60,7 @@
     <strong>Pine script</strong>
     <label class="btn btn-ghost btn-sm">Load .pine file<input type="file" id="pine-file" accept=".pine,.txt" hidden></label>
     <button type="button" class="btn btn-ghost btn-sm" id="pine-remove" hidden>Remove</button>
+    <label><input type="checkbox" id="pine-shapes" checked> Zones and structure</label>
     <label>Cost per trade, points <input class="sel" type="number" id="pine-cost" min="0" step="0.5" value="15"></label>
     <span id="pine-status" role="status" class="dim">No script loaded. It stays in this browser and is never uploaded.</span>
   </div>
@@ -72,6 +73,7 @@
 {% block extra_js %}
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <script src="/static/js/chart-math.js"></script>
+<script src="/static/js/pine-draw.js"></script>
 <script>
 const GROUPS = {
   "Indices": ["NIFTY50","BANKNIFTY","FINNIFTY","NIFTYIT","SENSEX"],
@@ -119,7 +121,7 @@ const bars = chart.addCandlestickSeries({upColor: UP, downColor: DOWN, borderVis
   autoscaleInfoProvider: original => {
     const info = original(), last = rows[rows.length - 1];
     if (!info || !last) return info;
-    for (const [, price] of levelList()) if (Math.abs(price / last.close - 1) < 0.12) {
+    for (const [, price] of held ? levelList() : []) if (Math.abs(price / last.close - 1) < 0.12) {
       info.priceRange.minValue = Math.min(info.priceRange.minValue, price);
       info.priceRange.maxValue = Math.max(info.priceRange.maxValue, price);
     }
@@ -132,6 +134,7 @@ const rsiLine = chart.addLineSeries({...quiet, color: "#cdd5df", priceScaleId: "
 [30, 70].forEach(price => rsiLine.createPriceLine({price, color: "#475364", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: `RSI ${price}`}));
 
 let pine = {marks: [], lines: [], worker: null, key: "", timer: 0};
+const pineDraw = PineDraw(chart, bars, () => rows);
 let rows = [], meta = null, lines = [], positions = [], fills = [], loading = "", fitNext = true, hovered = null;
 const series = {};                     // indicator values by time, for the legend
 
@@ -167,7 +170,8 @@ function findLevels() {
   const sym = symbol(), last = rows[rows.length - 1], s = Signals.data[sym], v = verdict(s);
   held = positions.find(p => p.symbol === sym) || null;
   plan = null;
-  if (held || !last || !s || !s.price || (v.side !== "buy" && v.side !== "sell")) return;
+  // the signal is worked out on daily candles: its far stop and target would flatten an intraday chart
+  if (tf in SECONDS || held || !last || !s || !s.price || (v.side !== "buy" && v.side !== "sell")) return;
   if (Math.abs(s.price / last.close - 1) > 0.15) return;     // not the same instrument or unit: draw nothing
   const near = x => x && Math.abs(x / s.price - 1) < 0.25 ? x : null;
   plan = {stop: near(s.stop_loss), target: near(s.target)};
@@ -211,7 +215,7 @@ function paintMarkers() {
   }
   for (const m of pine.marks) marks.push({time: m.time, text: m.text, position: m.above ? "aboveBar" : "belowBar",
     shape: m.kind === "buy" ? "arrowUp" : m.kind === "sell" ? "arrowDown" : "circle",
-    color: m.kind === "buy" ? UP : m.kind === "sell" ? DOWN : "#b3bdca"});
+    color: m.kind === "buy" ? UP : m.kind === "sell" ? DOWN : /^TP/.test(m.text) ? UP : m.text === "SL" ? DOWN : "#b3bdca"});
   bars.setMarkers(marks.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }
 
@@ -393,6 +397,7 @@ function clearPine() {
   pine.lines.forEach(l => bars.removePriceLine(l));
   pine = {marks: [], lines: [], worker: null, key: "", timer: 0};
   $("pine-out").textContent = "";
+  pineDraw.set(null);
 }
 
 /* Only finished candles: a signal on a forming one could vanish again. */
@@ -436,10 +441,11 @@ function showPine(out, done) {
   pine.lines = out.levels.map(([title, price]) => bars.createPriceLine({price, title: "Script " + title, lineWidth: 1, lineStyle: 0,
     color: title === "SL" ? DOWN : title === "Entry" ? "#b3bdca" : UP, axisLabelVisible: true}));
   paintMarkers();
+  pineDraw.set(out.drawings);
   const entries = out.marks.filter(m => m.kind !== "exit");
   const last = entries[entries.length - 1];
-  const note = done.some(r => r.volume > 0) ? "" : " This symbol has no volume, so volume rules differ from a futures chart.";
-  pineSay(`${entries.length} signals on ${done.length} finished candles${last ? `, last ${last.text} at ${stamp(last.time)}` : ""}.${note}`);
+  const note = done.some(r => r.volume > 0) ? "" : " The broker sends no volume for this symbol (TradingView may show some), so volume rules can differ.";
+  pineSay(`${entries.length} signals on ${out.candles} finished candles${last ? `, last ${last.text} at ${stamp(last.time)}` : ""}.${note}`);
   $("pine-out").innerHTML = out.tables.map(t => `<div class="tbl-wrap"><table><tbody>${t.map(row =>
     `<tr>${row.map(c => `<td class="ui">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`).join("");
 }
@@ -458,6 +464,7 @@ $("pine-remove").onclick = () => {
   reloadPine(); $("pine-remove").hidden = true; pineSay("No script loaded.");
 };
 $("pine-cost").onchange = reloadPine;
+$("pine-shapes").onchange = e => pineDraw.show(e.target.checked);
 
 /* ── controls ────────────────────────────────────────────────── */
 $("sym-sel").addEventListener("change", change);

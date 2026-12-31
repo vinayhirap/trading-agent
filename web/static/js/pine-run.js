@@ -44,6 +44,19 @@ const PineRun = (() => {
     };
   }
 
+  /* Two places where PineTS 0.13.1 differs from TradingView, put right before it runs the script. */
+  function prepare(source, commodity) {
+    const end = 'time + timeframe.in_seconds() * 1000, "Asia/Kolkata"';
+    return source.replace(/\r\n?/g, "\n")
+      // "var table t = on ? table.new(..) : na" is rebuilt on every candle and ends up empty
+      .replace(/^([ \t]*var[ \t]+table[ \t]+\w+[ \t]*=)[^?\n]+\?[ \t]*(table\.new\(.*\))[ \t]*:[ \t]*na[ \t]*$/gm, "$1 $2")
+      // session.islastbar_regular is true on the newest candle even at midday, which forces the end-of-day exit
+      .replace(/session\.islastbar_regular/g, `(hour(${end}) * 100 + minute(${end}) >= ${commodity ? 2330 : 1530})`);
+  }
+
+  /* NSE and BSE candles from 15:30 are the closing auction: the script sees normal trading only. */
+  const session = (rows, commodity) => commodity ? rows : rows.filter(r => r.time % DAY < 15 * 3600 + 30 * 60);
+
   /* What the script drew, as plain data for the chart. */
   function collect(plots, rows) {
     const marks = [], levels = [], table = [];
@@ -65,16 +78,37 @@ const PineRun = (() => {
         marks.push({time: rows[label.x].time, text: label.text, above: label.style === "style_label_down", kind: "exit"});
     for (const t of plots.__tables__?.data.flatMap(d => d.value) || [])
       if (!t._deleted) table.push(t.cells.map(row => (row || []).map(c => c?.text || "")).filter(row => row.some(Boolean)));
-    return {marks: marks.sort((a, b) => a.time - b.time), levels, tables: table.filter(t => t.length)};
+    return {marks: marks.sort((a, b) => a.time - b.time), levels, tables: table.filter(t => t.length), drawings: drawings(plots, rows)};
+  }
+
+  /* Boxes, lines, labels and level paths, placed by candle time rather than the script's bar numbers. */
+  function drawings(plots, rows) {
+    const last = rows.length - 1;
+    const at = i => i > last ? [rows[last].time, i - last] : [rows[Math.max(0, i)].time, 0];
+    const live = name => (plots[name]?.data.flatMap(d => d.value) || []).filter(o => o && !o._deleted);
+    const paths = Object.entries(plots).filter(([name]) => /^(Entry|SL|TP[123]|PDH|PDL)$/.test(name)).map(([name, plot]) => ({
+      color: name === "SL" ? "#f2707a" : name === "Entry" ? "#b3bdca" : /^PD/.test(name) ? "#4c7ef3" : "#35c795",
+      points: plot.data.slice(0, rows.length).map((d, i) => Number.isFinite(d.value) ? [rows[i].time, d.value] : null)}));
+    return {
+      boxes: live("__boxes__").map(b => ({from: at(b.left), to: at(b.right), top: b.top, bottom: b.bottom, extend: b.extend === "r" || b.extend === "b",
+        fill: b.bgcolor, border: b.border_color, width: b.border_width, text: b.text, textColor: b.text_color})),
+      lines: live("__lines__").filter(l => Number.isFinite(l.y1) && Number.isFinite(l.y2)).map(l => ({from: at(l.x1), to: at(l.x2), y1: l.y1, y2: l.y2,
+        extend: l.extend, color: l.color, style: l.style, width: l.width})),
+      // TP and EXIT labels are already shown as marks
+      labels: live("__labels__").filter(l => l.text && Number.isFinite(l.y) && !/^(TP|EXIT)/.test(l.text))
+        .map(l => ({at: at(l.x), price: l.y, text: l.text, color: l.textcolor, style: l.style})),
+      paths,
+    };
   }
 
   async function run(lib, {source, symbol, tf, rows, minuteRows, commodity, inputs}) {
-    const seconds = +MINUTES[tf] * 60, bars = toBars(rows, seconds), minute = tf === "1m" ? bars : toBars(minuteRows, 60);
+    const seconds = +MINUTES[tf] * 60, regular = session(rows, commodity), bars = toBars(regular, seconds);
+    const minute = tf === "1m" ? bars : toBars(session(minuteRows, commodity), 60);
     const engine = new lib.PineTS(provider({symbol, tf, bars, minute, commodity}), "NSE:" + symbol, MINUTES[tf], bars.length);
-    const result = await engine.run(new lib.Indicator(source, inputs));
-    return collect(result.plots, rows);
+    const result = await engine.run(new lib.Indicator(prepare(source, commodity), inputs));
+    return {...collect(result.plots, regular), candles: regular.length};
   }
 
-  return {toBars, aggregate, provider, collect, run};
+  return {toBars, aggregate, provider, prepare, session, collect, run};
 })();
 if (typeof module !== "undefined") module.exports = PineRun;

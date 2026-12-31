@@ -35,3 +35,8 @@ Next: check against the live feed in market hours.
 - Higher timeframes are built in `pine-run.js`. Without them PineTS returned wrong `request.security` values with no error. 15m, D, lower-tf volume, EMA and crossover matched independent references on synthetic data.
 - History raised: 1m 6 days, 5m 30, 15m 55.
 - Not verified: the owner's actual script, parity with TradingView, the live jsDelivr download. Boxes and structure labels are not drawn.
+
+## 2026-12-31, the owner's script running
+- Owner screenshots: SELL, TP, TSL, BE, SL on 29-30 Dec look aligned with TradingView (by eye, not exported data).
+- PineTS 0.13.1 differences corrected in `pine-run.js` `prepare()`: conditional `table.new` lost its cells; `session.islastbar_regular` was true on the newest candle (forced EOD exit, blocked new signals).
+- Script now sees 09:15-15:30 candles only. Boxes, lines, labels and level paths are drawn by `pine-draw.js`. Daily signal lines only on 1d/1wk.

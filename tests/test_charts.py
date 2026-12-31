@@ -188,6 +188,25 @@ console.log(JSON.stringify({{first: bars[0].openTime, n: m.length, second: (m[1]
     assert out["day"] == [1, 41, 40]
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
+def test_pine_source_is_adjusted_for_the_runtime():
+    path = json.dumps(str(ROOT / "web/static/js/pine-run.js"))
+    script = f"""
+const P = require({path});
+const src = 'var table t = show ? table.new(position.bottom_left, 2, 3, color.new(#000000, 10)) : na\\r\\n'
+  + 'x = a ? b : na\\neod = flat and session.islastbar_regular';
+const rows = [{{time: 33300}}, {{time: 55500}}, {{time: 55800}}];
+console.log(JSON.stringify({{nse: P.prepare(src, false), mcx: P.prepare(src, true), n: P.session(rows, false).length, m: P.session(rows, true).length}}));
+"""
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    out = json.loads(done.stdout)
+    first, second, third = out["nse"].split("\n")
+    assert first == "var table t = table.new(position.bottom_left, 2, 3, color.new(#000000, 10))"
+    assert second == "x = a ? b : na"
+    assert "islastbar_regular" not in third and ">= 1530" in third and ">= 2330" in out["mcx"]
+    assert (out["n"], out["m"]) == (2, 3)
+
+
 def test_hidden_buttons_stay_hidden():
     # .btn sets a display, which would otherwise beat the hidden attribute
     assert ".btn[hidden]{display:none}" in PAGE
