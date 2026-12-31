@@ -22,3 +22,7 @@ Follow-up (owner agreed to the `web/main.py` edit; regime route only):
   from the next close, about five years. A test checks that no label uses later candles.
 - Candle dates are converted from UTC. Unused `trade_verdict` ("TRADE SHORT") and `method` removed.
 - Medium, fixed: bear and ranging-high descriptions no longer give advice the history does not support.
+
+30 Dec: the page refetches candles older than 15 minutes (was up to 24 h) and says when it falls back to
+saved prices. It shows the standard Wilder ADX beside the faster one. Labels still use the faster one,
+because switching would change the live BUY gate; that needs a test first. (`web/main.py`: regime route only.)

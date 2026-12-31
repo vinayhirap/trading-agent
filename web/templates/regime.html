@@ -33,7 +33,7 @@
     <tr data-regime="RANGING_HIGH"><td>Ranging high</td><td>No clear trend, and volatility well above normal</td></tr>
     <tr data-regime="RANGING_LOW"><td>Ranging low</td><td>Everything else, including strong moves whose direction signals disagree</td></tr>
   </tbody></table></div>
-  <p class="rg-note">Direction comes from +DI against −DI, the 9 and 50-day averages, and MACD. The candle for today may be unfinished, and prices can be up to a day old. ADX here reacts faster than the standard Wilder ADX, so it can differ from your chart.</p>
+  <p class="rg-note">Direction comes from +DI against −DI, the 9 and 50-day averages, and MACD. The candle for today may be unfinished, and prices are fetched again when older than 15 minutes. The label uses an ADX that reacts faster than the standard one.</p>
 </div>
 {% endblock %}
 {% block extra_js %}
@@ -55,12 +55,13 @@ function history(h) {
         <tbody>${rows}<tr><td><b>All days</b></td><td class="num">${h.all_days["5"].days}</td><td class="num">—</td>${cells(h.all_days)}</tr></tbody></table></div>
       <p class="rg-note">Measured from the next day's close. A label tells you something only if its row is clearly different from All days. Nearby days overlap, so count spells, not days. No costs are included, and this is not a backtest.</p></div>`;
 }
-function paint(r, h) {
+function paint(r, h, standard, saved) {
   const f = r.features, tone = r.regime === "BULL_TREND" ? "up" : r.regime === "BEAR_TREND" ? "dn" : "";
   const kpis = [["ADX 14 (trend strength)", num(f.adx, 1)], ["RSI 14", num(f.rsi_14, 1)],
     ["Volatility (ATR against its 20-day average)", num(f.atr_ratio, 2) + "×"], ["Rule score (not a probability)", num(r.confidence * 100, 0) + " of 100"]];
-  $("out").innerHTML = `<div class="card rg-top"><div class="rg-name ${tone}">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div>${h ? `<div class="rg-note">Candle of ${esc(h.as_of)}${h.unfinished ? " (today, still forming)" : ""}. This label has held for ${h.sessions_in_row} session${h.sessions_in_row === 1 ? "" : "s"}, since ${esc(h.since)}.</div>` : ""}<div class="rg-note">Suggested size factor ${num(r.size_multiplier)}×, for information only: no order uses it.</div></div>
+  $("out").innerHTML = `<div class="card rg-top"><div class="rg-name ${tone}">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div>${h ? `<div class="rg-note">Candle of ${esc(h.as_of)}${h.unfinished ? " (today, still forming)" : ""}. This label has held for ${h.sessions_in_row} session${h.sessions_in_row === 1 ? "" : "s"}, since ${esc(h.since)}.</div>` : ""}${saved ? `<div class="rg-note">Fresh prices could not be fetched. This uses saved prices.</div>` : ""}<div class="rg-note">Suggested size factor ${num(r.size_multiplier)}×, for information only: no order uses it.</div></div>
     <div class="rg-cards">${kpis.map(([k, v]) => `<div class="kpi"><div class="kpi-lbl">${k}</div><div class="kpi-val">${v}</div></div>`).join("")}</div>
+    ${standard === null || standard === undefined ? "" : `<p class="rg-note">Standard (Wilder) ADX, as most charts show it: ${num(standard, 1)}. The label uses the faster ADX above.</p>`}
     <div class="rg-two"><div class="card"><div class="card-hd">Supports this label</div>${items(r.supporting)}</div>
       <div class="card"><div class="card-hd">Does not fit it</div>${items(r.conflicting)}</div></div>` + history(h);
 }
@@ -76,7 +77,7 @@ async function load() {
     $("rg-retry").onclick = load;
     return;
   }
-  paint(d.regime, d.history);
+  paint(d.regime, d.history, d.adx_standard, d.saved_prices);
   mark(d.regime.regime);
 }
 $("reg-sym").onchange = load;

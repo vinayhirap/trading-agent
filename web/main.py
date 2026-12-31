@@ -1248,13 +1248,15 @@ def api_regime(symbol: str = "NIFTY50"):
         fe = FeatureEngine()
         rd = RegimeDetector()
 
-        df = dm.get_ohlcv(symbol, Interval.D1, days_back=regime_history.DAYS_BACK)
+        df, saved_prices = regime_history.candles(dm, symbol)
         feats  = fe.build(df, drop_na=False)
         result = rd.detect(feats.iloc[-1])   # detect() takes pd.Series
 
         return {
             "ok": True,
             "history": regime_history.summarise(feats),
+            "saved_prices": saved_prices,
+            "adx_standard": regime_history.wilder_adx(df),
             "regime": {
                 "regime":           result.regime.value,
                 "confidence":       result.confidence,
