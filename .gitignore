@@ -82,6 +82,9 @@ data/context/
 # Journal notes and past shortlists
 data/journal_notes.json
 data/screener_history/
+data/pledge.csv
+data/rule_lab/
+data/rule_lab*.json
 
 # the owner's Pine script, its settings and library
 data/pine/
