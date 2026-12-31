@@ -20,3 +20,5 @@
   137 signals as full history. Not checked on real candles.
 - The dashboard now runs the engine (NSP ON + page opened), using the price feed's Angel One login.
   With the market closed it shows preview scores only. `python run_nsp.py` still works when the dashboard engine is not running.
+- Signal results (T1 / Stop / Square-off, in R, before costs) are worked out from later candles, like a dry run.
+  A signal older than the candle window when the engine next runs stays blank.

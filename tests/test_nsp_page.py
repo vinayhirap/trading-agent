@@ -114,3 +114,30 @@ def test_preview_records_no_signal(monkeypatch):
     assert engine.preview("NIFTY50")
     assert m.nsp_manager.get("NIFTY50").last_signal is None
     assert nsp_status.read()["symbols"]["NIFTY50"]["text"].startswith("Preview only")
+
+
+def test_outcome_follows_the_backtest_exit_rules():
+    from src.nsp.nsp_outcome import outcome
+    index = pd.date_range("2026-12-31 10:00", periods=3, freq="5min", tz=IST)
+    df = pd.DataFrame({"open": [100, 100, 101.], "high": [101, 101, 103.], "low": [99, 99.5, 100.],
+                       "close": [100, 100.5, 102.]}, index=index)
+    signal = {"kind": "BUY", "bar": index[0].isoformat(), "b_sl": 99.0, "b_t1": 102.0}
+    assert outcome(signal, df) == {"result": "T1", "r": 2.0}
+    assert outcome({**signal, "b_t1": 110.0}, df) is None          # still open
+    assert outcome({**signal, "b_sl": 99.6}, df)["result"] == "Stop"
+
+
+def test_outcome_is_saved_with_the_signal():
+    manager = m.NSPWatchlistManager()
+    manager.update_last_signal("NIFTY50", "BUY", {"bar": "a"})
+    manager.set_outcomes("NIFTY50", {"a": {"result": "T1", "r": 1.2}})
+    assert m.NSPWatchlistManager().get("NIFTY50").history[0]["outcome"]["result"] == "T1"
+
+
+def test_preview_is_redone_once_angel_one_logs_in(monkeypatch):
+    from src.nsp import nsp_runner
+    from src.streaming.angel_one_ticker import angel_one_ticker
+    monkeypatch.setattr(angel_one_ticker, "_auth_token", None, raising=False)
+    before = nsp_runner._preview_key("NIFTY50")
+    monkeypatch.setattr(angel_one_ticker, "_auth_token", "x", raising=False)
+    assert nsp_runner._preview_key("NIFTY50") != before

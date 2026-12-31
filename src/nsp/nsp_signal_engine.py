@@ -52,6 +52,7 @@ from src.alerts.daily_summary import NotificationPrefs
 from src.alerts.telegram_sender import TelegramSender
 from src.nsp.nsp_manager import nsp_manager
 from src.nsp import nsp_status
+from src.nsp.nsp_outcome import outcome
 from src.utils.market_hours import market_hours
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -650,6 +651,7 @@ class NSPSignalEngine:
             self._note(symbol, "No 5-minute data")
             return
         source = "Yahoo (delayed)" if symbol in self._yahoo else "Angel One"
+        self._settle(symbol, df5)
 
         state = self._state(symbol)
         last_bar_time = df5.index[-1]
@@ -713,6 +715,8 @@ class NSPSignalEngine:
             return False
         self._yahoo.discard(symbol)
         df = self._fetch_ohlcv(symbol, BASE_INTERVAL, LOOKBACK_BARS_5M)
+        if not df.empty:
+            self._settle(symbol, df)
         replayed = None if df.empty else self._replay(df, entry.min_conf)
         if replayed is None:
             self._note(symbol, "No 5-minute data" if df.empty else f"Not enough candles ({len(df)} of 55)")
@@ -722,6 +726,14 @@ class NSPSignalEngine:
                    source="Yahoo (delayed)" if symbol in self._yahoo else "Angel One",
                    buy_sc=ctx["buy_sc"], sell_sc=ctx["sell_sc"], need=need)
         return True
+
+    @staticmethod
+    def _settle(symbol: str, df: pd.DataFrame) -> None:
+        entry = nsp_manager.get(symbol)
+        found = {h["bar"]: o for h in (entry.history if entry else [])
+                 if "outcome" not in h and (o := outcome(h, df))}
+        if found:
+            nsp_manager.set_outcomes(symbol, found)
 
     def _alert(self, message: str, key: str) -> None:
         """NSP failed its backtest: no phone alerts unless NSP_ALERTS=1. The page still updates."""

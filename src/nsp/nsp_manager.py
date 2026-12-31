@@ -278,5 +278,16 @@ class NSPWatchlistManager:
             self._save()
 
 
+    def set_outcomes(self, symbol: str, by_bar: dict) -> None:
+        with self._lock:
+            self._refresh()
+            entry = self._entries.get(symbol.upper())
+            if not entry:
+                return
+            entry.history = [{**h, "outcome": by_bar[h.get("bar")]} if h.get("bar") in by_bar else h
+                             for h in entry.history]
+            self._save()
+
+
 # ── Singleton ─────────────────────────────────────────────────────────────────
 nsp_manager = NSPWatchlistManager()

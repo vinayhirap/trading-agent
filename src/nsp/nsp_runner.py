@@ -37,19 +37,27 @@ def _tick(engine) -> None:
         engine.tick()
 
 
-def _beat(engine, previewed: set) -> None:
-    """Heartbeat; with the market closed, also show each symbol's latest scores once."""
-    nsp_status.beat()
+def _preview_key(symbol: str) -> tuple:
+    """A preview is redone when the Angel One login arrives, and once the day's candles are complete."""
+    from src.streaming.angel_one_ticker import angel_one_ticker
+    now = datetime.now(eng.IST)
+    return (symbol, now.date(), bool(getattr(angel_one_ticker, "_auth_token", None)),
+            (now.hour, now.minute) >= (15, 30))
+
+
+def _preview(engine, previewed: set) -> None:
+    """With the market closed, show each symbol's latest scores and settle open signals."""
     if eng._is_session_active() or not _work.acquire(blocking=False):
         return
     try:
         for symbol in nsp_manager.active_symbols():
-            if symbol in previewed:
+            key = _preview_key(symbol)
+            if key in previewed:
                 continue
             try:
                 engine.connect()
                 if engine.preview(symbol):
-                    previewed.add(symbol)
+                    previewed.add(key)
             except Exception as e:
                 logger.warning(f"NSP [{symbol}] preview failed: {type(e).__name__}")
                 engine._note(symbol, f"Preview failed: {type(e).__name__}")
@@ -68,7 +76,9 @@ def start() -> bool:
         sched = BackgroundScheduler(timezone=str(eng.IST))
         sched.add_job(_tick, "cron", args=[engine], day_of_week="mon-fri", hour="9-15", minute="*/5",
                       second=10, max_instances=1, misfire_grace_time=60)
-        sched.add_job(_beat, "interval", args=[engine, previewed], seconds=30, max_instances=1,
+        # separate jobs: a slow data request must not stop the heartbeat
+        sched.add_job(nsp_status.beat, "interval", seconds=30)
+        sched.add_job(_preview, "interval", args=[engine, previewed], seconds=30, max_instances=1,
                       next_run_time=datetime.now(eng.IST))
         nsp_status.beat()
         sched.start()

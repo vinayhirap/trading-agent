@@ -186,7 +186,7 @@
       </select>
 
       <label class="lbl">Min Confidence % <span class="dim">(leave blank → automatic, base 70%)</span></label>
-      <input class="inp" id="add-conf" type="number" min="60" max="95" placeholder="70"
+      <input class="inp" id="add-conf" type="number" min="60" max="95" placeholder="auto"
              style="margin-bottom:10px">
 
       <button class="btn btn-primary" style="width:100%;justify-content:center"
@@ -218,10 +218,10 @@
 </div>
 
 <div class="card">
-  <div class="card-hd" style="margin-bottom:8px">Recent signals <span class="dim" style="font-size:10px">paper only · levels are index or share prices, before costs</span></div>
+  <div class="card-hd" style="margin-bottom:8px">Recent signals <span class="dim" style="font-size:10px">paper only · levels are index or share prices · result is before charges and slippage · 1R = the amount risked</span></div>
   <div style="overflow-x:auto">
     <table style="width:100%;font-size:11px;text-align:right;white-space:nowrap">
-      <thead><tr><th style="text-align:left">Candle (IST)</th><th style="text-align:left">Symbol</th><th>Side</th><th>Score</th><th>Close</th><th>Stop</th><th>T1</th><th>T2</th><th>Data</th></tr></thead>
+      <thead><tr><th style="text-align:left">Candle (IST)</th><th style="text-align:left">Symbol</th><th>Side</th><th>Score</th><th>Close</th><th>Stop</th><th>T1</th><th>T2</th><th>Result</th><th>Data</th></tr></thead>
       <tbody id="history"></tbody>
     </table>
   </div>
@@ -315,8 +315,8 @@ function renderHistory(entries) {
     const p = h.kind === 'BUY' ? 'b' : 's';
     return `<tr><td style="text-align:left">${when(h.bar || h.time)}</td><td style="text-align:left">${h.symbol}</td>
       <td style="color:var(--${h.kind === 'BUY' ? 'green' : 'red'})">${h.kind}</td><td>${score(h)}</td><td>${h.close ?? '–'}</td>
-      <td>${h[p+'_sl'] ?? '–'}</td><td>${h[p+'_t1'] ?? '–'}</td><td>${h[p+'_t2'] ?? '–'}</td><td>${h.source || '–'}</td></tr>`;
-  }).join('') || '<tr><td colspan="9" style="text-align:center">No signals recorded yet</td></tr>';
+      <td>${h[p+'_sl'] ?? '–'}</td><td>${h[p+'_t1'] ?? '–'}</td><td>${h[p+'_t2'] ?? '–'}</td><td>${h.outcome ? h.outcome.result + ' ' + (h.outcome.r > 0 ? '+' : '') + h.outcome.r + 'R' : '–'}</td><td>${h.source || '–'}</td></tr>`;
+  }).join('') || '<tr><td colspan="10" style="text-align:center">No signals recorded yet</td></tr>';
 }
 
 // ── Watchlist grid ────────────────────────────────────────────────────────
@@ -371,7 +371,7 @@ function renderGrid(entries) {
       <div class="conf-row">
         <span style="font-size:10px;color:var(--txt-2)">Min conf:</span>
         <input class="conf-inp" type="number" min="60" max="95"
-               value="${e.min_conf || ''}" placeholder="70"
+               value="${e.min_conf || ''}" placeholder="auto"
                id="conf-${e.symbol}"
                onkeydown="if(event.key==='Enter') saveConf('${e.symbol}')">
         <button class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:10px"
