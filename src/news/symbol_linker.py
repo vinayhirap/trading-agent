@@ -20,7 +20,9 @@ Linkage methods (in priority order):
 Output: each article gets a list of linked symbols + a relevance score (0-1).
 Higher score = more directly relevant to that symbol.
 """
+import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from loguru import logger
 
 
@@ -29,12 +31,10 @@ COMPANY_NAME_MAP = {
     # Exact ticker aliases
     "reliance":          ["RELIANCE"],
     "tata consultancy":  ["TCS"],
-    " tcs ":             ["TCS"],
+    "tcs":               ["TCS"],
     "hdfc bank":         ["HDFCBANK"],
-    "hdfc":              ["HDFCBANK"],
     "infosys":           ["INFY"],
     "icici bank":        ["ICICIBANK"],
-    "icici":             ["ICICIBANK"],
     "sbi":               ["SBIN"],
     "state bank":        ["SBIN"],
     "wipro":             ["WIPRO"],
@@ -118,7 +118,9 @@ MACRO_EVENT_MAP = {
 # ── Sector → symbols mapping ──────────────────────────────────────────────────
 SECTOR_MAP = {
     "banking":     ["HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK", "BANKNIFTY"],
-    "it":          ["TCS", "INFY", "WIPRO"],
+    "it sector":   ["TCS", "INFY", "WIPRO"],
+    "it stocks":   ["TCS", "INFY", "WIPRO"],
+    "it services": ["TCS", "INFY", "WIPRO"],
     "technology":  ["TCS", "INFY", "WIPRO"],
     "pharma":      ["SUNPHARMA"],
     "telecom":     ["BHARTIARTL"],
@@ -127,6 +129,11 @@ SECTOR_MAP = {
     "metal":       ["GOLD", "SILVER", "COPPER"],
     "crypto":      ["BTC", "ETH"],
 }
+
+
+def mentions(word: str, text: str) -> bool:
+    """Whole words only ("war" is not in "software"); a plural "s" still counts."""
+    return re.search(rf"(?<![a-z0-9]){re.escape(word)}s?(?![a-z0-9])", text) is not None
 
 
 @dataclass
@@ -148,6 +155,7 @@ class LinkedArticle:
     sectors:         list[str] = field(default_factory=list)
     macro_events:    list[str] = field(default_factory=list)
     relevance:       float     = 0.0   # overall relevance score
+    published_at:    str | None = None # ISO UTC; None when the feed gave no date
 
 
 class SymbolLinker:
@@ -222,6 +230,8 @@ class SymbolLinker:
                     sentiment=sent, sentiment_label=sent_lbl,
                     age_minutes=age, feed_cat=cat, url=url,
                 )
+                published = getattr(item, "published", None)
+                linked.published_at = published.isoformat() if published else None
                 results.append(linked)
             except Exception as e:
                 logger.debug(f"link_batch item failed: {e}")
@@ -253,7 +263,8 @@ class SymbolLinker:
         """
         Aggregate sentiment for all articles touching a sector.
         """
-        sector_syms = set(SECTOR_MAP.get(sector.lower(), []))
+        key = "it sector" if sector.lower() == "it" else sector.lower()
+        sector_syms = set(SECTOR_MAP.get(key, []))
         relevant    = [
             a for a in articles
             if any(s in sector_syms for s in a.linked_symbols)
@@ -310,7 +321,7 @@ class SymbolLinker:
 
     def _link_company_names(self, text: str, article: LinkedArticle):
         for name, symbols in COMPANY_NAME_MAP.items():
-            if name in text:
+            if mentions(name, text):
                 for sym in symbols:
                     if sym not in article.link_scores or article.link_scores[sym] < 0.85:
                         article.link_scores[sym] = 0.85
@@ -320,7 +331,7 @@ class SymbolLinker:
 
     def _link_macro_events(self, text: str, article: LinkedArticle):
         for event, info in MACRO_EVENT_MAP.items():
-            if event in text:
+            if mentions(event, text):
                 article.macro_events.append(event)
                 for sym in info["symbols"]:
                     score = info["score"]
@@ -332,7 +343,7 @@ class SymbolLinker:
 
     def _link_sectors(self, text: str, article: LinkedArticle):
         for sector, symbols in SECTOR_MAP.items():
-            if sector in text:
+            if mentions(sector, text):
                 article.sectors.append(sector)
                 for sym in symbols:
                     score = 0.5   # sector match is weaker than direct name match

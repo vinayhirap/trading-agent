@@ -11,11 +11,7 @@ import requests
 import feedparser
 from loguru import logger
 
-try:
-    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
-    VADER_AVAILABLE = True
-except ImportError:
-    VADER_AVAILABLE = False
+from src.news.sentiment import score as finance_sentiment
 
 SOURCE_SCORES = {
     "reuters":           1.0,
@@ -102,8 +98,7 @@ class NewsManager:
         self._session.headers.update({
             "User-Agent": "Mozilla/5.0 TradingAgent/1.0"
         })
-        self._vader = SentimentIntensityAnalyzer() if VADER_AVAILABLE else None
-        logger.info(f"NewsManager ready | VADER={'yes' if VADER_AVAILABLE else 'no'}")
+        logger.info("NewsManager ready")
 
     def get_crude_news(self, max_age_minutes: float = 120) -> list:
         return self._get_cached(
@@ -242,16 +237,7 @@ class NewsManager:
         )
 
     def _get_sentiment(self, text: str) -> tuple:
-        if not self._vader:
-            return 0.0, "NEUTRAL"
-        try:
-            s = self._vader.polarity_scores(text)
-            c = s["compound"]
-            if c > 0.05:  return c, "BULLISH"
-            if c < -0.05: return c, "BEARISH"
-            return c, "NEUTRAL"
-        except Exception:
-            return 0.0, "NEUTRAL"
+        return finance_sentiment(text)
 
     def _extract_keywords(self, text: str, keyword_dict: dict) -> list:
         tl = text.lower()

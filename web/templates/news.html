@@ -2,7 +2,7 @@
 {% block title %}News Feed{% endblock %}
 
 {% block extra_css %}
-.news-card{background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;transition:border-color .2s;cursor:pointer}
+.news-card{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;transition:border-color .2s;cursor:pointer}
 .news-card:hover{border-color:var(--border-2);background:var(--bg-3)}
 .news-card.bull{border-left:3px solid var(--green)}
 .news-card.bear{border-left:3px solid var(--red)}
@@ -26,6 +26,9 @@
     <div class="page-sub">Headlines with a keyword-based sentiment score. Read the article before acting.</div>
   </div>
   <div class="page-actions">
+    <input class="sel" id="filter-text" type="search" placeholder="Search headlines" aria-label="Search headlines" oninput="filterNews()">
+    <select class="sel" id="filter-sym" aria-label="Symbol" onchange="filterNews()"><option value="ALL">All symbols</option></select>
+    <select class="sel" id="filter-src" aria-label="Source" onchange="filterNews()"><option value="ALL">All sources</option></select>
     <select class="sel" id="filter-sent" onchange="filterNews()">
       <option value="ALL">All Sentiment</option>
       <option value="BULLISH">Bullish</option>
@@ -36,6 +39,8 @@
     <span class="dim mono" id="news-time" style="font-size:11px">—</span>
   </div>
 </div>
+
+<div id="news-warn" role="alert" style="display:none;font-size:12px;margin-bottom:12px;color:var(--gold)"></div>
 
 <!-- Sentiment summary -->
 <div class="kpi-row" style="grid-template-columns:repeat(5,1fr);margin-bottom:18px">
@@ -108,129 +113,116 @@
 
 {% block extra_js %}
 <script>
-let allArticles = [], rawSentiment = null;
+let allArticles = [];
+const el = id => document.getElementById(id);
+const newsTone = a => ({BULLISH:["bull","sent-pos","var(--green)"], BEARISH:["bear","sent-neg","var(--red)"]}[a.sentiment] || ["neut","sent-neu","var(--txt-3)"]);
+const empty = text => `<div class="card" style="color:var(--txt-3);text-align:center;padding:20px">${text}</div>`;
 
-async function loadNews() {
-  const data = await api("/api/news");
-  document.getElementById("news-time").textContent = "Updated " + new Date().toLocaleTimeString();
-  if (!data.ok || !data.sentiment) {
-    document.getElementById("news-list").innerHTML =
-      `<div class="card" style="color:var(--txt-3);text-align:center;padding:20px">Unable to load news</div>`;
-    return;
-  }
-  rawSentiment = data.sentiment;
-  allArticles  = data.sentiment.articles || [];
-  renderSentimentSummary(data.sentiment);
-  renderBreakdown(data.sentiment);
-  renderMentioned(data.sentiment);
-  renderImpact(data.sentiment);
-  filterNews();
-}
-
-function filterNews() {
-  const filter = document.getElementById("filter-sent").value;
-  let arts = allArticles;
-  if (filter !== "ALL") {
-    arts = arts.filter(a => {
-      const s = (a.sentiment||"").toUpperCase();
-      if (filter==="BULLISH") return s.includes("BULL")||s.includes("POS");
-      if (filter==="BEARISH") return s.includes("BEAR")||s.includes("NEG");
-      if (filter==="NEUTRAL") return s.includes("NEU");
-      return true;
-    });
-  }
-  document.getElementById("shown-news").textContent = `${arts.length} articles`;
-  document.getElementById("news-list").innerHTML = arts.slice(0,30).map(a => {
-    const s    = (a.sentiment||"neutral").toLowerCase();
-    const bull = s.includes("bull")||s.includes("pos");
-    const bear = s.includes("bear")||s.includes("neg");
-    const cls  = bull?"bull":bear?"bear":"neut";
-    const bCls = bull?"sent-pos":bear?"sent-neg":"sent-neu";
-    const bTxt = bull?"BULLISH":bear?"BEARISH":"NEUTRAL";
-    const score= a.score !== undefined ? Math.abs(a.score).toFixed(2) : null;
-    const age  = a.published_at ? timeAgo(a.published_at) : "";
-    return `<div class="news-card ${cls}" onclick="window.open('${a.url||"#"}','_blank','noopener')">
-      <div class="news-title">${a.title||"Untitled"}</div>
-      <div class="news-meta">
-        <span class="news-src">${a.source||"Unknown"}</span>
-        ${age ? `<span class="news-age">${age}</span>` : ""}
-        <span class="sent-badge ${bCls}">${bTxt}</span>
-        ${score ? `<span class="dim" style="font-size:9px">Score: ${score}</span>` : ""}
-      </div>
-      ${score ? `<div class="sent-bar"><div class="sent-fill" style="width:${Math.min(score*100,100)}%;background:${bull?"var(--green)":bear?"var(--red)":"var(--txt-3)"}"></div></div>` : ""}
-    </div>`;
-  }).join("") || `<div class="card" style="color:var(--txt-3);text-align:center;padding:20px">No articles match filter</div>`;
-}
-
-function renderSentimentSummary(s) {
-  const score  = s.composite_score ?? s.score ?? 0;
-  const mood   = score > 0.1 ? "🐂 Bullish" : score < -0.1 ? "🐻 Bearish" : "😐 Neutral";
-  const arts   = s.articles || [];
-  const bull   = arts.filter(a => { const x=(a.sentiment||"").toLowerCase(); return x.includes("bull")||x.includes("pos"); }).length;
-  const bear   = arts.filter(a => { const x=(a.sentiment||"").toLowerCase(); return x.includes("bear")||x.includes("neg"); }).length;
-  document.getElementById("sent-mood").textContent  = mood;
-  document.getElementById("sent-bull").textContent  = bull;
-  document.getElementById("sent-bear").textContent  = bear;
-  document.getElementById("sent-avg").textContent   = score.toFixed(3);
-  document.getElementById("sent-total").textContent = arts.length;
-}
-
-function renderBreakdown(s) {
-  const arts = s.articles || [];
-  const bull = arts.filter(a => { const x=(a.sentiment||"").toLowerCase(); return x.includes("bull")||x.includes("pos"); }).length;
-  const bear = arts.filter(a => { const x=(a.sentiment||"").toLowerCase(); return x.includes("bear")||x.includes("neg"); }).length;
-  const neu  = arts.length - bull - bear;
-  const total= arts.length || 1;
-  document.getElementById("sent-breakdown").innerHTML = [
-    ["Bullish", bull, total, "var(--green)"],
-    ["Bearish", bear, total, "var(--red)"],
-    ["Neutral", neu,  total, "var(--txt-3)"],
-  ].map(([lbl,n,t,col]) => `
-    <div>
-      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
-        <span class="dim" style="font-size:11px">${lbl}</span>
-        <span class="mono" style="font-size:11px;color:${col}">${n} (${Math.round(n/t*100)}%)</span>
-      </div>
-      <div style="height:3px;background:var(--bg-4);border-radius:2px">
-        <div style="width:${Math.round(n/t*100)}%;height:100%;background:${col};border-radius:2px;transition:width .6s"></div>
-      </div>
-    </div>
-  `).join("");
-}
-
-function renderMentioned(s) {
-  const counts = {};
-  (s.articles||[]).forEach(a => {
-    (a.symbols||[]).forEach(sym => { counts[sym]=(counts[sym]||0)+1; });
-  });
-  const sorted = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8);
-  document.getElementById("top-mentioned").innerHTML = sorted.length ?
-    sorted.map(([sym,n]) => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">
-        <span class="mono" style="font-size:12px;font-weight:600">${sym}</span>
-        <span class="dim" style="font-size:11px">${n} article${n>1?"s":""}</span>
-      </div>`).join("") :
-    `<div style="color:var(--txt-3);font-size:11px">No symbol mentions tracked</div>`;
-}
-
-function renderImpact(s) {
-  const events = s.high_impact || s.events || [];
-  document.getElementById("impact-list").innerHTML = events.length ?
-    events.slice(0,5).map(e => `
-      <div style="padding:8px 10px;background:var(--bg-3);border-radius:5px;border-left:2px solid var(--gold)">
-        <div style="font-size:11px;font-weight:600;color:var(--txt);margin-bottom:2px">${e.title||e.event||"Event"}</div>
-        <div style="font-size:10px;color:var(--txt-3)">${e.impact||""} ${e.time||""}</div>
-      </div>`).join("") :
-    `<div style="color:var(--txt-3);font-size:11px">No high-impact events detected</div>`;
+function warn(text) {
+  el("news-warn").textContent = text;
+  el("news-warn").style.display = text ? "block" : "none";
 }
 
 function timeAgo(ts) {
-  const d = new Date(ts), now = new Date();
-  const diff = Math.floor((now - d) / 60000);
-  if (diff < 1)   return "just now";
-  if (diff < 60)  return `${diff}m ago`;
-  if (diff < 1440)return `${Math.floor(diff/60)}h ago`;
+  if (!ts) return "time unknown";
+  const diff = Math.floor((Date.now() - new Date(ts)) / 60000);
+  if (diff < 1)    return "just now";
+  if (diff < 60)   return `${diff}m ago`;
+  if (diff < 1440) return `${Math.floor(diff/60)}h ago`;
   return `${Math.floor(diff/1440)}d ago`;
+}
+
+async function loadNews() {
+  const data = await api("/api/news?limit=200");
+  if (!data || !data.ok || !data.sentiment) {
+    warn("Could not refresh the news." + (allArticles.length ? " Showing the last list loaded." : ""));
+    if (!allArticles.length) el("news-list").innerHTML = empty("Unable to load news");
+    return;
+  }
+  const s = data.sentiment, src = s.sources || {total: 0, failed: []};
+  allArticles = s.articles || [];
+  el("news-time").textContent = "Updated " + new Date().toLocaleTimeString();
+  warn(src.failed.length ? `${src.failed.length} of ${src.total} sources returned nothing: ${src.failed.join(", ")}` : "");
+  fillSelect("filter-sym", allArticles.flatMap(a => a.symbols || []));
+  fillSelect("filter-src", allArticles.map(a => a.source));
+  renderSummary();
+  renderMentioned();
+  renderImpact(s.high_impact || []);
+  filterNews();
+}
+
+function fillSelect(id, values) {
+  const sel = el(id), chosen = sel.value;
+  const list = [...new Set(values)].sort();
+  if (chosen !== "ALL" && !list.includes(chosen)) list.push(chosen);
+  sel.length = 1;
+  list.forEach(v => sel.add(new Option(v, v)));
+  sel.value = chosen;
+}
+
+// every number on the page is counted from the same list of headlines
+function renderSummary() {
+  const n = allArticles.length;
+  const count = label => allArticles.filter(a => a.sentiment === label).length;
+  const bull = count("BULLISH"), bear = count("BEARISH");
+  const avg = n ? allArticles.reduce((t, a) => t + (a.score || 0), 0) / n : 0;
+  el("sent-mood").textContent  = !n ? "—" : avg > 0.05 ? "🐂 Bullish" : avg < -0.05 ? "🐻 Bearish" : "😐 Neutral";
+  el("sent-bull").textContent  = bull;
+  el("sent-bear").textContent  = bear;
+  el("sent-avg").textContent   = avg.toFixed(2);
+  el("sent-total").textContent = n;
+  el("sent-breakdown").innerHTML = [["Bullish", bull, "var(--green)"], ["Bearish", bear, "var(--red)"],
+    ["Neutral", n - bull - bear, "var(--txt-3)"]].map(([lbl, k, col]) => {
+      const pct = n ? Math.round(k / n * 100) : 0;
+      return `<div><div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <span class="dim" style="font-size:11px">${lbl}</span><span class="mono" style="font-size:11px;color:${col}">${k} (${pct}%)</span></div>
+        <div style="height:3px;background:var(--bg-4);border-radius:2px"><div style="width:${pct}%;height:100%;background:${col};border-radius:2px"></div></div></div>`;
+    }).join("");
+}
+
+function filterNews() {
+  const sent = el("filter-sent").value, sym = el("filter-sym").value, src = el("filter-src").value;
+  const text = el("filter-text").value.trim().toLowerCase();
+  const arts = allArticles.filter(a => (sent === "ALL" || a.sentiment === sent)
+    && (sym === "ALL" || (a.symbols || []).includes(sym)) && (src === "ALL" || a.source === src)
+    && (!text || a.title.toLowerCase().includes(text)));
+  el("shown-news").textContent = `${arts.length} of ${allArticles.length} headlines, newest first`;
+  el("news-list").innerHTML = arts.map(a => {
+    const [cls, badge, col] = newsTone(a), strength = Math.abs(a.score || 0);
+    return `<a class="news-card ${cls}" href="${a.url || "#"}" target="_blank" rel="noopener noreferrer">
+      <div class="news-title">${a.title || "Untitled"}</div>
+      <div class="news-meta">
+        <span class="news-src">${(a.source || "Unknown").replace(/_/g, " ")}</span>
+        <span class="news-age">${timeAgo(a.published_at)}</span>
+        <span class="sent-badge ${badge}">${a.sentiment}</span>
+        ${(a.symbols || []).slice(0, 4).map(x => `<span class="dim mono" style="font-size:9px">${x}</span>`).join("")}
+      </div>
+      ${strength ? `<div class="sent-bar"><div class="sent-fill" style="width:${strength * 100}%;background:${col}"></div></div>` : ""}
+    </a>`;
+  }).join("") || empty(allArticles.length ? "No headlines match the filters" : "No headlines in the last 24 hours");
+}
+
+function pick(symbol) {
+  el("filter-sym").value = el("filter-sym").value === symbol ? "ALL" : symbol;
+  filterNews();
+}
+
+function renderMentioned() {
+  const counts = {};
+  allArticles.forEach(a => (a.symbols || []).forEach(x => { counts[x] = (counts[x] || 0) + 1; }));
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  el("top-mentioned").innerHTML = top.map(([x, n]) =>
+    `<button class="btn btn-ghost btn-sm" style="display:flex;justify-content:space-between;width:100%" onclick="pick('${x}')">
+       <span class="mono">${x}</span><span class="dim">${n} headline${n > 1 ? "s" : ""}</span></button>`).join("")
+    || `<div style="color:var(--txt-3);font-size:11px">No symbols mentioned</div>`;
+}
+
+function renderImpact(events) {
+  el("impact-list").innerHTML = events.map(e =>
+    `<a href="${e.url || "#"}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;padding:8px 10px;background:var(--bg-3);border-radius:5px;border-left:2px solid var(--gold)">
+       <div style="font-size:11px;font-weight:600;color:var(--txt);margin-bottom:2px">${e.title}</div>
+       <div style="font-size:10px;color:var(--txt-3)">${e.impact} · ${timeAgo(e.published_at)}</div></a>`).join("")
+    || `<div style="color:var(--txt-3);font-size:11px">No high-impact headlines</div>`;
 }
 
 loadNews();

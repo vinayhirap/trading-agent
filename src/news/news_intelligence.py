@@ -22,6 +22,7 @@ Usage:
     # Get market-wide news summary
     summary = news_intelligence.get_market_summary()
 """
+import threading
 import time
 from datetime import datetime, timezone
 from loguru import logger
@@ -46,42 +47,40 @@ class NewsIntelligence:
     """
 
     CACHE_TTL = 120   # 2 minutes
+    WINDOW_MIN = 24 * 60
+    MIN_LIST = 40     # nights and weekends: top the list up with older headlines
+    IMPACT = {"rbi", "repo rate", "rate cut", "rate hike", "fed rate", "federal reserve",
+              "opec", "budget", "war", "sanctions", "gdp", "inflation"}
+    _shared: dict = {}                # the API builds a new object for every request
+    _lock = threading.RLock()
 
     def __init__(self):
         self._news_mgr  = NewsManager()
         self._fetcher   = parallel_fetcher
         self._linker    = symbol_linker
-        self._cache: dict = {}
+        self._cache = NewsIntelligence._shared
         logger.info("NewsIntelligence ready")
 
     # ── Main public API ───────────────────────────────────────────────────────
 
     def get_all_linked(self, max_age: float = 120) -> list[LinkedArticle]:
         """
-        Fetch all feeds in parallel, score with VADER, link to symbols.
+        Fetch all feeds in parallel, score them, link to symbols.
         Returns list of LinkedArticle sorted by relevance.
         Cached for 2 minutes.
         """
-        cached = self._get_cache("all_linked")
-        if cached is not None:
-            return cached
+        with self._lock:                # two page loads must not fetch twice
+            linked = self._get_cache("all_linked")
+            if linked is None:
+                linked = self._linker.link_batch(self._score_batch(self._fetcher.fetch_all()))
+                linked = [a for a in linked if a.age_minutes <= self.WINDOW_MIN]
+                linked.sort(key=lambda a: a.age_minutes)          # newest first
+                if linked:
+                    self._set_cache("all_linked", linked)
+                    logger.info(f"NewsIntelligence: {len(linked)} linked articles ready")
 
-        # Step 1: parallel fetch all feeds
-        raw_items = self._fetcher.fetch_all()
-
-        # Step 2: score with VADER (using existing NewsManager logic)
-        scored = self._score_batch(raw_items)
-
-        # Step 3: link to symbols
-        linked = self._linker.link_batch(scored)
-
-        # Step 4: filter by age and sort by relevance
-        fresh  = [a for a in linked if a.age_minutes <= max_age]
-        fresh.sort(key=lambda a: (a.relevance, -a.age_minutes), reverse=True)
-
-        self._set_cache("all_linked", fresh)
-        logger.info(f"NewsIntelligence: {len(fresh)} linked articles ready")
-        return fresh
+        fresh = sum(a.age_minutes <= max_age for a in linked)
+        return linked[:max(fresh, self.MIN_LIST)]
 
     def get_symbol_news(
         self,
@@ -212,7 +211,15 @@ class NewsIntelligence:
             for news in summary.get("breaking_news", [])[:3]
         ]
 
-        return overall
+        everything = self.get_all_linked(max_age=self.WINDOW_MIN)
+        overall["high_impact"] = [
+            {"title": a.title, "url": a.url, "impact": ", ".join(e for e in a.macro_events if e in self.IMPACT),
+             "published_at": a.published_at}
+            for a in everything if self.IMPACT.intersection(a.macro_events)
+        ][:5]
+        health = self._fetcher.health
+        overall["sources"] = {"total": len(health), "failed": sorted(k for k, n in health.items() if not n)}
+        return dict(overall)
 
     def get_crude_sentiment(self) -> dict:
         """Backward-compatible crude sentiment (wraps existing NewsManager)."""
@@ -226,14 +233,15 @@ class NewsIntelligence:
 
     def _score_batch(self, raw_items: list) -> list:
         """
-        Apply VADER sentiment to raw items using NewsManager's logic.
+        Apply finance keyword sentiment to raw items using NewsManager's logic.
         Returns items with sentiment added (as ScoredNewsItem-compatible dicts).
         """
         scored = []
         for item in raw_items:
             try:
-                text = f"{item.title} {item.summary}"
-                sentiment, label = self._news_mgr._get_sentiment(text)
+                sentiment, label = self._news_mgr._get_sentiment(item.title)
+                if not sentiment:
+                    sentiment, label = self._news_mgr._get_sentiment(item.summary)
 
                 # Add sentiment attributes to raw item
                 item.sentiment       = sentiment

@@ -1,0 +1,51 @@
+"""News page bugs found 31 Dec 2026."""
+from datetime import datetime, timedelta, timezone
+
+from src.news.news_intelligence import NewsIntelligence
+from src.news.parallel_fetcher import ParallelFetcher, RawNewsItem
+from src.news.sentiment import score
+from src.news.symbol_linker import symbol_linker
+
+
+def link(title):
+    return symbol_linker.link_article(title, "", "x", 0.0, "NEUTRAL", 1.0, "c")
+
+
+def test_symbols_match_whole_words_only():
+    assert link("Profit warning sends software firm lower").linked_symbols == []
+    assert link("Goldman sets out its method").linked_symbols == []
+    assert "CRUDEOIL" in link("OPEC weighs deeper cuts").linked_symbols
+    assert "TCS" in link("TCS wins order").linked_symbols
+
+
+def test_sentiment_needs_no_extra_package():
+    assert score("Sensex crashes as stocks plunge")[1] == "BEARISH"
+    assert score("Shares surge on record high profit")[1] == "BULLISH"
+    assert score("RBI meets today")[1] == "NEUTRAL"
+
+
+def test_undated_entry_is_not_shown_as_new(monkeypatch):
+    class Reply:
+        content = b"<rss><channel><item><title>Old story</title></item></channel></rss>"
+        def raise_for_status(self): pass
+
+    fetcher = ParallelFetcher()
+    monkeypatch.setattr(fetcher._session, "get", lambda url, timeout: Reply())
+    item = fetcher._fetch_one_feed("a", "https://example.com/rss", "c")[0]
+    assert item.published is None and item.age_minutes > 60
+
+
+def test_weekend_still_shows_headlines_and_their_time(monkeypatch):
+    when = datetime.now(timezone.utc) - timedelta(hours=10)
+
+    class Fetcher:
+        health = {"a": 1, "b": 0}
+        def fetch_all(self):
+            return [RawNewsItem("RBI holds repo rate", "a", "https://example.com", when, "", "c", 600.0)]
+
+    monkeypatch.setattr(NewsIntelligence, "_shared", {})
+    news = NewsIntelligence()
+    news._fetcher = Fetcher()
+    assert news.get_all_linked(max_age=120)[0].published_at == when.isoformat()
+    summary = news.get_market_sentiment()
+    assert summary["high_impact"][0]["impact"] and summary["sources"]["failed"] == ["b"]

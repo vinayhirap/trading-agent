@@ -21,6 +21,9 @@ Feed coverage:
   - Forex:      Investing.com RSS, FXStreet
   - Global:     Reuters World, AP Business
 """
+import calendar
+import html
+import re
 import time
 import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -34,28 +37,34 @@ import requests
 
 # ── Feed registry per asset category ─────────────────────────────────────────
 
+def _google(query: str) -> str:
+    """Google News RSS: Reuters ended its feeds in 2020 and AP in 2024."""
+    return f"https://news.google.com/rss/search?q={requests.utils.quote(query)}+when:1d&hl=en-IN&gl=IN&ceid=IN:en"
+
+
 FEEDS = {
     "india_market": {
         "economic_times": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
         "moneycontrol":   "https://www.moneycontrol.com/rss/marketoutlook.xml",
         "business_std":   "https://www.business-standard.com/rss/markets-106.rss",
         "livemint":       "https://www.livemint.com/rss/markets",
+        "google_india":   _google("Nifty OR Sensex OR RBI OR SEBI"),
     },
     "crude_oil": {
         "oilprice":       "https://oilprice.com/rss/main",
-        "reuters_energy": "https://feeds.reuters.com/reuters/businessNews",
+        "reuters_energy": _google("site:reuters.com/business/energy"),
     },
     "gold": {
         "kitco":          "https://www.kitco.com/rss/",
-        "reuters_comm":   "https://feeds.reuters.com/reuters/businessNews",
+        "google_gold":    _google("gold price MCX"),
     },
     "crypto": {
         "coindesk":       "https://www.coindesk.com/arc/outboundfeeds/rss/",
         "cointelegraph":  "https://cointelegraph.com/rss",
     },
     "global": {
-        "reuters_world":  "https://feeds.reuters.com/Reuters/worldNews",
-        "ap_business":    "https://feeds.apnews.com/rss/business",
+        "reuters_world":  _google("site:reuters.com markets"),
+        "ap_business":    _google("site:apnews.com business"),
     },
     "forex": {
         "investing_fx":   "https://www.investing.com/rss/news_14.rss",
@@ -77,6 +86,7 @@ GNEWS_QUERIES = {
 
 FETCH_TIMEOUT = 8    # seconds per feed
 MAX_WORKERS   = 10   # parallel threads
+UNDATED_AGE   = 23 * 60   # minutes
 
 
 @dataclass
@@ -84,7 +94,7 @@ class RawNewsItem:
     title:      str
     source:     str
     url:        str
-    published:  datetime
+    published:  Optional[datetime]
     summary:    str
     feed_cat:   str       # which feed category this came from
     age_minutes: float
@@ -108,6 +118,7 @@ class ParallelFetcher:
         self._session.headers.update({"User-Agent": "Mozilla/5.0 TradingAgent/2.0"})
         self._cache: dict = {}
         self._cache_ttl   = 120   # 2 minutes
+        self.health: dict[str, int] = {}     # headlines per source at the last fetch
 
     def fetch_all(self, categories: list[str] = None) -> list[RawNewsItem]:
         """
@@ -134,24 +145,27 @@ class ParallelFetcher:
 
         all_items: list[RawNewsItem] = []
 
+        # every request has its own timeout, so no future can hang
         with ThreadPoolExecutor(max_workers=self._max_workers) as executor:
             futures = {
-                executor.submit(self._fetch_one_feed, source, url, cat): (source, cat)
+                executor.submit(self._fetch_one_feed, source, url, cat): source
                 for source, url, cat in feed_tasks
             }
-            for future in as_completed(futures, timeout=self._timeout + 2):
-                source, cat = futures[future]
+            for future in as_completed(futures):
+                source = futures[future]
                 try:
-                    items = future.result(timeout=self._timeout)
-                    all_items.extend(items)
+                    items = future.result()
                 except Exception as e:
-                    logger.debug(f"Feed {source} failed: {e}")
+                    logger.debug(f"Feed {source} failed: {type(e).__name__}")
+                    items = []
+                self.health[source] = len(items)
+                all_items.extend(items)
 
         # Deduplicate by title hash
         seen    = set()
         deduped = []
         for item in all_items:
-            h = hashlib.md5(item.title[:60].lower().encode()).hexdigest()
+            h = re.sub(r"[^a-z0-9]", "", item.title.lower())
             if h not in seen:
                 seen.add(h)
                 deduped.append(item)
@@ -165,7 +179,8 @@ class ParallelFetcher:
             f"in {elapsed:.1f}s"
         )
 
-        self._set_cache(cache_key, deduped)
+        if deduped:                       # an outage is retried, not remembered
+            self._set_cache(cache_key, deduped)
         return deduped
 
     def fetch_for_symbol(self, symbol: str, max_results: int = 10) -> list[RawNewsItem]:
@@ -214,25 +229,26 @@ class ParallelFetcher:
         """Fetch a single RSS feed. Called from thread pool."""
         items = []
         try:
-            # feedparser does its own HTTP — pass session headers via agent
-            feed = feedparser.parse(
-                url,
-                agent="Mozilla/5.0 TradingAgent/2.0",
-                request_headers={"Accept": "application/rss+xml,application/xml,*/*"},
-            )
+            # feedparser's own downloader has no timeout
+            resp = self._session.get(url, timeout=self._timeout)
+            resp.raise_for_status()
+            feed = feedparser.parse(resp.content)
 
             for entry in feed.entries[:20]:
                 try:
-                    title   = entry.get("title", "").strip()
+                    title = re.sub(r"<[^>]+>", "", html.unescape(entry.get("title", ""))).strip()
+                    if "news.google.com" in url:          # "Headline - Publisher"
+                        title = title.rsplit(" - ", 1)[0]
                     if not title:
                         continue
-                    summary  = entry.get("summary", "")[:500]
-                    link     = entry.get("link", "")
-                    pub_str  = entry.get("published", "")
-                    published = self._parse_date(pub_str)
-                    age_mins  = (
-                        datetime.now(timezone.utc) - published
-                    ).total_seconds() / 60
+                    summary = "" if "news.google.com" in url else entry.get("summary", "")
+                    summary = html.unescape(re.sub(r"<[^>]+>", " ", summary)).strip()[:500]
+                    link    = entry.get("link", "")
+                    parsed  = entry.get("published_parsed") or entry.get("updated_parsed")
+                    published = datetime.fromtimestamp(calendar.timegm(parsed), timezone.utc) if parsed else None
+                    # undated headlines must not pose as new ones
+                    age_mins = ((datetime.now(timezone.utc) - published).total_seconds() / 60
+                                if published else UNDATED_AGE)
 
                     items.append(RawNewsItem(
                         title       = title,
