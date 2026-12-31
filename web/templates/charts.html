@@ -24,6 +24,12 @@
 .ch-rsi{position:absolute;left:14px;top:73%;font-size:11px;color:var(--txt-2);z-index:2;pointer-events:none}
 .ch-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;padding:7px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--txt-2)}
 .ch-levels{margin-top:12px}
+.btn[hidden]{display:none}
+.ch-pine{margin-top:12px;font-size:13px}
+.ch-pine .row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.ch-pine input[type="number"]{width:76px;padding:5px 8px}
+.ch-pine table{margin-top:10px;font-size:12px}
+.ch-pine td{white-space:normal}
 @media(max-width:900px){.ch-card{height:70dvh}.ch-right{margin-left:0}.ch-head #sig{margin-left:0;width:100%}}
 {% endblock %}
 {% block content %}
@@ -48,6 +54,16 @@
   <div class="ch-legend" id="legend"></div>
   <div class="ch-plot"><div id="chart"></div><span class="ch-rsi" id="rsi-tag" hidden>RSI 14, dashed lines at 30 and 70</span><div class="ch-empty on" id="empty">Loading candles…</div></div>
   <div class="ch-foot"><span id="src" role="status">Loading candles…</span><span id="clock"></span></div>
+</div>
+<div class="card ch-pine">
+  <div class="row">
+    <strong>Pine script</strong>
+    <label class="btn btn-ghost btn-sm">Load .pine file<input type="file" id="pine-file" accept=".pine,.txt" hidden></label>
+    <button type="button" class="btn btn-ghost btn-sm" id="pine-remove" hidden>Remove</button>
+    <label>Cost per trade, points <input class="sel" type="number" id="pine-cost" min="0" step="0.5" value="15"></label>
+    <span id="pine-status" role="status" class="dim">No script loaded. It stays in this browser and is never uploaded.</span>
+  </div>
+  <div id="pine-out"></div>
 </div>
 <div class="card ch-levels" id="levels-card" hidden>
   <div class="tbl-wrap"><table><thead><tr><th>Level on the chart</th><th class="r">Price</th><th class="r">From last price</th></tr></thead><tbody id="levels-body"></tbody></table></div>
@@ -115,6 +131,7 @@ const overlay = {ema20: line("#6aa5ff"), ema50: line("#e8b04b"), vwap: line("#a7
 const rsiLine = chart.addLineSeries({...quiet, color: "#cdd5df", priceScaleId: "rsi", autoscaleInfoProvider: () => ({priceRange: {minValue: 0, maxValue: 100}})});
 [30, 70].forEach(price => rsiLine.createPriceLine({price, color: "#475364", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: `RSI ${price}`}));
 
+let pine = {marks: [], lines: [], worker: null, key: "", timer: 0};
 let rows = [], meta = null, lines = [], positions = [], fills = [], loading = "", fitNext = true, hovered = null;
 const series = {};                     // indicator values by time, for the legend
 
@@ -192,6 +209,9 @@ function paintMarkers() {
     marks.push({time: bar.time, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown",
       color: buy ? "#6aa5ff" : "#e8b04b", text: `${buy ? "B" : "S"} ${f.quantity}`});
   }
+  for (const m of pine.marks) marks.push({time: m.time, text: m.text, position: m.above ? "aboveBar" : "belowBar",
+    shape: m.kind === "buy" ? "arrowUp" : m.kind === "sell" ? "arrowDown" : "circle",
+    color: m.kind === "buy" ? UP : m.kind === "sell" ? DOWN : "#b3bdca"});
   bars.setMarkers(marks.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }
 
@@ -264,6 +284,7 @@ async function load() {
   bars.applyOptions({priceFormat: sym.endsWith("INR") ? {type: "price", precision: 4, minMove: .0001} : {type: "price", precision: 2, minMove: .01}});
   bars.setData(rows.map(copy));
   paintIndicators(); drawLines(); paintMarkers(); paintHead(); paintLegend();
+  runPine();
   if (fitNext) {
     fitNext = false;
     chart.priceScale("right").applyOptions({autoScale: true});
@@ -354,12 +375,89 @@ function change() {
   document.querySelectorAll("#tf-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tf === tf));
   history.replaceState(null, "", `?sym=${encodeURIComponent(sym)}&tf=${tf}`);
   remember();
-  rows = []; meta = null; hovered = null; fitNext = true; $("clock").textContent = ""; bars.setData([]);
+  clearPine(); rows = []; meta = null; hovered = null; fitNext = true; $("clock").textContent = ""; bars.setData([]);
   paintIndicators(); drawLines(); paintMarkers(); paintHead(); paintLegend(); paintSignal();
   $("empty").textContent = "Loading candles…"; $("empty").classList.add("on");
   setFoot("Loading candles…");
   load();
 }
+
+/* ── the person's own Pine script ────────────────────────────── */
+const PINE_STORE = "chart-pine";
+const pineSource = () => { try { return localStorage.getItem(PINE_STORE); } catch { return null; } };
+const pineSay = (text, bad) => { $("pine-status").textContent = text; $("pine-status").className = bad ? "dn" : "dim"; };
+
+function clearPine() {
+  if (pine.worker) pine.worker.terminate();
+  clearTimeout(pine.timer);
+  pine.lines.forEach(l => bars.removePriceLine(l));
+  pine = {marks: [], lines: [], worker: null, key: "", timer: 0};
+  $("pine-out").textContent = "";
+}
+
+/* Only finished candles: a signal on a forming one could vanish again. */
+function closedRows() {
+  const now = Math.floor(Date.now() / 1000) + IST_OFFSET;
+  return rows.filter(r => r.time + SECONDS[tf] <= now);
+}
+
+async function runPine() {
+  const source = pineSource();
+  $("pine-remove").hidden = !source;
+  if (!source) return;
+  if (!["1m", "5m", "15m"].includes(tf)) { pineSay("The script runs on 1, 5 and 15 minute candles."); return; }
+  const sym = symbol(), frame = tf, done = closedRows();
+  if (!done.length) return;
+  const cost = Number($("pine-cost").value);
+  const key = [sym, frame, done.length, done[done.length - 1].time, cost, source.length].join();
+  if (key === pine.key || pine.worker) return;
+  pine.key = key;
+  pineSay("Running the script…");
+  let minuteRows = done;
+  if (frame !== "1m") {
+    const d = await api(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=1m`);
+    minuteRows = d.ok ? d.candles : done;
+  }
+  if (pine.key !== key) return;
+  const worker = pine.worker = new Worker("/static/js/pine-worker.js");
+  const finish = () => { worker.terminate(); clearTimeout(pine.timer); pine.worker = null; };
+  pine.timer = setTimeout(() => { finish(); pineSay("The script took more than 2 minutes and was stopped.", true); }, 120000);
+  worker.onerror = e => { finish(); pineSay("The script could not run: " + (e.message || "worker error"), true); };
+  worker.onmessage = e => { finish(); showPine(e.data, done); };
+  worker.postMessage({source, symbol: sym, tf: frame, rows: done, minuteRows, commodity: GROUPS["MCX futures"].includes(sym),
+    inputs: {"Stats: assumed cost per trade in index points (brokerage + slippage)": cost,
+             "Show stats table (full-position R, blocked-reason counters)": true}});
+}
+
+function showPine(out, done) {
+  if (!out.ok) { pineSay("The script could not run: " + out.error, true); return; }
+  pine.marks = out.marks;
+  pine.lines.forEach(l => bars.removePriceLine(l));
+  pine.lines = out.levels.map(([title, price]) => bars.createPriceLine({price, title: "Script " + title, lineWidth: 1, lineStyle: 0,
+    color: title === "SL" ? DOWN : title === "Entry" ? "#b3bdca" : UP, axisLabelVisible: true}));
+  paintMarkers();
+  const entries = out.marks.filter(m => m.kind !== "exit");
+  const last = entries[entries.length - 1];
+  const note = done.some(r => r.volume > 0) ? "" : " This symbol has no volume, so volume rules differ from a futures chart.";
+  pineSay(`${entries.length} signals on ${done.length} finished candles${last ? `, last ${last.text} at ${stamp(last.time)}` : ""}.${note}`);
+  $("pine-out").innerHTML = out.tables.map(t => `<div class="tbl-wrap"><table><tbody>${t.map(row =>
+    `<tr>${row.map(c => `<td class="ui">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`).join("");
+}
+
+function reloadPine() { clearPine(); paintMarkers(); runPine(); }
+$("pine-file").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const text = await file.text();
+  e.target.value = "";
+  if (!/\/\/@version=\d/.test(text)) { pineSay("That file is not a Pine script: it has no //@version line.", true); return; }
+  try { localStorage.setItem(PINE_STORE, text); } catch { pineSay("This browser would not keep the file.", true); return; }
+  reloadPine();
+};
+$("pine-remove").onclick = () => {
+  try { localStorage.removeItem(PINE_STORE); } catch { /* nothing stored */ }
+  reloadPine(); $("pine-remove").hidden = true; pineSay("No script loaded.");
+};
+$("pine-cost").onchange = reloadPine;
 
 /* ── controls ────────────────────────────────────────────────── */
 $("sym-sel").addEventListener("change", change);

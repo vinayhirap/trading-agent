@@ -13,7 +13,7 @@ from src.data.models import Interval
 IST = ZoneInfo("Asia/Kolkata")
 IST_SECONDS = 19800
 # name: (interval fetched, days of history)
-SPANS = {"1m": (Interval.M1, 5), "5m": (Interval.M5, 5), "15m": (Interval.M15, 20), "1h": (Interval.H1, 90),
+SPANS = {"1m": (Interval.M1, 6), "5m": (Interval.M5, 30), "15m": (Interval.M15, 55), "1h": (Interval.H1, 90),
          "1d": (Interval.D1, 750), "1wk": (Interval.D1, 1800)}
 MCX = {"GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER", "ZINC", "ALUMINIUM"}
 CURRENCY = {"USDINR", "EURINR", "GBPINR", "JPYINR"}

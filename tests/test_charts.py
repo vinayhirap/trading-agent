@@ -170,6 +170,34 @@ def test_candles_in_the_closing_auction_are_named(monkeypatch, symbol, utc, note
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
+def test_pine_gets_higher_timeframe_candles_counted_from_the_open():
+    path = json.dumps(str(ROOT / "web/static/js/pine-run.js"))
+    script = f"""
+const P = require({path});
+const day = Date.UTC(2026, 11, 24) / 1000, open = day + 9 * 3600 + 15 * 60;
+const rows = Array.from({{length: 40}}, (_, i) => ({{time: open + i * 60, open: i, high: i + 2, low: i - 1, close: i + 1, volume: 1}}));
+const bars = P.toBars(rows, 60), m = P.aggregate(bars, "15", 33300), d = P.aggregate(bars, "D", 33300);
+console.log(JSON.stringify({{first: bars[0].openTime, n: m.length, second: (m[1].openTime - m[0].openTime) / 1000,
+  bar: [m[0].open, m[0].high, m[0].low, m[0].close, m[0].volume], day: [d.length, d[0].high, d[0].close]}}));
+"""
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    out = json.loads(done.stdout)
+    assert out["first"] == 1798083900000          # 09:15 IST is 03:45 UTC
+    assert (out["n"], out["second"]) == (3, 900)
+    assert out["bar"] == [0, 16, -1, 15, 15]
+    assert out["day"] == [1, 41, 40]
+
+
+def test_hidden_buttons_stay_hidden():
+    # .btn sets a display, which would otherwise beat the hidden attribute
+    assert ".btn[hidden]{display:none}" in PAGE
+
+
+def test_no_pine_script_is_kept_in_the_repo():
+    assert not list(ROOT.glob("web/**/*.pine")) and "Confluence Pro" not in PAGE
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
 def test_indicator_maths():
     path = json.dumps(str(ROOT / "web/static/js/chart-math.js"))
     script = f"""
