@@ -7,13 +7,13 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from loguru import logger
 
 from config.settings import settings
 from src.analysis.fii_dii_tracker import previous_trading_day
 from src.execution.paper_broker import PaperBroker
-from src.research import market_context
+from src.research import journal_notes, market_context
 from src.research import today as view
 from web.safety import SafeJSONResponse
 
@@ -61,6 +61,21 @@ def scan():
 @router.get("/context")
 def market_today():
     return {"ok": True, "data": market_context.context()}
+
+
+@router.get("/journal")
+def journal_get():
+    broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+    return {"ok": True, "data": journal_notes.view(broker.portfolio)}
+
+
+@router.post("/journal")
+async def journal_post(request: Request):
+    try:
+        journal_notes.save(await request.json())
+    except (ValueError, TypeError, AttributeError) as e:
+        return {"ok": False, "error": str(e)[:200]}
+    return {"ok": True}
 
 
 @router.get("")

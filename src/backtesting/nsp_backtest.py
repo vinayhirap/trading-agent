@@ -49,9 +49,11 @@ def signals(df: pd.DataFrame, min_conf: int | None = None) -> list:
     return out
 
 
-def simulate(df: pd.DataFrame, sigs: list, capital: float, scale: float = 1.0) -> dict:
+def simulate(df: pd.DataFrame, sigs: list, capital: float, scale: float = 1.0,
+             exits: dict | None = None) -> dict:
     """scale converts signal prices to the traded instrument (about 0.01 for a Nifty ETF)."""
     by_bar = {s[0]: s for s in sigs}
+    exits = exits or {}                 # {bar: side}: close that side at the next open
     o, h, low, c = (df[k].to_numpy(float) * scale for k in ("open", "high", "low", "close"))
     times = df.index
     equity, pos, pending, trades, skipped = float(capital), None, None, [], 0
@@ -82,6 +84,8 @@ def simulate(df: pd.DataFrame, sigs: list, capital: float, scale: float = 1.0) -
             worst, best = (low[i], h[i]) if d == 1 else (h[i], low[i])
             if late:
                 price, reason = o[i], "SQUARE_OFF"
+            elif i and exits.get(i - 1) == pos["side"] and pos["time"] < ts:
+                price, reason = o[i], "RULE_EXIT"
             elif d * (worst - pos["stop"]) <= 0:
                 price = min(o[i], pos["stop"]) if d == 1 else max(o[i], pos["stop"])
                 reason = "STOP"
