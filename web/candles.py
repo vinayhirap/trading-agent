@@ -81,19 +81,22 @@ def _unit(symbol: str) -> str:
     return "US dollars" if symbol in CRYPTO else "points" if symbol in INDICES else "rupees"
 
 
-AUCTION_FROM = 15 * 3600 + 30 * 60      # NSE closing auction, seconds after midnight IST
+# NSE and BSE closing auction, seconds after midnight IST (rule from 7 Dec 2026). Its index prints
+# jump by hundreds of points and bend every intraday average.
+AUCTION = (15 * 3600 + 30 * 60, 15 * 3600 + 45 * 60)
 
 
-def _auction_note(symbol: str, rows: list[dict]) -> str:
-    """Intraday NSE and BSE candles stamped from 15:30 are not normal trading (rule from 7 Dec 2026)."""
-    last = rows[-1]["time"] if rows else None
-    if symbol in MCX | CURRENCY | CRYPTO or not isinstance(last, int) or last % 86400 < AUCTION_FROM:
-        return ""
-    return "Candles from 15:30 are the closing auction, not normal trading."
+def _without_auction(symbol: str, rows: list[dict]) -> tuple[list[dict], str]:
+    """Intraday NSE and BSE charts show normal trading only, and say when something was left out."""
+    if symbol in MCX | CURRENCY | CRYPTO or not rows or not isinstance(rows[0]["time"], int):
+        return rows, ""
+    kept = [r for r in rows if not AUCTION[0] <= r["time"] % 86400 < AUCTION[1]]
+    return kept, "" if len(kept) == len(rows) else "Closing auction candles (15:30 onwards) are not shown."
 
 
 def _answer(symbol: str, source: str, note: str, rows: list[dict]) -> dict:
-    note = " ".join(s for s in (note, _auction_note(symbol, rows)) if s)
+    rows, left_out = _without_auction(symbol, rows)
+    note = " ".join(s for s in (note, left_out) if s)
     return {"ok": True, "symbol": symbol, "source": source, "unit": _unit(symbol), "note": note,
             "fetched": f"{datetime.now(IST):%H:%M:%S}", "stale": False, "candles": rows}
 

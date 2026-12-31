@@ -161,12 +161,60 @@ def test_one_minute_candles_load(monkeypatch):
     assert second["time"] - first["time"] == 60
 
 
-@pytest.mark.parametrize("symbol,utc,noted", [("NIFTY50", "10:00", True), ("NIFTY50", "09:59", False),
-                                              ("GOLD", "10:00", False)])
-def test_candles_in_the_closing_auction_are_named(monkeypatch, symbol, utc, noted):
-    monkeypatch.setattr(candles, "_angel", lambda *a: frame([f"2026-12-24 {utc}"]))
+@pytest.mark.parametrize("symbol,shown", [("NIFTY50", 1), ("GOLD", 2)])
+def test_closing_auction_candles_are_left_off_share_and_index_charts(monkeypatch, symbol, shown):
+    monkeypatch.setattr(candles, "_angel", lambda *a: frame(["2026-12-24 09:55", "2026-12-24 10:00"]))
     monkeypatch.setattr(candles, "_contract", lambda s: "")
-    assert ("auction" in candles.load(symbol, "1m")["note"]) is noted
+    out = candles.load(symbol, "5m")
+    assert len(out["candles"]) == shown and ("auction" in out["note"]) is (shown == 1)
+
+
+def test_daily_candles_are_never_cut(monkeypatch):
+    monkeypatch.setattr(candles, "_angel", lambda *a: frame(["2026-12-24 10:00"]))
+    assert len(candles.load("TCS", "1d")["candles"]) == 1
+
+
+@pytest.mark.parametrize("failures,works", [(1, True), (2, False)])
+def test_a_reply_without_data_is_asked_for_once_more(monkeypatch, failures, works):
+    class DataException(Exception):
+        pass
+
+    login, calls = Login(), []
+    good = login.api(True).getCandleData(None)
+
+    def answer(self, request):
+        calls.append(1)
+        if len(calls) <= failures:
+            raise DataException("Access denied because of exceeding access rate")
+        return good
+
+    login._smart_api = type("Api", (), {"getCandleData": answer})()
+    use(monkeypatch, login)
+    monkeypatch.setattr(angel_candles, "RETRY_WAIT", 0)
+    if works:
+        assert len(angel_candles.fetch("RELIANCE", Interval.D1, 5)) == 1
+    else:
+        with pytest.raises(RuntimeError, match="DataException"):
+            angel_candles.fetch("RELIANCE", Interval.D1, 5)
+    assert len(calls) == 2 and login.logins == 0
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
+def test_empty_pine_drawings_are_skipped():
+    path = json.dumps(str(ROOT / "web/static/js/pine-run.js"))
+    script = f"""
+const P = require({path});
+const all = v => ({{data: [{{value: v}}]}});
+const nan = NaN;
+const out = P.collect({{
+  __boxes__: all([{{left: nan, right: nan, top: nan, bottom: nan}}, {{left: 0, right: 1, top: 2, bottom: 1}}]),
+  __lines__: all([{{x1: nan, x2: nan, y1: 1, y2: 1}}, {{x1: undefined, x2: 1, y1: 1, y2: 1}}]),
+  __labels__: all([{{x: nan, y: 1, text: "Premium"}}, {{x: nan, y: nan}}]),
+}}, [{{time: 1}}, {{time: 2}}]);
+console.log(JSON.stringify([out.drawings.boxes.length, out.drawings.lines.length, out.drawings.labels.length]));
+"""
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == [1, 0, 0]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
