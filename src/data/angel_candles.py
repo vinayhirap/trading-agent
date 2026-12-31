@@ -15,6 +15,7 @@ MIN_GAP = 0.4          # seconds between candle requests: Angel One rejects burs
 # how Angel One says the login token is no longer accepted
 EXPIRED = {"AG8001", "AG8002", "AB1010"}
 RELOGIN_GAP = 600      # seconds; repeated logins get the account rate-limited
+RETRY_WAIT = 1.5       # seconds before repeating a request that got no data back
 
 _gate = threading.Lock()
 _last_call = 0.0
@@ -55,7 +56,8 @@ def fetch(symbol: str, interval: Interval, days: int) -> pd.DataFrame:
     now = datetime.now(IST)
     request = {"exchange": exchange, "symboltoken": token, "interval": ANGEL_INTERVAL_MAP[interval],
                "fromdate": f"{now - timedelta(days=days):%Y-%m-%d} 09:00", "todate": f"{now:%Y-%m-%d %H:%M}"}
-    for attempt in (1, 2):
+    logged_in_again = waited = False
+    while True:
         _wait_turn()
         failed = None
         try:
@@ -63,8 +65,13 @@ def fetch(symbol: str, interval: Interval, days: int) -> pd.DataFrame:
             code = str((reply or {}).get("errorCode") or (reply or {}).get("errorcode") or "")
         except Exception as e:      # the text can quote request headers: keep the type only
             reply, failed, code = None, type(e).__name__, ""
-        if attempt == 1 and (code in EXPIRED or failed == "TokenException") and _log_in_again(angel_one_ticker, api):
-            api = angel_one_ticker._smart_api
+        if not logged_in_again and (code in EXPIRED or failed == "TokenException") and _log_in_again(angel_one_ticker, api):
+            api, logged_in_again = angel_one_ticker._smart_api, True
+            continue
+        # a reply that is not data is how a refused burst arrives: wait and ask once more
+        if not waited and failed == "DataException":
+            time.sleep(RETRY_WAIT)
+            waited = True
             continue
         break
     if failed:

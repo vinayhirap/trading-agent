@@ -74,7 +74,7 @@ const PineRun = (() => {
       }
     }
     for (const label of plots.__labels__?.data.flatMap(d => d.value) || [])
-      if (!label._deleted && /^(TP|EXIT)/.test(label.text) && rows[label.x])
+      if (!label._deleted && /^(TP|EXIT)/.test(label.text || "") && rows[label.x])
         marks.push({time: rows[label.x].time, text: label.text, above: label.style === "style_label_down", kind: "exit"});
     for (const t of plots.__tables__?.data.flatMap(d => d.value) || [])
       if (!t._deleted) table.push(t.cells.map(row => (row || []).map(c => c?.text || "")).filter(row => row.some(Boolean)));
@@ -89,13 +89,15 @@ const PineRun = (() => {
     const paths = Object.entries(plots).filter(([name]) => /^(Entry|SL|TP[123]|PDH|PDL)$/.test(name)).map(([name, plot]) => ({
       color: name === "SL" ? "#f2707a" : name === "Entry" ? "#b3bdca" : /^PD/.test(name) ? "#4c7ef3" : "#35c795",
       points: plot.data.slice(0, rows.length).map((d, i) => Number.isFinite(d.value) ? [rows[i].time, d.value] : null)}));
+    // scripts create empty drawings (box.new(na, na, na, na)) to move later: there is nothing to show for those
+    const set = (...v) => v.every(Number.isFinite);
     return {
-      boxes: live("__boxes__").map(b => ({from: at(b.left), to: at(b.right), top: b.top, bottom: b.bottom, extend: b.extend === "r" || b.extend === "b",
+      boxes: live("__boxes__").filter(b => set(b.left, b.right, b.top, b.bottom)).map(b => ({from: at(b.left), to: at(b.right), top: b.top, bottom: b.bottom, extend: b.extend === "r" || b.extend === "b",
         fill: b.bgcolor, border: b.border_color, width: b.border_width, text: b.text, textColor: b.text_color})),
-      lines: live("__lines__").filter(l => Number.isFinite(l.y1) && Number.isFinite(l.y2)).map(l => ({from: at(l.x1), to: at(l.x2), y1: l.y1, y2: l.y2,
+      lines: live("__lines__").filter(l => set(l.x1, l.x2, l.y1, l.y2)).map(l => ({from: at(l.x1), to: at(l.x2), y1: l.y1, y2: l.y2,
         extend: l.extend, color: l.color, style: l.style, width: l.width})),
       // TP and EXIT labels are already shown as marks
-      labels: live("__labels__").filter(l => l.text && Number.isFinite(l.y) && !/^(TP|EXIT)/.test(l.text))
+      labels: live("__labels__").filter(l => l.text && set(l.x, l.y) && !/^(TP|EXIT)/.test(l.text))
         .map(l => ({at: at(l.x), price: l.y, text: l.text, color: l.textcolor, style: l.style})),
       paths,
     };

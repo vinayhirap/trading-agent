@@ -40,3 +40,8 @@ Next: check against the live feed in market hours.
 - Owner screenshots: SELL, TP, TSL, BE, SL on 29-30 Dec look aligned with TradingView (by eye, not exported data).
 - PineTS 0.13.1 differences corrected in `pine-run.js` `prepare()`: conditional `table.new` lost its cells; `session.islastbar_regular` was true on the newest candle (forced EOD exit, blocked new signals).
 - Script now sees 09:15-15:30 candles only. Boxes, lines, labels and level paths are drawn by `pine-draw.js`. Daily signal lines only on 1d/1wk.
+
+## 2026-12-31, evening
+- Fixed: the script's `na` placeholder drawings crashed the run ("reading 'time'").
+- Intraday NSE/BSE charts no longer show 15:30-15:45 candles (the owner's chart had a 400 point auction spike).
+- A candle request that gets no data back is repeated once after 1.5 s. The cause on the owner's PC is assumed to be the rate limit, not confirmed.
