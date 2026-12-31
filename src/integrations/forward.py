@@ -268,6 +268,11 @@ def summary(book: dict, capital: float, market: pd.Series | None = None) -> dict
     n = len(closed)
     net = sum(t["net"] for t in closed)
     span = (max(t["exit_date"] for t in closed) - min(t["entry_date"] for t in closed)).days if n else 0
+    gains = sum(t["net"] for t in closed if t["net"] > 0)
+    losses = -sum(t["net"] for t in closed if t["net"] < 0)
+    curve = [capital]
+    for t in closed:
+        curve.append(curve[-1] + t["net"])
     nifty = None
     if n:
         from src.integrations.benchmark import hold_return
@@ -282,7 +287,9 @@ def summary(book: dict, capital: float, market: pd.Series | None = None) -> dict
         verdict = "FAILED: holding NIFTY 50 did better"
     else:
         verdict = "beats NIFTY 50 after costs on paper; not proof it will continue"
-    return {"return": net / capital, "nifty": nifty, "closed": n, "open": len(book["trades"]) - n, "skipped": len(book["skipped"]),
+    return {"profit_factor": gains / losses if losses else None, "curve": curve,
+            "open_net": sum(t["net"] for t in book["trades"] if t["exit_date"] is None),
+            "return": net / capital, "nifty": nifty, "closed": n, "open": len(book["trades"]) - n, "skipped": len(book["skipped"]),
             "win_rate": sum(t["net"] > 0 for t in closed) / n if n else 0.0,
             "expectancy": net / n if n else 0.0, "net": net,
             "charges": sum(t["charges"] for t in closed), "max_drawdown": drawdown, "verdict": verdict}

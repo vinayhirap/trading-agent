@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}TradingView test — AI Trading Agent{% endblock %}
 {% block extra_css %}
-.tv-scroll{overflow-x:auto}.tv-block{margin-bottom:14px}.tv-block h3{font-size:13px;margin-bottom:6px}
+.tv-scroll{overflow-x:auto}.tv-block{margin-bottom:14px}.tv-block h3{font-size:14px;margin-bottom:6px}
+.tv-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:10px 0}
+.tv-stats dt{font-size:12px;color:var(--txt-3)}.tv-stats dd{margin:0;font-variant-numeric:tabular-nums}
+.tv-block td.wrap{white-space:normal;min-width:220px}
 {% endblock %}
 {% block content %}
 <div class="page-hd">
@@ -13,8 +16,10 @@
   </div>
 </div>
 <div id="tv-lists" class="tv-block dim"></div>
+<div id="tv-result" class="tv-block" role="status"></div>
 <div id="tv-strategies" aria-live="polite"></div>
 <div class="card tv-block"><div class="card-hd">Latest alerts</div><div class="tv-scroll" id="tv-alerts"></div></div>
+<div class="card tv-block"><div class="card-hd">Refused requests</div><div class="tv-scroll" id="tv-refused"></div></div>
 <div class="card tv-block"><div class="card-hd">Angel One account (read only)</div><div class="tv-scroll" id="tv-account"></div></div>
 <p class="dim">Paper results only. Past results do not promise future returns, and no order is ever placed from here.</p>
 {% endblock %}
@@ -22,23 +27,36 @@
 <script>
 {
 const rs = v => v == null ? "—" : (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 2});
-const table = (head, rows, empty) => rows.length
-  ? `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pct = v => v == null ? "—" : (v * 100).toFixed(1) + "%";
+// cols: [title, "r" for numbers, "wrap" for long text]; every cell is escaped here
+const table = (cols, rows, empty) => rows.length
+  ? `<table><thead><tr>${cols.map(([h, k]) => `<th class="${k || ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${cols[i][1] || ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`
   : `<p class="dim">${empty}</p>`;
+const stats = pairs => `<dl class="tv-stats">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+const old = flag => flag ? " — out of date" : "";
 
 function render(d) {
-  $("tv-sub").textContent = d.prices_to ? `Daily prices to ${d.prices_to}` : "No NSE daily store yet";
-  $("tv-lists").textContent = "NSE lists: " + d.lists.map(l => `${l.name} ${l.day ? l.count + " (" + l.day + ")" : "not loaded"}`).join(" · ");
-  $("tv-strategies").innerHTML = d.strategies.map(s => `<div class="card tv-block"><h3>${s.name}</h3>
-    <p>${s.verdict}</p><p class="dim">closed ${s.closed} · open ${s.open} · skipped ${s.skipped} · win rate ${Math.round(s.win_rate * 100)}% · expectancy ${rs(s.expectancy)} · net ${rs(s.net)} (${(s.return * 100).toFixed(1)}% of capital; NIFTY 50 ${s.nifty == null ? "not compared" : (s.nifty * 100).toFixed(1) + "%"}) · max drawdown ${(s.max_drawdown * 100).toFixed(1)}%</p>
-    <div class="tv-scroll">${table(["Share", "Date", "Qty", "Entry", "Result", "Net"], s.trades.map(t => [t.symbol, t.date, t.qty, rs(t.entry), t.why, rs(t.net)]), "No trades yet.")}</div>
-    ${s.skips.length ? `<p class="dim">Skipped for: ${s.skips.join("; ")}</p>` : ""}</div>`).join("")
-    || `<div class="card tv-block"><p class="dim">No strategy alerts yet.</p></div>`;
-  $("tv-alerts").innerHTML = table(["Day", "Strategy", "Share", "Action", "Price", "Stop", "Notes"],
+  $("tv-sub").textContent = (d.prices_to ? `Daily prices to ${d.prices_to}${old(d.prices_stale)}` : "No NSE daily store yet")
+    + ` · Last alert received: ${d.last_received || "never"}`;
+  $("tv-lists").innerHTML = "NSE lists: " + d.lists.map(l => `<span class="${l.stale ? "dn" : ""}">${esc(l.name)} ${l.day ? `${l.count} (${esc(l.day)})${old(l.stale)}` : "not loaded"}</span>`).join(" · ");
+  $("tv-strategies").innerHTML = d.strategies.map(s => `<div class="card tv-block"><h3>${esc(s.name)}</h3><p>${esc(s.verdict)}</p>
+    ${stats([["Closed / open / skipped", `${s.closed} / ${s.open} / ${s.skipped}`], ["Win rate", s.closed ? pct(s.win_rate) : "—"],
+      ["Expectancy a trade", s.closed ? rs(s.expectancy) : "—"], ["Profit factor", s.profit_factor == null ? "—" : s.profit_factor.toFixed(2)],
+      ["Closed net, after costs", `${rs(s.net)} (${pct(s.return)})`], ["Open trades now", rs(s.open_net)],
+      ["NIFTY 50, same dates", s.nifty == null ? "not compared" : pct(s.nifty)], ["Drawdown (closed trades)", pct(s.max_drawdown)]])}
+    ${equityCurve(s.curve)}
+    <div class="tv-scroll">${table([["Share"], ["Entry date"], ["Qty", "r"], ["Entry", "r"], ["Result"], ["Net", "r"]],
+      s.trades.map(t => [t.symbol, t.date, t.qty, rs(t.entry), t.why, rs(t.net)]), "No trades yet.")}</div>
+    ${s.skips.length ? `<p class="dim">Skipped for: ${esc(s.skips.join("; "))}</p>` : ""}</div>`).join("")
+    || `<div class="card tv-block"><p class="dim">No strategy alerts yet. Start the alert receiver, then create a TradingView alert that points to it.</p></div>`;
+  $("tv-alerts").innerHTML = table([["Received"], ["Strategy"], ["Share"], ["Action"], ["Price", "r"], ["Stop", "r"], ["Notes", "wrap"]],
     d.alerts.map(a => [a.when, a.strategy, a.symbol, a.action, rs(a.price), rs(a.stop), a.notes.join(" ")]), "None received.");
+  $("tv-refused").innerHTML = table([["Time"], ["Why", "wrap"]], d.refused.map(r => [r.when, r.reason]), "Nothing refused.");
   const a = d.account;
-  $("tv-account").innerHTML = a ? `<p class="dim">Cash ${rs(a.cash)} · ${a.open_positions} open positions · synced ${a.fetched.replace("T", " ")}</p>` +
-    table(["Share", "Qty", "Average", "Last", "Value", "P&L"], a.holdings.map(h => [h.symbol, h.quantity, rs(h.average), rs(h.last), rs(h.value), rs(h.pnl)]), "No holdings.")
+  $("tv-account").innerHTML = a ? `<p class="${a.stale ? "dn" : "dim"}">Cash ${rs(a.cash)} · ${esc(a.open_positions)} open positions · synced ${esc(a.fetched.slice(0, 16).replace("T", " "))}${old(a.stale)}</p>` +
+    table([["Share"], ["Qty", "r"], ["Average", "r"], ["Last", "r"], ["Value", "r"], ["P&L", "r"]],
+      a.holdings.map(h => [h.symbol, h.quantity, rs(h.average), rs(h.last), rs(h.value), rs(h.pnl)]), "No holdings.")
     : `<p class="dim">Not synced yet.</p>`;
 }
 
@@ -48,17 +66,27 @@ async function load() {
 }
 
 async function run(btn, what) {
-  btn.disabled = true;
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "Working…";
   const d = await api("/api/bridge/" + what, "POST");
-  btn.disabled = false;
-  if (!d.ok) toast(d.error || "Failed", "err");
-  else toast(what === "lists" ? Object.entries(d.result).map(([k, v]) => `${k}: ${v}`).join(", ")
-    : what === "candles" ? `${d.result.saved} saved, ${d.result.failed.length} failed` : "Account synced", "ok");
+  btn.disabled = false; btn.textContent = label;
+  let text = d.error || "Failed", bad = !d.ok;
+  if (d.ok && what === "lists") {
+    bad = Object.values(d.result).some(v => v !== "ok");
+    text = "NSE lists: " + Object.entries(d.result).map(([k, v]) => `${k}: ${v}`).join(", ");
+  } else if (d.ok && what === "candles") {
+    bad = d.result.failed.length > 0;
+    text = `${d.result.saved} candle files saved, ${d.result.failed.length} failed. ${d.result.failed.join("; ")}`
+      + (d.result.saved || bad ? "" : " Nothing was due: a day is fetched only after 15:45.");
+  } else if (d.ok) text = "Account synced";
+  toast(text, bad ? "err" : "ok");
+  $("tv-result").className = "tv-block " + (bad ? "dn" : "dim");
+  $("tv-result").textContent = text;          // stays after the toast has gone
   load();
 }
 
 window.run = run;                 // the buttons call it
-window.addEventListener("load", load);
+window.addEventListener("load", () => every(30000, load));
 }
 </script>
 {% endblock %}

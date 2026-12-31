@@ -72,6 +72,9 @@ def fetch_missing(alerts: list[dict], api=None, master=None, data_dir: Path = DA
             continue
         df = pd.DataFrame(rows, columns=["time", "open", "high", "low", "close", "volume"])
         df["time"] = df["time"].astype(str).str[:19]
+        if df["time"].iloc[-1][11:16] < f"{SQUARE_OFF:%H:%M}":   # do not cache a half day for good
+            stats["failed"].append(f"{symbol} {day}: candles stop before 15:15")
+            continue
         df.to_csv(_path(symbol, day, data_dir), index=False)
         stats["saved"] += 1
     return stats

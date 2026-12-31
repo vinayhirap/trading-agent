@@ -5,7 +5,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from src.integrations.alerts import DATA_DIR, IST, ensure_dir
+from src.integrations.alerts import DATA_DIR, IST, ensure_dir, write_atomic
 
 
 class AccountError(RuntimeError):
@@ -55,7 +55,7 @@ def fetch(api) -> dict:
 
 def sync(data_dir: Path = DATA_DIR, api=None) -> dict:
     account = fetch(api or connect())
-    (ensure_dir(data_dir) / "angel_account.json").write_text(json.dumps(account), encoding="utf-8")
+    write_atomic(ensure_dir(data_dir) / "angel_account.json", json.dumps(account))
     return account
 
 

@@ -13,7 +13,7 @@ import pandas as pd
 import requests
 from loguru import logger
 
-from src.integrations.alerts import DATA_DIR, IST, ensure_dir
+from src.integrations.alerts import DATA_DIR, IST, ensure_dir, write_atomic
 from src.integrations.forward import candidates
 
 BASE = "https://www.nseindia.com"
@@ -117,7 +117,7 @@ def refresh(data_dir: Path = DATA_DIR, session=None, today: date | None = None) 
             status[name] = "ok"
         except Exception as e:
             status[name] = str(e) if isinstance(e, ValueError) else type(e).__name__
-    path.write_text(json.dumps(saved), encoding="utf-8")
+    write_atomic(path, json.dumps(saved))
     return status
 
 

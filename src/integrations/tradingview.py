@@ -132,23 +132,32 @@ def create_app(secret: str | None = None, data_dir: Path = store.DATA_DIR, nse_d
             return forwarded.split(",")[-1].strip()
         return peer
 
+    def refused(reason: str) -> None:
+        logger.warning(f"Alert refused: {reason}")
+        try:
+            with lock:
+                store.log_refused(reason, data_dir)
+        except OSError as e:
+            logger.warning(f"Refusal not saved: {type(e).__name__}")
+
     def reply(status: int, text: str) -> PlainTextResponse:
         return PlainTextResponse(text, status_code=status)
 
     @app.post("/tv")
     async def receive(request: Request, tasks: BackgroundTasks):
         if check_ip and caller(request) not in TRADINGVIEW_IPS:
-            logger.warning("Refused a request from an address that is not TradingView")
+            refused("sender is not a TradingView address")
             return reply(403, "refused")
         body = b""
         async for chunk in request.stream():
             body += chunk
             if len(body) > MAX_BODY:
+                refused("message too large")
                 return reply(413, "too large")
         try:
             alert = store.parse(body, secret)
         except store.Rejected as e:
-            logger.warning(f"Alert rejected: {e}")
+            refused(str(e))
             return reply(e.status, "rejected")
         if alert["action"] == "buy" and alert["exchange"] == "NSE":
             # stored with the alert: the forward test must use what was known on the day, not later

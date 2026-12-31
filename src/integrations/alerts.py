@@ -5,6 +5,7 @@ The shared secret is checked and then dropped; it is never stored or logged.
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -116,10 +117,38 @@ def read_alerts(data_dir: Path = DATA_DIR) -> list[dict]:
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
-            out.append(json.loads(line))
+            row = json.loads(line)
         except ValueError:
             continue                      # a line cut short by a crash
+        if isinstance(row, dict) and NEEDED <= row.keys():
+            out.append(row)
     return out
+
+
+NEEDED = {"id", "strategy", "symbol", "exchange", "action", "price", "stop", "target", "received", "day"}
+KEEP_REFUSED = 50
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Readers see the old file or the new one, never half of one."""
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, path)
+
+
+def read_refused(data_dir: Path = DATA_DIR) -> list[dict]:
+    try:
+        rows = json.loads((data_dir / "refused.json").read_text(encoding="utf-8"))
+        return [r for r in rows if isinstance(r, dict)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def log_refused(reason: str, data_dir: Path = DATA_DIR, now: datetime | None = None) -> None:
+    """Why an alert did not arrive. Only our own fixed wording is kept, never the request."""
+    when = (now or datetime.now(IST)).isoformat(timespec="seconds")
+    rows = read_refused(data_dir) + [{"when": when, "reason": reason}]
+    write_atomic(ensure_dir(data_dir) / "refused.json", json.dumps(rows[-KEEP_REFUSED:]))
 
 
 def save_alert(alert: dict, data_dir: Path = DATA_DIR) -> bool:

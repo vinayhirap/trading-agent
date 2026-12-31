@@ -30,8 +30,11 @@ def load(data_dir: Path = DATA_DIR) -> pd.Series | None:
     if not path.exists():
         return None
     from src.research.data import benchmark
-    close = pd.read_csv(path, index_col="date", parse_dates=["date"])["close"]
-    return benchmark(close)[0]
+    try:
+        close = pd.read_csv(path, index_col="date", parse_dates=["date"])["close"]
+        return benchmark(close)[0] if len(close) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None                       # a damaged cache means "not compared"
 
 
 def hold_return(series: pd.Series | None, start, end, capital: float) -> float | None:
