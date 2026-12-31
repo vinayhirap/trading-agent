@@ -186,8 +186,8 @@ def _walk(bars: pd.DataFrame, i: int, stop: float, target: float | None, exit_da
     return {"exit_date": None, "exit": None, "why": "open", "last": bars["close"].iloc[-1]}
 
 
-def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dict:
-    """{strategy: {"trades": [...], "skipped": [(alert, reason)]}}"""
+def replay(alerts: list[dict], history: dict, days: list, limits: Limits, same_day: dict | None = None) -> dict:
+    """{strategy: {"trades": [...], "skipped": [(alert, reason)]}}. `same_day` is {strategy: intraday trades}."""
     books: dict = {}
     # intraday alerts are scored on 5-minute candles, in intraday.py
     alerts = sorted((a for a in alerts if a.get("product") != "intraday"), key=lambda a: a["received"])
@@ -234,6 +234,8 @@ def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dic
             skip((a, "already held"))
             continue
         cash = limits.capital + sum(t["net"] for t in closed) - sum(t["entry"] * t["qty"] for t in open_now.values())
+        other = (same_day or {}).get(a["strategy"], [])
+        cash += sum(t["net"] for t in other if t["exit_date"].normalize() < date)
         held = {s: {"quantity": t["qty"], "entry_price": t["entry"], "stop_loss": t["stop"]}
                 for s, t in open_now.items()}
         blocked = entry_block(closed_record(book["trades"], date), limits.capital, a["symbol"], date.date())
@@ -241,7 +243,8 @@ def replay(alerts: list[dict], history: dict, days: list, limits: Limits) -> dic
             skip((a, blocked.split(":")[0] if ":" in blocked else "pause after 3 losses in a row"))
             continue
         # only what was known on the alert day: exits later on the entry day have not happened yet
-        today = sum(t["net"] for t in book["trades"] if t["exit_date"] == day)
+        today = sum(t["net"] for t in book["trades"] if t["exit_date"] == day) \
+            + sum(t["net"] for t in other if t["exit_date"].normalize() == day)
         marks = {s: _close_before(t, date) for s, t in open_now.items()}
         qty = _size(a["symbol"], entry, a["stop"], limits, held, max(0.0, cash), today, marks)
         if not qty:
@@ -318,9 +321,17 @@ def all_books(alerts: list[dict], limits: Limits, nse_dir: Path = NSE_DIR, data_
     data_dir = data_dir or intraday.DATA_DIR
     swing = [a for a in alerts if not intraday.is_intraday(a)]
     history, days = load_history({a["symbol"] for a in swing}, nse_dir)
-    books = replay(swing, history, days, limits) if days else {}
-    held = {name: book["trades"] for name, book in books.items()}
-    books.update({f"{k} (intraday)": v for k, v in intraday.replay(alerts, limits, data_dir, held).items()})
+    books, same_day, before = {}, {}, None
+    for _ in range(5):          # each side changes the other's money; repeat until the trades settle
+        books = replay(swing, history, days, limits, same_day) if days else {}
+        day_books = intraday.replay(alerts, limits, data_dir, {k: v["trades"] for k, v in books.items()})
+        same_day = {k: v["trades"] for k, v in day_books.items()}
+        now = [(k, t["symbol"], t["entry_date"], t["qty"])
+               for group in (books, day_books) for k, v in group.items() for t in v["trades"]]
+        if now == before:
+            break
+        before = now
+    books.update({f"{k} (intraday)": v for k, v in day_books.items()})
     return books, (pd.Timestamp(days[-1]) if days else None)
 
 

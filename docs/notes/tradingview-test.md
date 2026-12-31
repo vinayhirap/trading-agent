@@ -8,7 +8,9 @@ Added: refused-request log, profit factor, open-trade net, equity curve, last al
 Open:
 - Fixed later: drawdown includes open positions at daily closes; intraday entries share cash, slots and
   risk with swing positions; test alerts are labelled apart.
-- Low: swing sizing ignores earlier intraday profit or loss; daily loss limit is counted per book.
-- Low: alerts.jsonl is re-read for every new alert.
+- Fixed later: swing and intraday now share realised profit and daily loss.
+- Low: a swing stop hit during the day does not count toward that day's intraday loss limit (no time on daily bars).
+- Medium: the phone message does not check today's daily loss (today's candles are not in yet).
+- Left as is: alerts.jsonl is re-read for every new alert (small file, 30 a minute at most).
 
 Not done: browser view, live NSE/Angel One/TradingView calls, re-check of charges or TradingView IPs.
