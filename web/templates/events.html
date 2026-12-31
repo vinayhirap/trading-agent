@@ -1,23 +1,73 @@
 {% extends "base.html" %}
 {% block title %}Events{% endblock %}
 {% block content %}
+<style>
+.ev td,.ev th{white-space:nowrap;vertical-align:top}.ev td.what{white-space:normal;width:100%}
+.ev tr.month td{font-weight:600;padding-top:16px}
+.ev-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px}
+</style>
 <div class="page-hd"><div><div class="page-title">Events</div>
-  <div class="page-sub">Exchange expiry dates, the next RBI decision and US economy headlines. Events do not change any signal score.</div></div></div>
-<div class="card"><div class="tbl-wrap"><table>
+  <div class="page-sub">Scheduled dates for the next six months, in India time. Events do not change any signal score.</div></div></div>
+<div id="ev-warn" class="dn" role="status" style="margin-bottom:12px"></div>
+<div class="ev-bar">
+  <label>Show <select id="ev-filter">
+    <option value="">Everything</option><option value="IN">India</option><option value="US">United States</option>
+    <option value="closed">Market holidays</option><option value="expiry">Expiry</option><option value="results">Results</option>
+  </select></label>
+  <label><input type="checkbox" id="ev-weekly"> Weekly expiries</label>
+  <label><input type="checkbox" id="ev-results"> All results dates</label>
+  <button class="btn" id="ev-ics">Add to calendar (.ics)</button>
+</div>
+<div class="card"><div class="tbl-wrap"><table class="ev">
   <thead><tr><th>Date</th><th>When</th><th>Event</th><th>Impact</th><th>Source</th></tr></thead>
   <tbody id="events"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
 </table></div></div>
 {% endblock %}
 {% block extra_js %}
 <script>
-const SOURCE = {calculated: "Holiday calendar", rbi_calendar: "RBI", rss: "News feed"};
-every(300000, async () => {
+let data, shown = [];
+const day = (iso, opts) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", {timeZone: "UTC", ...opts});
+const when = n => n === 0 ? "Today" : n === 1 ? "Tomorrow" : "In " + n + " days";
+
+function paint() {
+  if (!data) return;
+  const f = $("ev-filter").value;
+  shown = [...data.events, ...($("ev-weekly").checked ? data.weekly : []), ...($("ev-results").checked ? data.results : [])]
+    .filter(e => !f || e.country === f || e.kind === f)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  let month = "";
+  $("events").innerHTML = shown.map(e => {
+    const m = day(e.date, {month: "long", year: "numeric"});
+    const head = m === month ? "" : `<tr class="month"><td colspan="5">${month = m}</td></tr>`;
+    return head + `<tr><td>${day(e.date, {weekday: "short", day: "2-digit", month: "short"})}${e.time ? " " + esc(e.time) : ""}</td><td>${when(e.days_left)}</td>
+      <td class="what"><strong>${esc(e.title)}</strong><br><span class="dim">${esc(e.note)}</span></td>
+      <td><span class="chip ${e.impact === "HIGH" ? "sell" : ""}">${esc(e.impact.toLowerCase())}</span></td><td>${esc(e.source)}</td></tr>`;
+  }).join("") || `<tr><td colspan="5" class="empty">Nothing matches this filter.</td></tr>`;
+}
+
+// all-day entries on the India date, so a calendar app cannot shift them
+function ics() {
+  const text = s => String(s).replace(/[\\;,]/g, "\\$&");
+  const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
+  const rows = shown.flatMap(e => ["BEGIN:VEVENT", `UID:${e.date}-${e.title.replace(/\W+/g, "")}@trading-agent`, `DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${e.date.replaceAll("-", "")}`, `SUMMARY:${text(e.title + (e.time ? " " + e.time + " IST" : ""))}`,
+    `DESCRIPTION:${text(e.note)}`, "END:VEVENT"]);
+  const file = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//trading-agent//events//EN", ...rows, "END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([file], {type: "text/calendar"}));
+  a.download = "market-events.ics";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+["ev-filter", "ev-weekly", "ev-results"].forEach(id => $(id).onchange = paint);
+$("ev-ics").onclick = ics;
+window.addEventListener("load", () => every(300000, async () => {
   const d = await api("/api/events");
-  if (!d.ok) { $("events").innerHTML = `<tr><td colspan="5" class="empty">Events could not load: ${esc(d.error)}</td></tr>`; return; }
-  $("events").innerHTML = d.events.map(e => `<tr><td>${esc(e.date)}</td><td>${e.days_left === 0 ? "Today" : e.days_left === 1 ? "Tomorrow" : e.days_left > 0 ? "In " + e.days_left + " days" : -e.days_left + " days ago"}</td>
-    <td style="white-space:normal"><strong>${esc(e.title)}</strong><br><span class="dim">${esc(e.note)}</span></td>
-    <td><span class="chip ${e.impact === "HIGH" ? "sell" : ""}">${esc(e.impact.toLowerCase())}</span></td><td>${esc(SOURCE[e.source] || e.source)}</td></tr>`).join("")
-    || `<tr><td colspan="5" class="empty">Nothing upcoming.</td></tr>`;
-});
+  if (!d.ok) { $("ev-warn").textContent = "Events could not load: " + (d.error || "no reply"); return; }
+  data = d;
+  $("ev-warn").innerHTML = d.warnings.map(w => `<p>${esc(w)}</p>`).join("");
+  paint();
+}));
 </script>
 {% endblock %}
