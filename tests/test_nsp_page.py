@@ -77,3 +77,40 @@ def test_replay_matches_the_backtest_on_the_last_candle():
     at, side = found[-1][0], found[-1][1]
     buy, sell, _, _ = NSPSignalEngine.__new__(NSPSignalEngine)._replay(df.iloc[:at + 1], None)
     assert (buy, sell) == (side == "BUY", side == "SELL")
+
+
+def test_switching_nsp_on_starts_the_engine(monkeypatch):
+    from src.nsp import nsp_runner
+    calls = []
+    monkeypatch.setattr(nsp_runner, "start", lambda: calls.append(1))
+    manager = m.NSPWatchlistManager()
+    manager.set_global(False)
+    assert not calls
+    manager.set_global(True)
+    assert calls == [1]
+
+
+def test_no_second_engine_while_one_is_beating():
+    from src.nsp import nsp_runner
+    nsp_status.beat()
+    assert nsp_runner.start() is False
+
+
+def test_dashboard_engine_never_logs_in_again(monkeypatch):
+    from src.nsp.nsp_runner import DashboardEngine
+    from src.streaming.angel_one_ticker import angel_one_ticker
+    monkeypatch.setattr(angel_one_ticker, "_smart_api", None, raising=False)
+    engine = DashboardEngine()
+    engine.adapter.connect = lambda: pytest.fail("second Angel One login")
+    assert engine.connect() and engine._login_day is None
+
+
+def test_preview_records_no_signal(monkeypatch):
+    engine = NSPSignalEngine.__new__(NSPSignalEngine)
+    engine._yahoo = set()
+    index = pd.date_range("2026-12-31 09:15", periods=60, freq="5min", tz=IST)
+    engine._fetch_ohlcv = lambda *a: pd.DataFrame({"close": 1.0}, index=index)
+    engine._replay = lambda *a: (True, False, {"buy_sc": 90, "sell_sc": 5}, 70)
+    assert engine.preview("NIFTY50")
+    assert m.nsp_manager.get("NIFTY50").last_signal is None
+    assert nsp_status.read()["symbols"]["NIFTY50"]["text"].startswith("Preview only")

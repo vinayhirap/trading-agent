@@ -703,6 +703,26 @@ class NSPSignalEngine:
     def _note(symbol: str, text: str, **extra) -> None:
         nsp_status.note(symbol, text, **extra)
 
+    def preview(self, symbol: str) -> bool:
+        """Scores on the latest finished candle, for the page only: never a signal or an alert."""
+        entry = nsp_manager.get(symbol)
+        if not entry:
+            return False
+        if symbol in MCX_SYMBOLS and not self._mcx_ready(symbol):
+            self._note(symbol, "Needs an Angel One login and a current MCX contract: not checked")
+            return False
+        self._yahoo.discard(symbol)
+        df = self._fetch_ohlcv(symbol, BASE_INTERVAL, LOOKBACK_BARS_5M)
+        replayed = None if df.empty else self._replay(df, entry.min_conf)
+        if replayed is None:
+            self._note(symbol, "No 5-minute data" if df.empty else f"Not enough candles ({len(df)} of 55)")
+            return False
+        _, _, ctx, need = replayed
+        self._note(symbol, f"Preview only, candle {df.index[-1]:%d %b %H:%M}", bar=df.index[-1].isoformat(),
+                   source="Yahoo (delayed)" if symbol in self._yahoo else "Angel One",
+                   buy_sc=ctx["buy_sc"], sell_sc=ctx["sell_sc"], need=need)
+        return True
+
     def _alert(self, message: str, key: str) -> None:
         """NSP failed its backtest: no phone alerts unless NSP_ALERTS=1. The page still updates."""
         if os.getenv("NSP_ALERTS") != "1":
@@ -735,7 +755,7 @@ class NSPSignalEngine:
                 self._tick_symbol(symbol)
             except Exception as e:
                 logger.exception(f"NSP [{symbol}] tick error: {e}")
-                self._note(symbol, f"Error: {type(e).__name__} (see logs/nsp_engine.log)")
+                self._note(symbol, f"Error: {type(e).__name__} (see the engine window)")
             time.sleep(0.4)      # Angel One rejects bursts of candle requests
 
 
@@ -749,6 +769,9 @@ def _run_scheduler() -> None:
     except ImportError:
         raise SystemExit("Run: pip install apscheduler")
 
+    if nsp_status.read()["running"]:
+        raise SystemExit("An NSP engine is already running (probably inside the dashboard). "
+                         "If you just closed it, wait 3 minutes.")
     engine = NSPSignalEngine()
 
     # restarts must not repeat this, and it is pointless when NSP alerts are off

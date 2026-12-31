@@ -185,7 +185,7 @@
         <option value="">— select —</option>
       </select>
 
-      <label class="lbl">Min Confidence % <span class="dim">(leave blank → use global 70%)</span></label>
+      <label class="lbl">Min Confidence % <span class="dim">(leave blank → automatic, base 70%)</span></label>
       <input class="inp" id="add-conf" type="number" min="60" max="95" placeholder="70"
              style="margin-bottom:10px">
 
@@ -230,6 +230,8 @@
 <script>
 let _state = { global_enabled: true, entries: [], supported: [] };
 
+let _starting = false;
+
 // ── API ───────────────────────────────────────────────────────────────────
 function say(msg) {
   const el = document.getElementById('nsp-msg');
@@ -260,6 +262,12 @@ async function load() {
     renderGrid(d.entries);
     renderHistory(d.entries);
     populateAddSelect(d.supported, d.entries.map(e => e.symbol));
+    // the engine lives in the dashboard: start it if the switch is ON and nothing is beating
+    if (d.global_enabled && !_starting && !d.entries.some(e => e.engine_running)) {
+      _starting = true;
+      await post('global', {enabled: true});
+      _starting = false;
+    }
   } catch(e) { say('Cannot reach the dashboard: ' + e.message); }
 }
 
@@ -290,7 +298,9 @@ function renderStrip(d) {
   eng.style.color = running ? 'var(--green)' : 'var(--red)';
   const banner = document.getElementById('engine-banner');
   banner.style.display = running ? 'none' : 'block';
-  banner.textContent = 'The signal engine is not running, so nothing on this page is being checked. Start it in a second terminal: python run_nsp.py';
+  banner.textContent = d.global_enabled
+    ? 'Starting the signal engine… If this stays for more than a minute, look at the dashboard terminal for an error.'
+    : 'NSP is OFF, so nothing is being checked. Click the NSP OFF button to start.';
 }
 
 const when = iso => new Date(iso).toLocaleString('en-IN',
@@ -327,7 +337,7 @@ function renderGrid(entries) {
     const isDefault = e.symbol === 'NIFTY50';
     const confLabel = e.min_conf
       ? `<span class="sym-conf-badge custom">${e.min_conf}% min</span>`
-      : `<span class="sym-conf-badge">global 70%</span>`;
+      : `<span class="sym-conf-badge">auto threshold</span>`;
     const sig = e.last_signal;
     let sigHtml = '<span class="sym-signal none">No signal yet</span>';
     if (sig) {

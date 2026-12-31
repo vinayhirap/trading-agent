@@ -18,3 +18,5 @@
 - TATAMOTORS became TMPV on 24 Oct 2025 (NSE circular, checked 31 Dec 2026): Yahoo fallback now asks for TMPV.
 - Warm-up check (from freqtrade's recursive analysis): on synthetic candles the 200-bar replay gave the same
   137 signals as full history. Not checked on real candles.
+- The dashboard now runs the engine (NSP ON + page opened), using the price feed's Angel One login.
+  With the market closed it shows preview scores only. `python run_nsp.py` still works when the dashboard engine is not running.

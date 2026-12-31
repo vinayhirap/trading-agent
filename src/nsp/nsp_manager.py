@@ -257,6 +257,9 @@ class NSPWatchlistManager:
             self._global_enabled = value
             self._save()
             logger.info(f"NSP global kill-switch → {'ON' if value else 'OFF'}")
+        if value:      # "ON" on the page means an engine is really running
+            from src.nsp import nsp_runner     # it imports this module
+            nsp_runner.start()
 
     def update_last_signal(self, symbol: str, kind: str, ctx: dict) -> None:
         """Called by the engine after a signal fires."""
