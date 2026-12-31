@@ -145,6 +145,9 @@ def replay(alerts: list[dict], limits: Limits, data_dir: Path = DATA_DIR, swing:
             skip((a, "entry block after losses"))
             continue
         lost_today = sum(t["net"] for t in closed if t["exit_date"].date() == start.date())
+        # swing sales filled at the open are known by now; later ones have no time on daily bars
+        lost_today += sum(t["net"] for t in others if t["exit_date"] == day
+                          and t.get("why") in ("gap below stop", "exit alert"))
         if lost_today <= -limits.capital * limits.daily_loss_pct:
             skip((a, "daily loss limit"))
             continue
