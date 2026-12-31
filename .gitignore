@@ -78,3 +78,7 @@ data/options/
 
 # Morning breadth readings
 data/context/
+
+# Journal notes and past shortlists
+data/journal_notes.json
+data/screener_history/

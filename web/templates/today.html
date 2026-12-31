@@ -16,6 +16,7 @@
 <div id="td-msg" class="dim" aria-live="polite">Loading…</div>
 <div id="td-ctx"></div>
 <div id="td-out"></div>
+<div id="td-notes"></div>
 {% endblock %}
 {% block extra_js %}
 <script>
@@ -115,6 +116,35 @@ async function loadContext() {
   if (res.ok) renderContext(res.data);
 }
 
+const SETUPS = ["breakout", "pullback", "reversal", "rule signal", "news", "other"];
+const pick = (name, options, value) => `<select data-f="${name}"><option value="">—</option>${
+  options.map(o => `<option ${o === value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+const text = (name, value, hint) => `<input data-f="${name}" maxlength="200" placeholder="${hint}" value="${esc(value || "")}">`;
+const save = (kind, key) => `<button class="btn btn-ghost btn-sm" data-save="${kind}" data-key="${esc(key)}">Save</button>`;
+
+async function loadNotes() {
+  const res = await api("/api/today/journal");
+  if (!res.ok) return;
+  const d = res.data;
+  const stats = rows => list([["Group", "ui"], ["Trades", "r"], ["Net", "r"], ["Per trade", "r"], ["Win rate", "r"]],
+    rows.map(s => [esc(s.name), s.trades, money(s.net), money(s.expectancy), s.win_rate + "%"]), "No closed trades yet.");
+  $("td-notes").innerHTML = box("Plan for open positions", list([["Share", "ui"], ["Setup"], ["Why"], [""]],
+      d.open.map(p => [esc(p.symbol), pick("setup", SETUPS, p.setup), text("reason", p.reason, "one line"), save("plan", p.key)]), "No open positions."))
+    + box("Review closed trades", list([["Date", "ui"], ["Share"], ["Net", "r"], ["Setup"], ["Followed plan?"], ["Note"], [""]],
+      d.closed.map(t => [esc(t.date), esc(t.symbol), money(t.pnl), esc(t.setup || "—"), pick("followed", ["yes", "no"], t.followed),
+        text("note", t.note, "what happened"), save("review", t.key)]), "No closed trades yet."))
+    + box("By setup", stats(d.by_setup)) + box("Plan followed or broken", stats(d.by_followed));
+}
+$("td-notes").onclick = async e => {
+  const b = e.target.closest("[data-save]");
+  if (!b) return;
+  const body = {kind: b.dataset.save, key: b.dataset.key};
+  b.closest("tr").querySelectorAll("[data-f]").forEach(x => body[x.dataset.f] = x.value);
+  const res = await api("/api/today/journal", "POST", body);
+  toast(res.ok ? "Saved" : res.error || "Not saved", res.ok ? "ok" : "err");
+  if (res.ok) loadNotes();
+};
+
 async function load() {
   const res = await api("/api/today");
   if (!res.ok) { $("td-msg").textContent = res.error || "The server did not answer"; return; }
@@ -129,6 +159,7 @@ $("td-scan").onclick = async () => { $("td-scan").disabled = true; await api("/a
 load();
 every(10000, load);
 loadContext();
+loadNotes();
 every(60000, loadContext);
 }
 </script>

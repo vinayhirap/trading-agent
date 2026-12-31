@@ -96,7 +96,12 @@ function returns() {
   const h = report.history;
   if (!h) return "";
   const line = (name, value) => `<div class="chk" style="grid-template-columns:200px 1fr"><strong>${name}</strong><span>${value}</span></div>`;
-  return `<div class="panel"><h3>Returns and tax</h3>`
+  const month = new Date().getMonth();
+  const unused = Math.max(0, 125000 - Math.max(0, h.realised_long));
+  const ltcg = month > 2 || h.long_gain <= 0 || !unused ? "" : line("Before 31 March",
+    `${rs(unused)} of the long-term tax-free limit is unused; open long-term gain is ${rs(h.long_gain)}. `
+    + "Booking some uses it. Rebuy on a later day (same-day sell and buy is usually netted as intraday), count charges, confirm with a CA.");
+  return `<div class="panel"><h3>Returns and tax</h3>` + ltcg
     + line("Return per year (XIRR)", h.xirr == null ? "not enough history" : pc(h.xirr))
     + line("Open gain, short-term", gain(h.short_gain))
     + line("Open gain, long-term", gain(h.long_gain))

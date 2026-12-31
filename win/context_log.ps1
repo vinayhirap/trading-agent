@@ -24,7 +24,7 @@ $action = New-ScheduledTaskAction -Execute $Pythonw -Argument "scripts\context_l
 $days = "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"
 $triggers = @("09:31" | ForEach-Object { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days -At $_ })
 # No catch-up for a missed time: a late reading would not be the reading the rules are tested on
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+$settings = New-ScheduledTaskSettingsSet -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Force | Out-Null
 Write-Host "Done. Readings go to data\context\"

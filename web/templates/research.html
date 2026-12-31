@@ -40,6 +40,16 @@
 {% endfor %}
 
 <div class="r-h2">Shortlist and data</div>
+<div class="card r-card"><details><summary><strong>IPO checklist</strong></summary>
+  <ul>
+    <li>Fresh issue or offer for sale: who gets the money?</li>
+    <li>P/E and growth against listed peers.</li>
+    <li>QIB and retail subscription, seen separately.</li>
+    <li>Read the first ten risk factors, debt and cases against the promoters in the RHP.</li>
+    <li>In the listing pre-open, use a limit order.</li>
+    <li>Ignore grey-market premium: it is unofficial, and SEBI has advised intermediaries not to publish it.</li>
+  </ul></details></div>
+
 <div class="card r-card"><div class="r-head"><h3>Long-term screen</h3><span class="dim" id="t-screener"></span>
   <button class="btn btn-primary btn-sm r-run" data-job="screener">Run screen</button></div>
   <p class="r-note">Rules are not backtested. Today's large companies only. ✓ passed, ✗ failed, ? no data, – not used for lenders.</p>
@@ -152,10 +162,10 @@ function drawScreen() {
   if (sortBy >= 0) rows = [...rows].sort((a, b) => { const x = keys[sortBy](a), y = keys[sortBy](b); return (x > y ? 1 : x < y ? -1 : 0) * (sortDown ? -1 : 1); });
   const head = (label, i, num) => [`<button type="button" data-sort="${i}">${txt(label)}${sortBy === i ? (sortDown ? " ▼" : " ▲") : ""}</button>`, num];
   body.innerHTML = ((screen.failed || []).length ? `<p class="r-warn">No data for ${txt(screen.failed.join(", "))}. They are not in this list.</p>` : "")
-    + table([head("Share", 0), head("Score", 1, 1), head("Data", 2, 1), ...names.map((n, i) => head(n, i + 3))],
+    + table([head("Share", 0), head("Score", 1, 1), head("Data", 2, 1), ...names.map((n, i) => head(n, i + 3)), ...(screen.rows[0]?.extra || []).map(x => [txt(x.label), 1])],
       rows.map(r => [`<strong>${txt(r.symbol)}</strong>`, `${txt(r.points)}/${txt(r.max)}`,
         `<span class="${known(r) < applies(r) ? "r-warn" : "r-na"}">${known(r)}/${applies(r)}</span>`,
-        ...r.checks.map(c => `<span class="r-${txt(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : txt(c.value)}</span>`)]));
+        ...r.checks.map(c => `<span class="r-${txt(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : txt(c.value)}</span>`), ...(r.extra || []).map(x => x.value ? txt(x.value) : "—")]));
 }
 document.getElementById("r-find").addEventListener("input", drawScreen);
 document.getElementById("b-screener").addEventListener("click", e => {

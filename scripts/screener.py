@@ -78,6 +78,27 @@ def detail(symbol: str, info: dict) -> dict:
     return {"symbol": symbol, "points": points, "max": best, "checks": checks}
 
 
+def extras(symbol: str, info: dict) -> list:
+    """Shown beside the score, never added to it. A missing number stays blank."""
+    cap, ocf = usable(info.get("marketCap")), usable(info.get("operatingCashflow"))
+    cover = usable(info.get("interest_cover"))
+    lender = symbol in LENDERS
+    return [
+        {"label": "Price / cash flow", "value": "" if lender or not cap or not ocf or ocf <= 0 else f"{cap / ocf:.0f}x"},
+        {"label": "Interest cover", "value": "" if lender or cover is None else f"{cover:.1f}x"},
+    ]
+
+
+def interest_cover(statement) -> float | None:
+    """EBIT / interest expense from the latest annual statement."""
+    try:
+        latest = statement.iloc[:, 0]
+        ebit, interest = float(latest["EBIT"]), abs(float(latest["Interest Expense"]))
+        return ebit / interest if interest else None
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None
+
+
 def fetch(symbol: str) -> dict:
     import yfinance as yf
     t = yf.Ticker(f"{symbol}.NS")
@@ -87,6 +108,12 @@ def fetch(symbol: str) -> dict:
     if len(close) > 252:
         info["above_200dma"] = bool(close.iloc[-1] > close.tail(200).mean())
         info["return_12m"] = float(close.iloc[-1] / close.iloc[-253] - 1)
+    try:
+        info["interest_cover"] = interest_cover(t.income_stmt)
+    except Exception:
+        info["interest_cover"] = None
+    if len(close):
+        info["last_close"] = float(close.iloc[-1])
     return info
 
 
@@ -107,7 +134,7 @@ def main():
             pts, known = score(info)
             if not known:
                 raise ValueError("no data")
-            details.append(detail(s, info))
+            details.append({**detail(s, info), "extra": extras(s, info), "close": info.get("last_close")})
             rows.append((s, pts, known))
             print(f"  {s:<14} score {pts:>2}/11   data {known}/{len(RULES)}")
         except Exception as e:
@@ -122,6 +149,11 @@ def main():
         csv.writer(f).writerows([("symbol", "score", "fields_with_data"), *rows])
     details.sort(key=lambda d: -d["points"] / d["max"])
     (ROOT / "data" / "screener_detail.json").write_text(json.dumps({"rows": details, "failed": failed, "asked": len(symbols)}), encoding="utf-8")
+    past = ROOT / "data" / "screener_history"
+    past.mkdir(exist_ok=True)
+    with (past / f"{datetime.now(ZoneInfo('Asia/Kolkata')):%Y-%m-%d}.csv").open("w", newline="") as f:
+        csv.writer(f).writerows([("symbol", "points", "max", "close"),
+                                 *[(d["symbol"], d["points"], d["max"], d["close"]) for d in details]])
     print(f"\nSaved {out}. Banks and NBFCs score badly on debt and margin rules: judge them separately.")
 
 
