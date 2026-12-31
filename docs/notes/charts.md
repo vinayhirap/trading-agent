@@ -29,3 +29,9 @@ Next: check against the live feed in market hours.
 - Intraday NSE/BSE candles from 15:30 are labelled as the closing auction. Trading hours checked 30 Dec 2026 (secondary sources, not the NSE circular): continuous to 15:30, auction 15:30-15:40, derivatives to 15:45.
 - Open: a 15:30 NIFTY50 5 min candle with a 25,623 high on 29 Dec is unexplained; compare with TradingView.
 - Pine "Confluence Pro v4.5": not ported. Proposal: keep Pine as the signal source and receive its alerts by webhook (integrations area, needs owner approval).
+
+## 2026-12-31
+- "Load .pine file" on the Charts page runs the person's script in a Web Worker with PineTS 0.13.1 (AGPL-3.0, fetched from jsDelivr with an integrity hash, not vendored). The script is kept in the browser only; never commit it (public repo, third-party code inside).
+- Higher timeframes are built in `pine-run.js`. Without them PineTS returned wrong `request.security` values with no error. 15m, D, lower-tf volume, EMA and crossover matched independent references on synthetic data.
+- History raised: 1m 6 days, 5m 30, 15m 55.
+- Not verified: the owner's actual script, parity with TradingView, the live jsDelivr download. Boxes and structure labels are not drawn.
