@@ -17,3 +17,14 @@ Liquidity: median traded value of Rs 5 crore over the previous 60 days.
 
 ## Forward test of named indicators (T9)
 Use the TradingView bridge (`integrations.md`): one strategy tag per indicator, alert on bar close, with a stop.
+
+## Results
+31 Dec 2026, daily, run on the owner's PC (2005 to 2026), net per trade:
+
+| Rule | Trades | All | First half | Second half | Verdict |
+|---|---|---|---|---|---|
+| S1 | 3,330 | -0.14% | -0.79% | +0.51% | FAIL |
+| S2 | 13,865 | -0.98% | -0.94% | -1.02% | FAIL |
+| S2_all | 46,889 | -0.92% | -0.82% | -1.02% | FAIL (the delivery filter added nothing) |
+
+Failed rules are not tuned on the same data. Intraday: not run yet (Angel One rate limit, fixed in the download).
