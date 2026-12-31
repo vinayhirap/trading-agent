@@ -26,13 +26,21 @@
 {% block extra_js %}
 <script>
 let data, shown = [];
+// one row a day for companies you do not hold, so they do not bury the other events
+function grouped(rows) {
+  const days = {};
+  rows.forEach(e => (days[e.date] ||= []).push(e));
+  return Object.values(days).map(list => list.length === 1 ? list[0] : {...list[0],
+    title: list.length + " companies report results",
+    note: list.map(e => e.title.replace(/ results$/, "")).join(", ")});
+}
 const day = (iso, opts) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", {timeZone: "UTC", ...opts});
 const when = n => n === 0 ? "Today" : n === 1 ? "Tomorrow" : "In " + n + " days";
 
 function paint() {
   if (!data) return;
   const f = $("ev-filter").value;
-  shown = [...data.events, ...($("ev-weekly").checked ? data.weekly : []), ...($("ev-results").checked ? data.results : [])]
+  shown = [...data.events, ...($("ev-weekly").checked ? data.weekly : []), ...($("ev-results").checked ? grouped(data.results) : [])]
     .filter(e => !f || e.country === f || e.kind === f)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   let month = "";

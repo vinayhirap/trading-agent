@@ -30,7 +30,7 @@ def _us(day: str, hour: int, minute: int, title: str, impact: str, source: str) 
     """A New York time shown as the India date and time, so daylight saving is handled."""
     then = datetime.combine(date.fromisoformat(day), time(hour, minute), NEW_YORK).astimezone(IST)
     return _event(then.date(), title, "economy", "US", impact,
-                  f"Released {day} {hour:02d}:{minute:02d} New York time", source, f"{then:%H:%M}")
+                  f"Scheduled for {day} {hour:02d}:{minute:02d} New York time", source, f"{then:%H:%M}")
 
 
 def _expiry(day: date) -> date:
