@@ -38,13 +38,14 @@ const old = flag => flag ? " — out of date" : "";
 
 function render(d) {
   $("tv-sub").textContent = (d.prices_to ? `Daily prices to ${d.prices_to}${old(d.prices_stale)}` : "No NSE daily store yet")
-    + ` · Last alert received: ${d.last_received || "never"}`;
+    + ` · Last strategy alert: ${d.last_received || "none yet"}`
+    + (d.last_test ? ` · Last connection test: ${d.last_test}` : "");
   $("tv-lists").innerHTML = "NSE lists: " + d.lists.map(l => `<span class="${l.stale ? "dn" : ""}">${esc(l.name)} ${l.day ? `${l.count} (${esc(l.day)})${old(l.stale)}` : "not loaded"}</span>`).join(" · ");
   $("tv-strategies").innerHTML = d.strategies.map(s => `<div class="card tv-block"><h3>${esc(s.name)}</h3><p>${esc(s.verdict)}</p>
     ${stats([["Closed / open / skipped", `${s.closed} / ${s.open} / ${s.skipped}`], ["Win rate", s.closed ? pct(s.win_rate) : "—"],
       ["Expectancy a trade", s.closed ? rs(s.expectancy) : "—"], ["Profit factor", s.profit_factor == null ? "—" : s.profit_factor.toFixed(2)],
       ["Closed net, after costs", `${rs(s.net)} (${pct(s.return)})`], ["Open trades now", rs(s.open_net)],
-      ["NIFTY 50, same dates", s.nifty == null ? "not compared" : pct(s.nifty)], ["Drawdown (closed trades)", pct(s.max_drawdown)]])}
+      ["NIFTY 50, same dates", s.nifty == null ? "not compared" : pct(s.nifty)], ["Max drawdown, daily closes", pct(s.max_drawdown)]])}
     ${equityCurve(s.curve)}
     <div class="tv-scroll">${table([["Share"], ["Entry date"], ["Qty", "r"], ["Entry", "r"], ["Result"], ["Net", "r"]],
       s.trades.map(t => [t.symbol, t.date, t.qty, rs(t.entry), t.why, rs(t.net)]), "No trades yet.")}</div>

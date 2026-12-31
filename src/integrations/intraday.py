@@ -101,7 +101,8 @@ def _walk(bars: pd.DataFrame, i: int, stop: float, target, exit_time) -> dict | 
     return None                                              # candles stop before the square-off
 
 
-def replay(alerts: list[dict], limits: Limits, data_dir: Path = DATA_DIR) -> dict:
+def replay(alerts: list[dict], limits: Limits, data_dir: Path = DATA_DIR, swing: dict | None = None) -> dict:
+    """`swing` is {strategy: trades}. Those fill at the open, so they take slots and cash first."""
     books: dict = {}
     alerts = sorted(alerts, key=lambda a: a["received"])
     for n, a in enumerate(alerts):
@@ -134,6 +135,9 @@ def replay(alerts: list[dict], limits: Limits, data_dir: Path = DATA_DIR) -> dic
         entry = bars["open"].iloc[i] * (1 + SLIPPAGE)
         open_now = {t["symbol"]: t for t in book["trades"] if t["exit_date"] >= start}
         closed = [t for t in book["trades"] if t["exit_date"] < start]
+        day, others = start.normalize(), (swing or {}).get(a["strategy"], [])
+        open_now.update({t["symbol"]: t for t in others
+                         if t["entry_date"] <= day and (t["exit_date"] is None or t["exit_date"] >= day)})
         if a["symbol"] in open_now or len(open_now) >= limits.positions:
             skip((a, "already held or position limit"))
             continue
@@ -144,7 +148,9 @@ def replay(alerts: list[dict], limits: Limits, data_dir: Path = DATA_DIR) -> dic
         if lost_today <= -limits.capital * limits.daily_loss_pct:
             skip((a, "daily loss limit"))
             continue
-        cash = limits.capital + sum(t["net"] for t in closed) - sum(t["entry"] * t["qty"] for t in open_now.values())
+        cash = limits.capital + sum(t["net"] for t in closed) \
+            + sum(t["net"] for t in others if t["exit_date"] is not None and t["exit_date"] < day) \
+            - sum(t["entry"] * t["qty"] for t in open_now.values())
         at_risk = sum((t["entry"] - t["stop"]) * t["qty"] for t in open_now.values())
         budget = min(limits.risk_pct, limits.portfolio_risk - at_risk / limits.capital)
         qty = max_quantity(entry, stop * (1 - SLIPPAGE), limits.capital, max(0.0, cash), max(0.0, budget),

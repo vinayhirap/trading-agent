@@ -63,8 +63,9 @@ def notify(alert: dict, data_dir: Path, nse_dir: Path, limits, send) -> None:
                     if qty:
                         held[a["symbol"]] = {"quantity": qty, "entry_price": a["price"], "stop_loss": a["stop"]}
             if intraday.is_intraday(alert):
-                # today's intraday buys with no exit alert yet; swing positions do not count here
-                held, closed = {}, forward.closed_record(intraday.replay(past, limits, data_dir).get(
+                # open swing positions, then today's intraday buys with no exit alert yet
+                held = {t["symbol"]: {} for t in book["trades"] if t["exit_date"] is None}
+                closed = forward.closed_record(intraday.replay(past, limits, data_dir).get(
                     alert["strategy"], {"trades": []})["trades"])
                 for a in sorted(past, key=lambda a: a["received"]):
                     if a["strategy"] == alert["strategy"] and a["day"] == alert["day"] and intraday.is_intraday(a):
