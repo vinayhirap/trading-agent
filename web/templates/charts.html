@@ -135,6 +135,7 @@ const rsiLine = chart.addLineSeries({...quiet, color: "#cdd5df", priceScaleId: "
 
 let pine = {marks: [], lines: [], worker: null, key: "", timer: 0};
 const pineDraw = PineDraw(chart, bars, () => rows);
+let crowded = false;
 let rows = [], meta = null, lines = [], positions = [], fills = [], loading = "", fitNext = true, hovered = null;
 const series = {};                     // indicator values by time, for the legend
 
@@ -213,7 +214,8 @@ function paintMarkers() {
     marks.push({time: bar.time, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown",
       color: buy ? "#6aa5ff" : "#e8b04b", text: `${buy ? "B" : "S"} ${f.quantity}`});
   }
-  for (const m of pine.marks) marks.push({time: m.time, text: m.text, position: m.above ? "aboveBar" : "belowBar",
+  // zoomed far out: entry arrows only, without words
+  for (const m of pine.marks) if (!crowded || m.kind !== "exit") marks.push({time: m.time, text: crowded ? "" : m.text, position: m.above ? "aboveBar" : "belowBar",
     shape: m.kind === "buy" ? "arrowUp" : m.kind === "sell" ? "arrowDown" : "circle",
     color: m.kind === "buy" ? UP : m.kind === "sell" ? DOWN : /^TP/.test(m.text) ? UP : m.text === "SL" ? DOWN : "#b3bdca"});
   bars.setMarkers(marks.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
@@ -447,7 +449,9 @@ function showPine(out, done) {
   const entries = out.marks.filter(m => m.kind !== "exit");
   const last = entries[entries.length - 1];
   const note = done.some(r => r.volume > 0) ? "" : " The broker sends no volume for this symbol (TradingView may show some), so volume rules can differ.";
-  pineSay(`${entries.length} signals on ${out.candles} finished candles${last ? `, last ${last.text} at ${stamp(last.time)}` : ""}.${note}`);
+  const source = meta && meta.source !== "Angel One" ? " These are Yahoo candles, not your broker's: do not compare or act on them."
+    : meta && meta.stale ? " Angel One is not answering: the candles may be out of date." : "";
+  pineSay(`${entries.length} signals on ${out.candles} finished candles${last ? `, last ${last.text} at ${stamp(last.time)}` : ""}.${source}${note}`, !!source);
   $("pine-out").innerHTML = out.tables.map(t => `<div class="tbl-wrap"><table><tbody>${t.map(row =>
     `<tr>${row.map(c => `<td class="ui">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`).join("");
 }
@@ -481,6 +485,10 @@ if (!document.fullscreenEnabled) $("full").hidden = true;
 $("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("ch-card").requestFullscreen();
 document.addEventListener("fullscreenchange", () => { $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; });
 
+chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+  const now = !!range && range.to - range.from > $("chart").clientWidth / 5;
+  if (now !== crowded) { crowded = now; paintMarkers(); }
+});
 window.addEventListener("prices", tick);
 onSignals(paintSignal);
 layoutScales();

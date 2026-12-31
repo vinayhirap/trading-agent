@@ -51,3 +51,8 @@ Next: check against the live feed in market hours.
 - `web/pine_watch.py`: Telegram alerts from `data/pine/*.pine` (ignored by git). Entries, exits and labels at candle close; live price against SL/TP in between. Obeys the "Signal Alerts" switch. Starts on the first chart request, so no change to main.py.
 - Not verified: real Telegram delivery, live Angel One timing, run time of the owner's script.
 - Strategy not tuned. Owner's stats at 15 points cost were negative on 1m and 5m.
+
+## 2026-12-31, long-history test
+- `python -m web.pine_test`: months of Angel One candles through the owner's script, saved in data/cache for repeatable comparisons; `--until/--since` keep months unseen; `--set` changes inputs.
+- Request-limit failures are named and retried twice. Pine panel warns when the candles are Yahoo's or old. Labels and mark text are hidden when zoomed far out.
+- Not verified: the download against the real service, run time of the owner's script on months of candles.

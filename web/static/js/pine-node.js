@@ -8,8 +8,9 @@ process.stdin.on("end", async () => {
   const print = console.log;
   console.log = console.warn = () => {};          // the library's messages must not spoil the answer
   try {
-    const out = await PineRun.run(require(process.argv[2]), JSON.parse(input));
-    delete out.drawings; delete out.tables;
+    const job = JSON.parse(input), out = await PineRun.run(require(process.argv[2]), job);
+    delete out.drawings;
+    if (!job.keepTables) delete out.tables;
     print(JSON.stringify({ok: true, ...out}));
   } catch (err) {
     print(JSON.stringify({ok: false, error: String(err && err.message || err).slice(0, 300)}));

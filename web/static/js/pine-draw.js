@@ -49,8 +49,10 @@ function PineDraw(chart, series, getRows) {
         if (known(x2, y1, y2) && y1 !== y2) segment(c, x2, y1, x2, y2, p.color);
       }
     }
+    // zoomed far out the words only cover each other
+    const spacing = chart.timeScale().logicalToCoordinate(1) - chart.timeScale().logicalToCoordinate(0);
     c.font = "10px sans-serif"; c.textAlign = "center";
-    for (const l of shapes.labels) {
+    for (const l of spacing >= 4 ? shapes.labels : []) {
       const px = x(l.at), py = y(l.price);
       if (!known(px, py)) continue;
       const below = l.style === "style_label_up";

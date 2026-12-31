@@ -176,8 +176,8 @@ def test_daily_candles_are_never_cut(monkeypatch):
     assert len(candles.load("TCS", "1d")["candles"]) == 1
 
 
-@pytest.mark.parametrize("failures,works", [(1, True), (2, False)])
-def test_a_reply_without_data_is_asked_for_once_more(monkeypatch, failures, works):
+@pytest.mark.parametrize("failures,works", [(1, True), (2, True), (3, False)])
+def test_a_reply_without_data_is_asked_for_again(monkeypatch, failures, works):
     class DataException(Exception):
         pass
 
@@ -192,13 +192,13 @@ def test_a_reply_without_data_is_asked_for_once_more(monkeypatch, failures, work
 
     login._smart_api = type("Api", (), {"getCandleData": answer})()
     use(monkeypatch, login)
-    monkeypatch.setattr(angel_candles, "RETRY_WAIT", 0)
+    monkeypatch.setattr(angel_candles, "RETRY_WAITS", (0, 0))
     if works:
         assert len(angel_candles.fetch("RELIANCE", Interval.D1, 5)) == 1
     else:
-        with pytest.raises(RuntimeError, match="DataException"):
+        with pytest.raises(RuntimeError, match="request limit"):
             angel_candles.fetch("RELIANCE", Interval.D1, 5)
-    assert len(calls) == 2 and login.logins == 0
+    assert len(calls) == min(failures + 1, 3) and login.logins == 0
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
@@ -370,3 +370,22 @@ def test_which_candle_has_just_closed(clock, expected):
 
 def test_alerts_stay_off_without_a_script():
     assert watch.config() is None and any(".pine" in p for p in watch.problems())
+
+
+def test_history_download_is_split_and_cut_to_trading_hours():
+    from datetime import date
+
+    import web.pine_test as tester
+
+    asked = []
+
+    class Api:
+        def getCandleData(self, p):
+            asked.append((p["fromdate"][:10], p["todate"][:10]))
+            return {"status": True, "data": [[f"{p['fromdate'][:10]}T09:15:00+05:30", 1, 2, 1, 2, 0],
+                                             [f"{p['fromdate'][:10]}T15:30:00+05:30", 9, 9, 9, 9, 0]]}
+
+    raw = tester.download(Api(), "NSE", "1", "5m", date(2026, 1, 1), date(2026, 6, 30), pause=0)
+    assert asked == [("2026-01-01", "2026-03-21"), ("2026-03-22", "2026-06-09"), ("2026-06-10", "2026-06-30")]
+    assert len(tester.chart_rows(raw + raw)) == 3          # auction bars and repeats removed
+    assert tester.value("20") == 20 and tester.value("false") is False and tester.value("Off") == "Off"
