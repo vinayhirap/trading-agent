@@ -1,0 +1,79 @@
+"""NSP page bugs found 31 Dec 2026."""
+from datetime import datetime, timedelta
+
+import pandas as pd
+import pytest
+
+from src.data.models import Interval
+from src.nsp import nsp_manager as m
+from src.nsp import nsp_status
+from src.nsp.nsp_signal_engine import IST, NSPSignalEngine, _SymbolState
+
+
+@pytest.fixture(autouse=True)
+def files(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "WATCHLIST_PATH", tmp_path / "w.json")
+    monkeypatch.setattr(nsp_status, "STATUS_PATH", tmp_path / "s.json")
+
+
+def test_stops_keep_paise():
+    s = lambda v: pd.Series([v] * 10)
+    off = "is_choppy is_flat choppy_gate_b choppy_gate_s allow_b allow_s bb_sq open_blk not_compressed in_sess"
+    ind = dict(close=s(150.4), high=s(150.6), low=s(150.2), atr14=s(.3), atr5=s(.3), buy_sc=s(90.),
+               sell_sc=s(10.), adx=s(30.), min_conf=s(70.), **{k: s(False) for k in off.split()})
+    ctx = NSPSignalEngine.__new__(NSPSignalEngine)._eval_last_bar(ind, _SymbolState())[2]
+    assert ctx["b_sl"] == 150.1 and ctx["b_t1"] == 150.76
+
+
+def test_fallback_includes_today_and_never_prices_mcx_from_yahoo():
+    seen = []
+
+    class Adapter:
+        def _yf_fallback_ohlcv(self, symbol, interval, start, end):
+            seen.append((symbol, end))
+            return pd.DataFrame()
+
+    engine = NSPSignalEngine.__new__(NSPSignalEngine)
+    engine.adapter, engine._yahoo = Adapter(), set()
+    engine._guard_fallback()
+    end = datetime(2026, 12, 31, 11, tzinfo=IST)
+    engine.adapter._yf_fallback_ohlcv("GOLD", Interval.M5, end, end)
+    engine.adapter._yf_fallback_ohlcv("TCS", Interval.M5, end, end)
+    assert seen == [("TCS", end + timedelta(days=1))]
+
+
+def test_history_is_kept_once_per_candle():
+    manager = m.NSPWatchlistManager()
+    for bar in ("a", "a", "b"):
+        manager.update_last_signal("NIFTY50", "BUY", {"bar": bar})
+    assert [h["bar"] for h in manager.get("NIFTY50").history] == ["b", "a"]
+
+
+def test_damaged_watchlist_is_kept(tmp_path):
+    (tmp_path / "w.json").write_text("{broken")
+    m.NSPWatchlistManager()
+    assert (tmp_path / "w.damaged.json").read_text() == "{broken"
+
+
+def test_engine_shows_as_running_only_after_a_heartbeat():
+    assert not nsp_status.read()["running"]
+    nsp_status.beat()
+    nsp_status.note("TCS", "No signal")
+    assert nsp_status.read()["running"] and nsp_status.read()["symbols"]["TCS"]["text"] == "No signal"
+
+
+def test_replay_matches_the_backtest_on_the_last_candle():
+    import numpy as np
+    from src.backtesting.nsp_backtest import signals
+    days = pd.bdate_range("2026-12-01", periods=4, tz=IST)
+    index = pd.DatetimeIndex([d + pd.Timedelta(hours=9, minutes=15 + 5 * i) for d in days for i in range(75)])
+    rng = np.random.default_rng(3)
+    close = 1000 + np.cumsum(rng.normal(0.4, 2.5, len(index)))
+    opens = np.r_[close[0], close[:-1]]
+    df = pd.DataFrame({"open": opens, "high": np.maximum(opens, close) + 1, "low": np.minimum(opens, close) - 1,
+                       "close": close, "volume": rng.integers(100, 1000, len(index)).astype(float)}, index=index)
+    found = signals(df)
+    assert found, "the fixture must produce signals"
+    at, side = found[-1][0], found[-1][1]
+    buy, sell, _, _ = NSPSignalEngine.__new__(NSPSignalEngine)._replay(df.iloc[:at + 1], None)
+    assert (buy, sell) == (side == "BUY", side == "SELL")

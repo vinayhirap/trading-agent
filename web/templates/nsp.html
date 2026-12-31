@@ -121,7 +121,7 @@
 <div class="page-hd">
   <div>
     <div class="page-title">NSP v40 Signals</div>
-    <div class="page-sub">Nifty Signal Pro · multi-symbol watchlist · Telegram alerts</div>
+    <div class="page-sub">Nifty Signal Pro · multi-symbol watchlist · paper only, alerts off</div>
   </div>
   <div class="page-actions">
     <button class="btn btn-ghost btn-sm" onclick="load()">↻ Refresh</button>
@@ -146,16 +146,21 @@
   </div>
 </div>
 
+<div id="engine-banner" role="status" style="display:none;border:1px solid var(--amber,#d99a00);border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px"></div>
+<div id="nsp-msg" role="alert" style="display:none;color:var(--red);font-size:12px;margin-bottom:10px"></div>
+
 <!-- Status strip -->
 <div class="status-strip">
   <span>Active symbols:</span>
   <span id="strip-active" class="strip-pill">…</span>
   <span style="margin-left:4px">Session:</span>
   <span id="strip-session" class="strip-pill">…</span>
-  <span style="margin-left:4px">Fires every 5 min · 09:15–15:00 IST · Mon–Fri</span>
+  <span style="margin-left:4px">Engine:</span>
+  <span id="strip-engine" class="strip-pill">…</span>
+  <span style="margin-left:4px">Checks every 5 min · 09:15–15:00 IST · trading days</span>
 </div>
 
-<div class="g2" style="align-items:start;gap:16px">
+<div class="g2" style="align-items:start;gap:16px;margin-bottom:16px">
 
   <!-- LEFT: active watchlist -->
   <div>
@@ -193,7 +198,9 @@
       <div class="card-hd" style="margin-bottom:8px">How it works</div>
       <div>Each symbol runs the full NSP v40 logic:</div>
       <ul style="margin:6px 0 0 16px;padding:0">
-        <li>5-min OHLCV from Angel One / yfinance</li>
+        <li>5-min candles from Angel One; delayed Yahoo fallback for shares and indices only</li>
+        <li>Commodities need an Angel One login</li>
+        <li>A custom Min Confidence replaces the regime-adjusted threshold</li>
         <li>10-component confidence score (max 100)</li>
         <li>15-min HTF confluence bias</li>
         <li>Regime-adaptive min confidence threshold</li>
@@ -210,34 +217,54 @@
   </div>
 </div>
 
+<div class="card">
+  <div class="card-hd" style="margin-bottom:8px">Recent signals <span class="dim" style="font-size:10px">paper only · levels are index or share prices, before costs</span></div>
+  <div style="overflow-x:auto">
+    <table style="width:100%;font-size:11px;text-align:right;white-space:nowrap">
+      <thead><tr><th style="text-align:left">Candle (IST)</th><th style="text-align:left">Symbol</th><th>Side</th><th>Score</th><th>Close</th><th>Stop</th><th>T1</th><th>T2</th><th>Data</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </div>
+</div>
+
 <script>
 let _state = { global_enabled: true, entries: [], supported: [] };
 
-// ── Load watchlist from API ───────────────────────────────────────────────
+// ── API ───────────────────────────────────────────────────────────────────
+function say(msg) {
+  const el = document.getElementById('nsp-msg');
+  el.textContent = msg || '';
+  el.style.display = msg ? 'block' : 'none';
+}
+
+async function post(action, body) {
+  try {
+    const r = await fetch('/api/nsp/' + action, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    say(d.ok ? '' : 'Error: ' + (d.error || r.status));
+    return d.ok;
+  } catch(e) { say('Error: ' + e.message); return false; }
+  finally { await load(); }
+}
+
 async function load() {
   try {
     const r = await fetch('/api/nsp/watchlist');
     const d = await r.json();
-    if (!d.ok) { showErr(d.error); return; }
+    if (!d.ok) { say(d.error || 'Could not load the watchlist'); return; }
     _state = d;
     renderKill(d.global_enabled);
     renderStrip(d);
     renderGrid(d.entries);
+    renderHistory(d.entries);
     populateAddSelect(d.supported, d.entries.map(e => e.symbol));
-  } catch(e) { showErr(e.message); }
+  } catch(e) { say('Cannot reach the dashboard: ' + e.message); }
 }
 
 // ── Kill-switch ───────────────────────────────────────────────────────────
-async function toggleGlobal() {
-  const newVal = !_state.global_enabled;
-  const r = await fetch('/api/nsp/global', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({enabled: newVal})
-  });
-  const d = await r.json();
-  if (d.ok) { _state.global_enabled = d.global_enabled; renderKill(d.global_enabled); renderStrip(_state); }
-}
+function toggleGlobal() { return post('global', {enabled: !_state.global_enabled}); }
 
 function renderKill(on) {
   const pill  = document.getElementById('kill-pill');
@@ -252,16 +279,34 @@ function renderStrip(d) {
   document.getElementById('strip-active').textContent =
     d.global_enabled ? `${active} / ${d.entries.length}` : 'paused (global OFF)';
 
-  const now = new Date();
-  // Convert to IST (UTC+5:30)
-  const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60000);
-  const h = ist.getHours(), m = ist.getMinutes(), dow = ist.getDay();
-  const inSess = dow >= 1 && dow <= 5 &&
-                 (h > 9 || (h === 9 && m >= 15)) &&
-                 (h < 15 || (h === 15 && m === 0));
+  const open = d.entries.some(e => e.market_open);
   const el = document.getElementById('strip-session');
-  el.textContent = inSess ? '🟢 Active' : '⚫ Closed';
-  el.style.color = inSess ? 'var(--green)' : 'var(--txt-3)';
+  el.textContent = open ? '🟢 Active' : '⚫ Closed';
+  el.style.color = open ? 'var(--green)' : 'var(--txt-3)';
+
+  const running = d.entries.some(e => e.engine_running);
+  const eng = document.getElementById('strip-engine');
+  eng.textContent = running ? '🟢 Running' : '🔴 Not running';
+  eng.style.color = running ? 'var(--green)' : 'var(--red)';
+  const banner = document.getElementById('engine-banner');
+  banner.style.display = running ? 'none' : 'block';
+  banner.textContent = 'The signal engine is not running, so nothing on this page is being checked. Start it in a second terminal: python run_nsp.py';
+}
+
+const when = iso => new Date(iso).toLocaleString('en-IN',
+  {timeZone:'Asia/Kolkata', day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
+const score = s => s.kind === 'BUY' ? s.buy_sc : s.sell_sc;
+
+function renderHistory(entries) {
+  const rows = entries.flatMap(e => (e.history && e.history.length ? e.history : e.last_signal ? [e.last_signal] : [])
+      .map(h => ({...h, symbol: e.symbol})))
+    .sort((a, b) => (b.time || '').localeCompare(a.time || '')).slice(0, 50);
+  document.getElementById('history').innerHTML = rows.map(h => {
+    const p = h.kind === 'BUY' ? 'b' : 's';
+    return `<tr><td style="text-align:left">${when(h.bar || h.time)}</td><td style="text-align:left">${h.symbol}</td>
+      <td style="color:var(--${h.kind === 'BUY' ? 'green' : 'red'})">${h.kind}</td><td>${score(h)}</td><td>${h.close ?? '–'}</td>
+      <td>${h[p+'_sl'] ?? '–'}</td><td>${h[p+'_t1'] ?? '–'}</td><td>${h[p+'_t2'] ?? '–'}</td><td>${h.source || '–'}</td></tr>`;
+  }).join('') || '<tr><td colspan="9" style="text-align:center">No signals recorded yet</td></tr>';
 }
 
 // ── Watchlist grid ────────────────────────────────────────────────────────
@@ -269,6 +314,9 @@ function renderGrid(entries) {
   const grid = document.getElementById('wl-grid');
   const cnt  = document.getElementById('wl-count');
   cnt.textContent = `${entries.length} symbol${entries.length !== 1 ? 's' : ''}`;
+
+  const focus = document.activeElement;
+  if (focus && focus.classList.contains('conf-inp')) return;
 
   if (entries.length === 0) {
     grid.innerHTML = '<div class="wl-empty">No symbols yet. Add one →</div>';
@@ -283,13 +331,16 @@ function renderGrid(entries) {
     const sig = e.last_signal;
     let sigHtml = '<span class="sym-signal none">No signal yet</span>';
     if (sig) {
-      const cls  = sig.kind === 'BUY' ? 'buy' : 'sell';
       const icon = sig.kind === 'BUY' ? '▲' : '▼';
-      const t    = new Date(sig.time);
-      const ts   = t.toLocaleString('en-IN', {timeZone:'Asia/Kolkata',
-        day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
-      const sc   = sig.kind === 'BUY' ? sig.buy_sc : sig.sell_sc;
-      sigHtml = `<span class="sym-signal ${cls}">${icon} ${sig.kind} ${sc}% · ${ts}</span>`;
+      const t = sig.bar || sig.time;
+      const old = Date.now() - new Date(t) > 15 * 60000;
+      sigHtml = `<span class="sym-signal ${sig.kind === 'BUY' ? 'buy' : 'sell'}" style="${old ? 'opacity:.55' : ''}">${icon} ${sig.kind} ${score(sig)} · ${when(t)}${old ? ' · old' : ''}</span>`;
+    }
+    const st = e.status;
+    if (st) {
+      sigHtml += `<div class="dim" style="font-size:10px">${when(st.checked)}: ${st.text}` +
+        (st.need ? ` · buy ${st.buy_sc} / sell ${st.sell_sc}, needs ${st.need}` : '') +
+        (st.source ? ` · ${st.source}` : '') + '</div>';
     }
 
     return `
@@ -327,77 +378,32 @@ function renderGrid(entries) {
 // ── Add select dropdown ───────────────────────────────────────────────────
 function populateAddSelect(supported, existing) {
   const sel = document.getElementById('add-sym');
+  const chosen = sel.value;
   const available = supported.filter(s => !existing.includes(s));
   sel.innerHTML = '<option value="">— select —</option>' +
     available.map(s => `<option value="${s}">${s}</option>`).join('');
+  if (available.includes(chosen)) sel.value = chosen;
 }
 
 // ── Actions ───────────────────────────────────────────────────────────────
 async function addSym() {
-  const symbol   = document.getElementById('add-sym').value.trim();
-  const confRaw  = document.getElementById('add-conf').value.trim();
-  const min_conf = confRaw ? parseInt(confRaw) : null;
-  if (!symbol) { alert('Pick a symbol first'); return; }
-
-  const r = await fetch('/api/nsp/add', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({symbol, min_conf})
-  });
-  const d = await r.json();
-  if (d.ok) { document.getElementById('add-conf').value=''; load(); }
-  else       { alert('Error: ' + d.error); }
+  const symbol = document.getElementById('add-sym').value;
+  const conf   = document.getElementById('add-conf').value.trim();
+  if (!symbol) { say('Pick a symbol first'); return; }
+  if (await post('add', {symbol, min_conf: conf || null})) document.getElementById('add-conf').value = '';
 }
 
-async function removeSym(symbol) {
-  if (!confirm(`Remove ${symbol} from NSP watchlist?`)) return;
-  const r = await fetch('/api/nsp/remove', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({symbol})
-  });
-  const d = await r.json();
-  if (d.ok) load();
-  else       alert('Error: ' + d.error);
+function removeSym(symbol) {
+  if (confirm(`Remove ${symbol} and its signal history?`)) post('remove', {symbol});
 }
 
-async function toggleSym(symbol) {
-  const r = await fetch('/api/nsp/toggle', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({symbol})
-  });
-  const d = await r.json();
-  if (d.ok) {
-    // Update local state + re-render without full reload for snappiness
-    const entry = _state.entries.find(e => e.symbol === symbol);
-    if (entry) entry.enabled = d.entry.enabled;
-    renderGrid(_state.entries);
-    renderStrip(_state);
-  }
-}
+function toggleSym(symbol) { post('toggle', {symbol}); }
 
-async function saveConf(symbol) {
-  const raw      = document.getElementById('conf-' + symbol).value.trim();
-  const min_conf = raw ? parseInt(raw) : null;
-  const r = await fetch('/api/nsp/set_conf', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({symbol, min_conf})
-  });
-  const d = await r.json();
-  if (d.ok) {
-    const entry = _state.entries.find(e => e.symbol === symbol);
-    if (entry) entry.min_conf = d.entry.min_conf;
-    renderGrid(_state.entries);
-  } else {
-    alert('Error: ' + d.error);
-  }
-}
-
-function showErr(msg) {
-  document.getElementById('wl-grid').innerHTML =
-    `<div class="wl-empty" style="color:var(--red)">Error: ${msg}</div>`;
+function saveConf(symbol) {
+  const input = document.getElementById('conf-' + symbol);
+  const min_conf = input.value.trim() || null;
+  input.blur();
+  post('set_conf', {symbol, min_conf});
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────

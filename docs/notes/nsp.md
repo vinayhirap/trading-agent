@@ -8,3 +8,13 @@
 - Checked on synthetic candles: backtest signals do not change when later candles are removed.
 - Do not tune NSP on the same year and call it a pass.
 \n## 29 Dec 2026\n- NSP messages now obey the Signal Alerts switch on the Alerts page (NSP_ALERTS=1 is still required).\n
+## 31 Dec 2026
+- Fixed: rounded-to-rupee stops; Yahoo fallback missing today; MCX priced from US futures; cooldown state lost on
+  restart (now replayed like the backtest); login not renewed daily; holidays ignored; 14:55 candle never checked;
+  damaged watchlist overwritten.
+- Page: engine heartbeat, per-symbol last check, signal history with stop and targets.
+- Stops are now kept to 2 decimals, so the recorded backtest was not re-run on exactly this code.
+- Not changed: strategy rules and thresholds. NSP is still a failed strategy.
+- TATAMOTORS became TMPV on 24 Oct 2025 (NSE circular, checked 31 Dec 2026): Yahoo fallback now asks for TMPV.
+- Warm-up check (from freqtrade's recursive analysis): on synthetic candles the 200-bar replay gave the same
+  137 signals as full history. Not checked on real candles.

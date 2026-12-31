@@ -37,6 +37,7 @@ from __future__ import annotations
 import os
 
 import math
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -50,6 +51,8 @@ from src.data.models import Interval
 from src.alerts.daily_summary import NotificationPrefs
 from src.alerts.telegram_sender import TelegramSender
 from src.nsp.nsp_manager import nsp_manager
+from src.nsp import nsp_status
+from src.utils.market_hours import market_hours
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -67,11 +70,11 @@ SESSION_START   = (9, 15)  # HH, MM IST
 SESSION_END     = (15, 0)
 LATE_SESS_START = (13, 30)
 
-HTF_INTERVAL  = Interval.M15
+# Angel One only: the Yahoo tickers for these are US futures priced in dollars
+MCX_SYMBOLS = {"GOLD", "SILVER", "CRUDEOIL", "COPPER", "NATURALGAS"}
 BASE_INTERVAL = Interval.M5
 
 LOOKBACK_BARS_5M  = 200
-LOOKBACK_BARS_15M = 80
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -211,10 +214,11 @@ def _in_late_session(ts: pd.Timestamp) -> bool:
 
 def _is_session_active() -> bool:
     now = datetime.now(IST)
-    if now.weekday() >= 5:
+    if now.weekday() >= 5 or market_hours.is_nse_holiday(now):
         return False
     mins = now.hour * 60 + now.minute
-    return (SESSION_START[0] * 60 + SESSION_START[1]) <= mins < (SESSION_END[0] * 60 + SESSION_END[1])
+    # inclusive: the 15:00 tick evaluates the 14:55 candle
+    return (SESSION_START[0] * 60 + SESSION_START[1]) <= mins <= (SESSION_END[0] * 60 + SESSION_END[1])
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -252,24 +256,53 @@ class NSPSignalEngine:
         self.adapter    = AngelOneAdapter()
         self.telegram   = TelegramSender()
         self._connected = False
+        self._login_day = None
         self._states: dict[str, _SymbolState] = {}
+        self._yahoo: set[str] = set()      # symbols last served by the delayed fallback
+        self._guard_fallback()
 
     def _state(self, symbol: str) -> _SymbolState:
         if symbol not in self._states:
             self._states[symbol] = _SymbolState()
         return self._states[symbol]
 
+    def _guard_fallback(self) -> None:
+        original = getattr(self.adapter, "_yf_fallback_ohlcv", None)
+        if original is None:
+            return
+
+        def fallback(symbol, interval, start, end):
+            if symbol in MCX_SYMBOLS:
+                return pd.DataFrame()
+            self._yahoo.add(symbol)
+            ticker = "TMPV" if symbol == "TATAMOTORS" else symbol        # renamed 24 Oct 2025
+            return original(ticker, interval, start, end + timedelta(days=1))   # Yahoo's end date is exclusive
+
+        self.adapter._yf_fallback_ohlcv = fallback
+
     # -- Connection ────────────────────────────────────────────────────────
 
     def connect(self) -> bool:
-        if not self._connected:
-            ok = self.adapter.connect()
-            self._connected = True  # yfinance fallback always available
-            if ok:
-                logger.info("NSP: Angel One connected")
-            else:
-                logger.warning("NSP: Angel One not connected — yfinance fallback active")
-        return self._connected
+        today = datetime.now(IST).date()
+        if self._connected and self._login_day == today:
+            return True
+        ok = self.adapter.connect()      # Angel One logins expire overnight: once a day
+        self._connected = True           # the yfinance fallback is always available
+        self._login_day = today if ok else None
+        if ok:
+            logger.info("NSP: Angel One connected")
+        else:
+            logger.warning("NSP: Angel One not connected — yfinance fallback (delayed)")
+        return True
+
+    def _mcx_ready(self, symbol: str) -> bool:
+        """True only with an Angel One login and a current (not hard-coded) contract."""
+        if self._login_day is None:
+            return False
+        from src.streaming.mcx_token_manager import mcx_token_manager
+        mcx_token_manager.start()
+        info = mcx_token_manager.get_tokens().get(symbol)
+        return bool(info) and not info["symbol"].endswith("_FALLBACK")
 
     # -- Data fetch ────────────────────────────────────────────────────────
 
@@ -287,26 +320,9 @@ class NSPSignalEngine:
         df = df[df.index + _bar_length(interval) <= pd.Timestamp.now(tz=IST)]
         return df.iloc[-bars:].copy() if len(df) >= bars else df.copy()
 
-    # -- HTF indicators ────────────────────────────────────────────────────
-
-    def _compute_htf_bias(self, df15: pd.DataFrame) -> tuple[bool, bool, float]:
-        if len(df15) < 25:
-            return False, False, 50.0
-        c    = df15["close"]
-        e9   = _ema(c, 9)
-        e21  = _ema(c, 21)
-        rsi  = _rsi(c, 14)
-        last_c   = c.iloc[-1]
-        last_e9  = e9.iloc[-1]
-        last_e21 = e21.iloc[-1]
-        last_rsi = rsi.iloc[-1]
-        htf_bull = (last_c > last_e21) and (last_e9 > last_e21) and (last_rsi > 50)
-        htf_bear = (last_c < last_e21) and (last_e9 < last_e21) and (last_rsi < 50)
-        return htf_bull, htf_bear, last_rsi
-
     # -- Core indicators ───────────────────────────────────────────────────
 
-    def _compute_indicators(self, df: pd.DataFrame, htf_bull: bool, htf_bear: bool, htf_rsi: float) -> dict:
+    def _compute_indicators(self, df: pd.DataFrame, htf_bull, htf_bear, htf_rsi) -> dict:
         if len(df) < 55:
             return {}
 
@@ -385,7 +401,7 @@ class NSPSignalEngine:
         swing_hi_10 = high.rolling(10).max()
         swing_lo_10 = low.rolling(10).min()
 
-        htf_bull_s = pd.Series(htf_bull, index=close.index)
+        htf_bull_s = pd.Series(htf_bull, index=close.index)     # one value, or one per bar
         htf_bear_s = pd.Series(htf_bear, index=close.index)
 
         strong_up   = st_bull & htf_bull_s & e21_up4 & (adx > 20) & (dip > dim)
@@ -586,8 +602,8 @@ class NSPSignalEngine:
             "buy_sc":  round(buy_sc),
             "sell_sc": round(sell_sc),
             "adx":     round(adx, 1),
-            "b_sl":    round(b_sl),  "b_t1": round(b_t1),  "b_t2": round(b_t2),
-            "s_sl":    round(s_sl),  "s_t1": round(s_t1),  "s_t2": round(s_t2),
+            "b_sl":    round(b_sl, 2),  "b_t1": round(b_t1, 2),  "b_t2": round(b_t2, 2),
+            "s_sl":    round(s_sl, 2),  "s_t1": round(s_t1, 2),  "s_t2": round(s_t2, 2),
         }
         return fin_b, fin_s, ctx
 
@@ -623,34 +639,40 @@ class NSPSignalEngine:
         if not entry or not entry.enabled:
             return
 
-        state = self._state(symbol)
-
-        df5  = self._fetch_ohlcv(symbol, BASE_INTERVAL, LOOKBACK_BARS_5M)
-        df15 = self._fetch_ohlcv(symbol, HTF_INTERVAL,  LOOKBACK_BARS_15M)
-
-        if df5.empty:
-            logger.warning(f"NSP [{symbol}]: no 5-min data")
+        if symbol in MCX_SYMBOLS and not self._mcx_ready(symbol):
+            self._note(symbol, "Needs an Angel One login and a current MCX contract: not checked")
             return
 
+        self._yahoo.discard(symbol)
+        df5 = self._fetch_ohlcv(symbol, BASE_INTERVAL, LOOKBACK_BARS_5M)
+        if df5.empty:
+            logger.warning(f"NSP [{symbol}]: no 5-min data")
+            self._note(symbol, "No 5-minute data")
+            return
+        source = "Yahoo (delayed)" if symbol in self._yahoo else "Angel One"
+
+        state = self._state(symbol)
         last_bar_time = df5.index[-1]
         if last_bar_time == state.last_bar_time:
             logger.debug(f"NSP [{symbol}]: bar {last_bar_time} already processed")
             return
-        state.last_bar_time = last_bar_time
 
         # Never alert on old data (holiday, first tick of the day, feed outage)
         age = pd.Timestamp.now(tz=IST) - (last_bar_time + _bar_length(BASE_INTERVAL))
         if age > _bar_length(BASE_INTERVAL) and not self.allow_stale:
-            logger.debug(f"NSP [{symbol}]: last finished bar is {age} old, skipped")
+            self._note(symbol, f"Data too old, skipped ({source})", bar=last_bar_time.isoformat())
             return
 
-        htf_bull, htf_bear, htf_rsi = self._compute_htf_bias(df15)
-        ind = self._compute_indicators(df5, htf_bull, htf_bear, htf_rsi)
-        if not ind:
-            logger.warning(f"NSP [{symbol}]: insufficient bars")
+        replayed = self._replay(df5, entry.min_conf)
+        if replayed is None:
+            self._note(symbol, f"Not enough candles ({len(df5)} of 55)")
             return
-
-        fin_b, fin_s, ctx = self._eval_last_bar(ind, state, entry.min_conf)
+        fin_b, fin_s, ctx, need = replayed
+        state.last_bar_time = last_bar_time
+        ctx["bar"] = last_bar_time.isoformat()
+        ctx["source"] = source
+        self._note(symbol, "BUY" if fin_b else "SELL" if fin_s else "No signal", bar=ctx["bar"],
+                   source=source, buy_sc=ctx["buy_sc"], sell_sc=ctx["sell_sc"], need=need)
         now_ist = datetime.now(IST)
 
         if fin_b:
@@ -662,7 +684,24 @@ class NSPSignalEngine:
             nsp_manager.update_last_signal(symbol, "SELL", ctx)
             self._alert(self._build_message(symbol, "SELL", ctx, now_ist), f"nsp:{symbol}:SELL:{last_bar_time}")
         else:
-            logger.info(f"NSP [{symbol}]: no signal | buy_sc={ctx['buy_sc']} sell_sc={ctx['sell_sc']} min_conf={round(float(ind['min_conf'].iloc[-1]))} adx={ctx['adx']}")
+            logger.info(f"NSP [{symbol}]: no signal | buy_sc={ctx['buy_sc']} sell_sc={ctx['sell_sc']} min_conf={need} adx={ctx['adx']}")
+
+    def _replay(self, df: pd.DataFrame, min_conf: int | None):
+        """Rebuild cooldown and same-zone state from the candles, as the backtest does,
+        so a restart or a missed tick cannot change the answer."""
+        from src.backtesting.nsp_backtest import htf_bias     # it imports this module
+        ind = self._compute_indicators(df, *htf_bias(df))
+        if not ind:
+            return None
+        state = _SymbolState()
+        for i in range(54, len(df)):
+            window = {k: v.iloc[max(0, i - 3): i + 1] for k, v in ind.items()}
+            buy, sell, ctx = self._eval_last_bar(window, state, min_conf)
+        return buy, sell, ctx, round(float(min_conf or ind["min_conf"].iloc[-1]))
+
+    @staticmethod
+    def _note(symbol: str, text: str, **extra) -> None:
+        nsp_status.note(symbol, text, **extra)
 
     def _alert(self, message: str, key: str) -> None:
         """NSP failed its backtest: no phone alerts unless NSP_ALERTS=1. The page still updates."""
@@ -696,6 +735,8 @@ class NSPSignalEngine:
                 self._tick_symbol(symbol)
             except Exception as e:
                 logger.exception(f"NSP [{symbol}] tick error: {e}")
+                self._note(symbol, f"Error: {type(e).__name__} (see logs/nsp_engine.log)")
+            time.sleep(0.4)      # Angel One rejects bursts of candle requests
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -726,13 +767,16 @@ def _run_scheduler() -> None:
         engine.tick,
         trigger="cron",
         day_of_week="mon-fri",
-        hour="9-14",
+        hour="9-15",
         minute="*/5",
         second=10,
         id="nsp_tick",
         max_instances=1,
         misfire_grace_time=60,
     )
+
+    nsp_status.beat()
+    sched.add_job(nsp_status.beat, trigger="interval", minutes=1, id="nsp_beat")
 
     logger.info("NSP v40 scheduler started — waiting for session …")
     try:

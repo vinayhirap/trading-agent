@@ -36,6 +36,8 @@ from typing import Optional
 from loguru import logger
 from pydantic import BaseModel
 
+from src.nsp import nsp_status
+
 # ── Default symbols the engine always monitors (cannot be removed, only toggled)
 DEFAULT_SYMBOLS = {"NIFTY50"}
 
@@ -61,6 +63,14 @@ class WatchEntry(BaseModel):
     min_conf:    Optional[int] = None   # None → use global MIN_CONF_PCT (70)
     added_at:    str         = ""
     last_signal: Optional[dict] = None
+    history:     list[dict] = []     # newest first
+    # filled in when listed, never saved
+    status:         Optional[dict] = None
+    engine_running: bool = False
+    market_open:    bool = False
+
+
+HISTORY_LIMIT = 50
 
 
 class NSPWatchlistManager:
@@ -108,6 +118,11 @@ class NSPWatchlistManager:
                 self._seed_defaults()
         except Exception as ex:
             logger.warning(f"NSP watchlist load error: {ex} — seeding defaults")
+            try:       # keep the damaged file: seeding would overwrite the owner's list
+                WATCHLIST_PATH.replace(WATCHLIST_PATH.with_suffix(".damaged.json"))
+            except OSError:
+                pass
+            self._entries = {}
             self._seed_defaults()
 
     def _seed_defaults(self) -> None:
@@ -124,7 +139,8 @@ class NSPWatchlistManager:
             WATCHLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "global_enabled": self._global_enabled,
-                "entries": [e.model_dump() for e in self._entries.values()],
+                "entries": [e.model_dump(exclude={"status", "engine_running", "market_open"})
+                            for e in self._entries.values()],
             }
             tmp = WATCHLIST_PATH.with_suffix(".tmp")
             tmp.write_text(json.dumps(payload, indent=2))
@@ -138,7 +154,12 @@ class NSPWatchlistManager:
     def list_symbols(self) -> list[WatchEntry]:
         with self._lock:
             self._refresh()
-            return list(self._entries.values())
+            entries = list(self._entries.values())
+        from src.nsp.nsp_signal_engine import _is_session_active     # it imports this module
+        engine, market = nsp_status.read(), _is_session_active()
+        return [e.model_copy(update={"status": engine["symbols"].get(e.symbol),
+                                     "engine_running": engine["running"], "market_open": market})
+                for e in entries]
 
     def get(self, symbol: str) -> Optional[WatchEntry]:
         with self._lock:
@@ -244,11 +265,13 @@ class NSPWatchlistManager:
             self._refresh()
             if symbol not in self._entries:
                 return
-            self._entries[symbol].last_signal = {
-                "kind": kind,
-                "time": datetime.now(timezone.utc).isoformat(),
-                **ctx,
-            }
+            entry = self._entries[symbol]
+            signal = {"kind": kind, "time": datetime.now(timezone.utc).isoformat(), **ctx}
+            previous = entry.last_signal or {}
+            if signal.get("bar") and (previous.get("bar"), previous.get("kind")) == (signal["bar"], kind):
+                return                       # same candle after a restart
+            entry.last_signal = signal
+            entry.history = [signal, *entry.history][:HISTORY_LIMIT]
             self._save()
 
 
