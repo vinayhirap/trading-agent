@@ -29,7 +29,8 @@ def span_days(report: dict) -> int:
 
 
 MAX_HOLE_DAYS = 10         # no run of market holidays is this long
-TRIES = 4
+TRIES = 6
+PAUSE = 1.5                # seconds between chunks, to stay under Angel One's rate limit
 
 
 def check_complete(index: pd.DatetimeIndex, until: datetime | None = None) -> None:
@@ -58,10 +59,11 @@ def download(symbol: str, days: int) -> pd.DataFrame:
             part = adapter.fetch_ohlcv(symbol, Interval.M5, start, end)
             if (part is not None and not part.empty) or attempt == TRIES:
                 break
-            time.sleep(2 * attempt)
+            time.sleep(3 * attempt)
         if part is not None and not part.empty:
             parts.append(part)
         end = start
+        time.sleep(PAUSE)
     if not parts:
         sys.exit("No candles received.")
     candles = pd.concat(parts).sort_index()
