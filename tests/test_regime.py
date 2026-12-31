@@ -75,3 +75,36 @@ def test_history_counts_and_dates():
 def test_the_move_after_a_label_starts_at_the_next_close():
     close = pd.Series([100.0, 200, 210, 220, 230, 240, 300])
     assert regime_history._after(close, 5).iloc[0] == 50
+
+
+def test_old_cache_is_refreshed_and_a_failed_fetch_says_so():
+    class Data:
+        calls, works = [], True
+
+        def get_ohlcv(self, symbol, interval, days_back, force_refresh=False):
+            self.calls.append(force_refresh)
+            return candles(100) if self.works or not force_refresh else pd.DataFrame()
+
+    regime_history._fetched.clear()
+    data = Data()
+    assert regime_history.candles(data, "X")[1] is False
+    assert regime_history.candles(data, "X")[1] is False        # within 15 minutes: no new fetch
+    assert data.calls == [True, False]
+    data.works, data.calls[:] = False, []
+    frame, saved = regime_history.candles(data, "Y")
+    assert saved and len(frame) == 100 and data.calls == [True, False]
+
+
+def test_wilder_adx_matches_the_textbook_recursion():
+    df = candles(300)
+    high, low, close = (df[c].tolist() for c in ("high", "low", "close"))
+    tr = plus = minus = adx = None
+    for i in range(1, len(df)):
+        up, down = high[i] - high[i - 1], low[i - 1] - low[i]
+        now = (max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1])),
+               up if up > down and up > 0 else 0, down if down > up and down > 0 else 0)
+        tr, plus, minus = now if tr is None else [a + (b - a) / 14 for a, b in zip((tr, plus, minus), now)]
+        if plus + minus:
+            dx = 100 * abs(plus - minus) / (plus + minus)
+            adx = dx if adx is None else adx + (dx - adx) / 14
+    assert regime_history.wilder_adx(df) == pytest.approx(adx, abs=0.2)

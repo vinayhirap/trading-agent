@@ -2,17 +2,54 @@
 What the regime rule said on past days, and what price did next. Each day's label uses only
 that day's close and earlier, so this is what the page would have shown at the time.
 """
+import time
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from src.analysis.regime_detector import Regime, RuleBasedRegimeDetector
+from src.data.models import Interval
 
 DAYS_BACK = 1825            # calendar days of candles to ask for
 WARMUP = 60                 # candles the indicators need first
 TIMELINE = 250
 HORIZONS = (5, 20)
+REFRESH_SECONDS = 15 * 60
+_fetched: dict[str, float] = {}      # symbol -> when fresh candles last arrived
+
+
+def candles(dm, symbol: str) -> tuple[pd.DataFrame, bool]:
+    """
+    Daily candles, fetched again when older than 15 minutes (the data cache alone allows a day).
+    The flag is True when the fetch failed and these are saved prices.
+    """
+    due = time.monotonic() - _fetched.get(symbol, float("-inf")) >= REFRESH_SECONDS
+    if due:
+        fresh = dm.get_ohlcv(symbol, Interval.D1, days_back=DAYS_BACK, force_refresh=True)
+        if not fresh.empty:
+            _fetched[symbol] = time.monotonic()
+            return fresh, False
+    return dm.get_ohlcv(symbol, Interval.D1, days_back=DAYS_BACK), due
+
+
+def wilder_adx(df: pd.DataFrame, period: int = 14) -> float | None:
+    """ADX with Wilder's smoothing, as charting sites show it. For comparison: labels do not use it."""
+    if len(df) < period * 3:
+        return None
+    high, low, close = df["high"], df["low"], df["close"]
+    up, down = high.diff(), -low.diff()
+    plus = up.where((up > down) & (up > 0), 0.0)
+    minus = down.where((down > up) & (down > 0), 0.0)
+    true_range = pd.concat([high - low, (high - close.shift()).abs(), (low - close.shift()).abs()], axis=1).max(axis=1)
+
+    def smooth(series):
+        return series.ewm(alpha=1 / period, adjust=False).mean()
+
+    plus_di, minus_di = smooth(plus) / smooth(true_range), smooth(minus) / smooth(true_range)
+    total = plus_di + minus_di
+    value = smooth(100 * (plus_di - minus_di).abs() / total.where(total > 0)).iloc[-1]
+    return round(float(value), 1) if pd.notna(value) else None
 
 
 def session_dates(index: pd.DatetimeIndex) -> list[date]:
