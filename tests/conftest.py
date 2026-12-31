@@ -25,3 +25,10 @@ def no_real_telegram(tmp_path, monkeypatch):
 
     monkeypatch.setattr(requests, "post", post)
     monkeypatch.setattr(dedupe, "DB_PATH", tmp_path / "sent.db")
+
+
+@pytest.fixture(autouse=True)
+def default_alert_switches(tmp_path, monkeypatch):
+    """Tests start with every switch at its default, whatever the owner has turned off."""
+    from src.alerts import daily_summary
+    monkeypatch.setattr(daily_summary, "_PREFS_FILE", tmp_path / "notification_prefs.json")
