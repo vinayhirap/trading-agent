@@ -85,3 +85,6 @@ data/screener_history/
 
 # the owner's Pine script, its settings and library
 data/pine/
+
+data/nsp_*.json
+data/nsp_*.tmp
