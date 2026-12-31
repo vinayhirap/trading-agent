@@ -73,17 +73,25 @@ def fetch_daily(api, exchange: str, token: str, days: int, today: date | None = 
     return df[~df.index.duplicated(keep="last") & (df.index < pd.Timestamp(today))]
 
 
-def compare(angel: pd.DataFrame, yahoo: pd.DataFrame) -> dict:
-    """Compare daily returns, not price levels: dividend adjustment shifts levels only."""
+def compare(angel: pd.DataFrame, yahoo: pd.DataFrame, dividends: pd.Series | None = None) -> dict:
+    """
+    Compare daily returns, not price levels. Yahoo adds dividends back and Angel One does not, so an
+    ex-date differs by about dividend / last close. Such a day is excused only when the gap is that size.
+    """
     days = angel.index.intersection(yahoo.index)
     if len(days) < 2:
         return {"verdict": "NO DATA", "common_days": len(days)}
     a, y = angel.loc[days, "close"].pct_change(), yahoo.loc[days, "close"].pct_change()
     gap = (a - y).abs().iloc[1:]
-    differing, split_like = gap[gap > 0.01], gap[gap > 0.20]
+    explained = pd.Series(False, index=gap.index)
+    if dividends is not None and len(dividends):
+        paid = dividends.groupby(level=0).sum().reindex(gap.index).fillna(0.0)
+        expected = paid / angel.loc[days, "close"].shift().iloc[1:]
+        explained = (paid > 0) & (((y - a).iloc[1:] - expected).abs() <= 0.01)
+    differing, split_like = gap[(gap > 0.01) & ~explained], gap[gap > 0.20]
     missing = len(yahoo.index[(yahoo.index >= days.min()) & (yahoo.index <= days.max())].difference(angel.index))
     good = split_like.empty and len(differing) <= 0.01 * len(days) and missing <= 0.01 * len(days)
     return {"verdict": "MATCH" if good else "CHECK", "common_days": len(days),
             "from": str(days.min().date()), "to": str(days.max().date()),
-            "days_differing": int(len(differing)), "missing_in_angel": int(missing),
+            "days_differing": int(len(differing)), "dividend_days": int(((gap > 0.01) & explained).sum()), "missing_in_angel": int(missing),
             "split_like": [str(d.date()) for d in split_like.index]}

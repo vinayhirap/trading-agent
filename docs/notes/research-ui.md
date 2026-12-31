@@ -46,3 +46,13 @@ Open: every NSE-store figure since `universe.csv` was made (26 Dec) needs a reru
 Later 29 Dec:
 - `win/swing_audit.ps1` (new, read-only): trades across price jumps, and the swing test without charges. Not yet run on real data.
 - `compare_data.py` waits and retries shares Angel One refused (twice).
+
+31 Dec:
+- Price check excuses dividend ex-dates whose gap matches the dividend (ONGC, COALINDIA, POWERGRID were false
+  alarms; Yahoo also repeats the previous close on 18 Mar 2025 for ONGC and POWERGRID).
+- The swing test's doubtful list now includes every unconfirmed or unreadable action in the store.
+- The swing audit ran on 29 Dec: no trade held across a price jump; with no charges the rule still trails NIFTY.
+
+Still open: screen rules not backtested; price check opens its own Angel One session (effect on live prices
+not checked); job status lost on restart. Regime: switching its ADX to Wilder needs a test first; ML not
+retrained on the new regime labels.
