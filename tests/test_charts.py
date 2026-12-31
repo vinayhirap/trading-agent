@@ -188,6 +188,11 @@ console.log(JSON.stringify({{first: bars[0].openTime, n: m.length, second: (m[1]
     assert out["day"] == [1, 41, 40]
 
 
+def test_hidden_buttons_stay_hidden():
+    # .btn sets a display, which would otherwise beat the hidden attribute
+    assert ".btn[hidden]{display:none}" in PAGE
+
+
 def test_no_pine_script_is_kept_in_the_repo():
     assert not list(ROOT.glob("web/**/*.pine")) and "Confluence Pro" not in PAGE
 
