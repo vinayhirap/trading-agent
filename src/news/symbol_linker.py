@@ -71,7 +71,7 @@ COMPANY_NAME_MAP = {
 
 # phrases that contain a company or index word but mean something else
 FALSE_FRIENDS = re.compile(r"\breliance (?:on|upon|power|infra\w*|home|capital|communications)\b|"
-                           r"\bgold (?:medal|medallist|medalist)s?\b|\bnifty bank\b")
+                           r"\bgold (?:medal|medallist|medalist)s?\b|\b(?:nifty bank|bank nifty)\b")
 
 
 # ── Macro event → affected symbols ────────────────────────────────────────────
@@ -200,7 +200,7 @@ class SymbolLinker:
             feed_cat        = feed_cat,
         )
 
-        text = f"{title} {summary}".lower()
+        text = title.lower()      # summaries mention too many unrelated names
 
         # Pass 1: company name / ticker matching (highest specificity)
         self._link_company_names(text, article)
@@ -336,7 +336,7 @@ class SymbolLinker:
     def _link_company_names(self, text: str, article: LinkedArticle):
         cleaned = FALSE_FRIENDS.sub(" ", text)
         for name, symbols in COMPANY_NAME_MAP.items():
-            if mentions(name, text if name == "nifty bank" else cleaned):
+            if mentions(name, text if name in ("nifty bank", "bank nifty") else cleaned):
                 for sym in symbols:
                     if sym not in article.link_scores or article.link_scores[sym] < 0.85:
                         article.link_scores[sym] = 0.85

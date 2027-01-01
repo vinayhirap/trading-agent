@@ -13,19 +13,20 @@ PHRASES = {
     "record low": -2, "all-time high": 2, "profit warning": -2.5, "guidance cut": -2, "raises guidance": 2,
     "fii buying": 2, "fii selling": -2, "output cut": 1.5, "supply cut": 1.5, "inventory draw": 1,
     "inventory build": -1, "trade war": -2, "sell-off": -2, "selloff": -2, "52-week high": 1.5,
-    "52-week low": -1.5,
+    "52-week low": -1.5, "sharply up": 1.5, "sharply down": -1.5, "new peak": 1.5, "best-ever": 1.5,
+    "life-time high": 1.5,
 }
 WORDS = {
     **dict.fromkeys("surge surges surged soar soars soared jump jumps jumped rally rallies rallied "
-                    "zooms zoomed skyrockets".split(), 2),
+                    "zooms zoomed skyrockets surging jumping rallying spurt spurts".split(), 2),
     **dict.fromkeys("gain gains gained rise rises rose climb climbs climbed advance advances rebound rebounds "
                     "recovers recovery upgrade upgrades upgraded outperform profit growth strong beats bullish "
-                    "approval approved boosts buyback dividend gainer".split(), 1),
+                    "approval approved boosts buyback dividend gainer rising gaining climbing".split(), 1),
     **dict.fromkeys("crash crashes crashed plunge plunges plunged tumble tumbles tumbled slump slumps slumped "
-                    "sinks sank collapse collapses fraud default defaults bankruptcy".split(), -2),
+                    "sinks sank collapse collapses fraud default defaults bankruptcy plunging tanks tanked".split(), -2),
     **dict.fromkeys("fall falls fell drop drops dropped decline declines declined slide slides slid loss losses "
                     "downgrade downgrades downgraded weak misses bearish probe penalty lawsuit ban bans "
-                    "warning warns fears inflation recession layoffs sanctions stalls stalled weigh weighs weakest worst drag drags beating".split(), -1),
+                    "warning warns fears inflation recession layoffs sanctions stalls stalled weigh weighs weakest worst drag drags beating falling dropping declining sliding".split(), -1),
 }
 NEGATORS = {"no", "not", "never", "without", "fails", "denies"}
 

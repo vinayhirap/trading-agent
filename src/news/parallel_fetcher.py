@@ -92,7 +92,7 @@ FALLBACKS = {
 }
 
 # section pages and daily city-wise price listings are not news
-FILLER = re.compile(r"latest news|(gold|silver)\b.*\b(rates?|prices?) today|city[- ]wise", re.I)
+FILLER = re.compile(r"latest news|^(media kit|about us|contact us|advertise)\b|(gold|silver)\b.*\b(rates?|prices?) today|city[- ]wise", re.I)
 
 
 def is_filler(title: str) -> bool:
