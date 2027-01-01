@@ -87,3 +87,13 @@ def test_dead_publisher_feed_falls_back(monkeypatch):
     fetcher = ParallelFetcher()
     monkeypatch.setattr(fetcher, "_fetch_one_feed", lambda name, url, cat: ["x"] if "news.google" in url else [])
     assert fetcher._fetch_source("kitco", "https://www.kitco.com/rss/", "gold") == ["x"]
+
+
+def test_headlines_seen_live_on_1_jan_afternoon():
+    from src.news.parallel_fetcher import is_filler
+    assert is_filler("Media Kit - CoinDesk")
+    assert link("Bank Nifty rises 450 pts from day's low").linked_symbols == ["BANKNIFTY"]
+    assert symbol_linker.link_article("Small-cap stock hits upper circuit", "crude oil and gold", "x", 0, "N", 1, "c").linked_symbols == []
+    assert score("Crude oil price sharply up on escalating Middle East tensions")[1] == "BULLISH"
+    assert score("Eicher Motors shares spurt 5%, hit new peak on best-ever monthly sales")[1] == "BULLISH"
+    assert score("Why are Anthropic shares falling?")[1] == "BEARISH"

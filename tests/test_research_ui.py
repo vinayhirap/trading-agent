@@ -12,6 +12,14 @@ from src import research_ui
 from web.main import app
 
 
+REMEMBER = research_ui._remember
+
+
+@pytest.fixture(autouse=True)
+def _leave_the_real_run_status_alone(monkeypatch):
+    monkeypatch.setattr(research_ui, "_remember", lambda: None)
+
+
 def test_banks_are_not_marked_on_debt_and_margin():
     info = dict(revenueGrowth=0.2, earningsGrowth=0.2, returnOnEquity=0.2, debtToEquity=900,
                 operatingMargins=0.0, trailingPE=20, above_200dma=True, return_12m=0.2)
@@ -146,3 +154,26 @@ def test_universe_from_an_older_store_is_refused():
     new = store([("INFY", "INE1", "2026-12-24"), ("TCS", "INE2", "2026-12-24"), ("AAA", "INE9", "2026-12-28")])
     with pytest.raises(SystemExit, match="does not match"):
         nse_universe.check_matches(universe, new)
+
+
+def test_an_old_shortlist_is_scored_against_all_shares(tmp_path):
+    days = pd.bdate_range("2026-01-01", "2026-06-01")
+    names = [f"S{i}" for i in range(8)]
+    closes = {n: pd.Series(100.0, index=days) for n in names}
+    for n in names[:5]:
+        closes[n].iloc[-1] = 110.0
+    for day in ("2026-03-02", "2026-05-25"):
+        (tmp_path / f"{day}.csv").write_text("symbol,points,max,close\n" + "".join(f"{n},1,1,1\n" for n in names))
+    out = screener.track_record(tmp_path, closes, days[-1].date())
+    assert len(out) == 1 and out[0]["date"] == "2026-03-02"          # the newer list is under 30 days old
+    assert out[0]["top_pct"] == 10.0 and out[0]["all_pct"] == pytest.approx(6.25, abs=0.06)
+
+
+def test_the_last_run_survives_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(research_ui, "DATA", tmp_path)
+    monkeypatch.setattr(research_ui, "_job", {**research_ui._job, "name": "nsp", "running": True})
+    REMEMBER()
+    back = research_ui._recall()
+    assert back["name"] == "nsp" and back["ok"] is False and not back["running"]
+    (tmp_path / "research_job.json").write_text("{half")
+    assert research_ui._recall() == {}

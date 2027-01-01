@@ -67,3 +67,6 @@ Before testing any new idea:
 2. One run decides. A changed setting is a new trial: count it and record it.
 3. It must beat NIFTY 50 after costs in both halves, inside the 2% risk and 3 position limits.
 4. A pass earns paper trading only: 3 months and 50 closed trades with positive expectancy.
+
+1 Jan 2027: the screen scores its saved shortlists once they are 30 days old (top 5 against all), and the
+last run's status survives a restart.
