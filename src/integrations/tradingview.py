@@ -76,6 +76,9 @@ def notify(alert: dict, data_dir: Path, nse_dir: Path, limits, send) -> None:
             else:
                 closed = forward.closed_record(book["trades"])
             check = forward.check_alert(alert, history.get(alert["symbol"]), limits, held, closed)
+            if not check["reject"]:        # today's fills and candles are not in yet, so this cannot be worked out
+                check["warn"].append("Today's daily loss limit is NOT checked. Take nothing if today's losses "
+                                     "have already reached it.")
         text = message(alert, check)
     except Exception as e:
         logger.error(f"Alert check failed: {type(e).__name__}: {e}")

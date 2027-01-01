@@ -33,4 +33,4 @@ A real NSE request (not reachable from the build machine), Windows, the `.ps1` f
 Fixed: wrong-shaped history.json crashed the page (Medium); NSE fetch held the lock, so reads waited and
 "Add day" could stall the app (Medium); Telegram alert still forecast Nifty (Medium); numbers not aligned (Low).
 Added: flow chart with range and running total, CSV, streak totals, size of the day against past days.
-Not done: participant-wise F&O open interest, NIFTY overlay, deleting a wrongly typed day (needs web/main.py).
+Not done: participant-wise F&O open interest, NIFTY overlay, (A typed day can now be deleted: new route in web/main.py.)

@@ -171,8 +171,16 @@ async function loadData() {
   document.getElementById("hist-tbody").innerHTML = hist.map(r =>
     `<tr><td class="ui">${dayName(r.date)}</td><td>${amt(r.fii_buy)}</td><td>${amt(r.fii_sell)}</td>${netCell(r.fii_net)}` +
     `<td>${amt(r.dii_buy)}</td><td>${amt(r.dii_sell)}</td>${netCell(r.dii_net)}${netCell(r.fii_net + r.dii_net)}` +
-    `<td class="ui src">${esc(r.source_name)}</td></tr>`).join("");
+    `<td class="ui src">${esc(r.source_name)}${r.source === "manual" ? ` <button class="btn btn-ghost btn-sm" data-del="${esc(r.date)}">Delete</button>` : ""}</td></tr>`).join("");
 }
+
+$("hist-tbody").onclick = async e => {
+  const day = e.target.dataset.del;
+  if (!day || !confirm(`Delete the figures you typed for ${dayName(day)}?`)) return;
+  const res = await api("/api/fii-dii/delete", "POST", {date: day});
+  if (!res.ok) alert(res.error || "Could not delete");
+  loadData();
+};
 
 async function submitManual() {
   const v = id => parseFloat(document.getElementById(id).value) || 0;

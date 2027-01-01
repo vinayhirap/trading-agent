@@ -10,7 +10,7 @@ Open:
   risk with swing positions; test alerts are labelled apart.
 - Fixed later: swing and intraday now share realised profit and daily loss.
 - Low: a swing stop hit during the day does not count toward that day's intraday loss limit (no time on daily bars).
-- Medium: the phone message does not check today's daily loss (today's candles are not in yet).
+- Medium: today's daily loss cannot be checked when an alert arrives; the phone message now says so.
 - Left as is: alerts.jsonl is re-read for every new alert (small file, 30 a minute at most).
 
 Not done: browser view, live NSE/Angel One/TradingView calls, re-check of charges or TradingView IPs.

@@ -79,7 +79,7 @@ def build(now: datetime | None = None, data_dir=surveillance.DATA_DIR) -> dict:
     for symbol, day in feed.get("items", []):
         mine = symbol in held
         results.append(_event(date.fromisoformat(day), f"{symbol} results" + (" (you hold this)" if mine else ""),
-                              "results", "IN", "HIGH" if mine else "LOW", f"NSE list of {feed.get('day')}", "NSE"))
+                              "results", "IN", "HIGH" if mine else "LOW", "", "NSE"))
     events += [r for r in results if r["impact"] == "HIGH"]
     others = [r for r in results if r["impact"] == "LOW"]
     if not feed or (today - date.fromisoformat(feed["day"])).days > surveillance.MAX_AGE_DAYS:
@@ -101,4 +101,5 @@ def build(now: datetime | None = None, data_dir=surveillance.DATA_DIR) -> dict:
     events = upcoming(events)
     counts = {k: sum(e["impact"] == k.upper() for e in events) for k in ("high", "medium", "low")}
     return {"ok": True, "events": events, "weekly": upcoming(weekly), "results": upcoming(others),
-            "warnings": warnings, "counts": counts}
+            "warnings": warnings, "counts": counts,
+            "results_as_of": feed.get("day")}

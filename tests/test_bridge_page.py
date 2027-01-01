@@ -68,3 +68,12 @@ def test_a_swing_loss_at_the_open_stops_intraday_buys(tmp_path):
              "entry": 100.0, "qty": 10, "stop": 95.0, "net": -600.0, "why": "gap below stop"}]
     book = intraday.replay([alert], LIMITS, tmp_path, {"s": lost})["s"]
     assert not book["trades"] and book["skipped"][0][1] == "daily loss limit"
+
+
+def test_phone_message_says_daily_loss_is_not_checked(tmp_path):
+    from src.integrations.tradingview import notify
+    sent = []
+    alert = {"id": "1", "strategy": "s", "symbol": "X", "exchange": "NSE", "action": "buy", "price": 100.0,
+             "stop": 95.0, "target": None, "day": "2026-12-31"}
+    notify(alert, tmp_path, tmp_path, LIMITS, sent.append)
+    assert "daily loss limit is NOT checked" in sent[0]

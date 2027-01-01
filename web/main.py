@@ -1177,6 +1177,17 @@ async def api_fii_dii_add(request: Request):
         return {"ok": False, "error": str(e)}
 
 
+@api.post("/fii-dii/delete")
+async def api_fii_dii_delete(request: Request):
+    body = await request.json()
+    try:
+        from src.analysis.fii_dii_tracker import FIIDIITracker
+        FIIDIITracker().delete_manual(str(body.get("date", "")))
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 # ── API: OPTIONS OI ───────────────────────────────────────────────────────────
 @api.get("/options-oi")
 async def api_options_oi(symbol: str = "NIFTY50"):

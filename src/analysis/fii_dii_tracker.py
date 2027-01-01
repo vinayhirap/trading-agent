@@ -284,6 +284,15 @@ class FIIDIITracker:
         cutoff = str(datetime.now(IST).date() - timedelta(days=days))
         return [r for r in self.rows() if r.date >= cutoff]
 
+    def delete_manual(self, day: str) -> None:
+        """Only a typed day can be removed. NSE and imported figures stay."""
+        with _lock:
+            rows = self._load()
+            if day not in rows or rows[day].source != "manual":
+                raise ValueError("Only a day you typed in can be deleted.")
+            del rows[day]
+            self._write(rows)
+
     def add_manual_entry(self, fii_buy: float, fii_sell: float, dii_buy: float, dii_sell: float,
                          date_str: Optional[str] = None) -> FIIDIIData:
         day = date_str or str(latest_due(datetime.now(IST), FETCH_FROM_HOUR))

@@ -7,7 +7,7 @@
 .ev-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px}
 </style>
 <div class="page-hd"><div><div class="page-title">Events</div>
-  <div class="page-sub">Scheduled dates for the next six months, in India time. Events do not change any signal score.</div></div></div>
+  <div class="page-sub">Scheduled dates for the next six months, in India time. Events do not change any signal score.<span id="ev-asof"></span></div></div></div>
 <div id="ev-warn" class="dn" role="status" style="margin-bottom:12px"></div>
 <div class="ev-bar">
   <label>Show <select id="ev-filter">
@@ -48,7 +48,7 @@ function paint() {
     const m = day(e.date, {month: "long", year: "numeric"});
     const head = m === month ? "" : `<tr class="month"><td colspan="5">${month = m}</td></tr>`;
     return head + `<tr><td>${day(e.date, {weekday: "short", day: "2-digit", month: "short"})}${e.time ? " " + esc(e.time) : ""}</td><td>${when(e.days_left)}</td>
-      <td class="what"><strong>${esc(e.title)}</strong><br><span class="dim">${esc(e.note)}</span></td>
+      <td class="what"><strong>${esc(e.title)}</strong>${e.note ? `<br><span class="dim">${esc(e.note)}</span>` : ""}</td>
       <td><span class="chip ${e.impact === "HIGH" ? "sell" : ""}">${esc(e.impact.toLowerCase())}</span></td><td>${esc(e.source)}</td></tr>`;
   }).join("") || `<tr><td colspan="5" class="empty">Nothing matches this filter.</td></tr>`;
 }
@@ -74,6 +74,7 @@ window.addEventListener("load", () => every(300000, async () => {
   const d = await api("/api/events");
   if (!d.ok) { $("ev-warn").textContent = "Events could not load: " + (d.error || "no reply"); return; }
   data = d;
+  $("ev-asof").textContent = d.results_as_of ? ` Results dates are from the NSE list of ${day(d.results_as_of, {day: "2-digit", month: "short", year: "numeric"})}.` : "";
   $("ev-warn").innerHTML = d.warnings.map(w => `<p>${esc(w)}</p>`).join("");
   paint();
 }));

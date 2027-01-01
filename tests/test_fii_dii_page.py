@@ -42,3 +42,12 @@ def test_series_counts_missing_days_and_streak_has_a_total():
     assert [r[3] for r in stats["series"]] == [0, 1, 0]
     assert stats["streak_total"]["fii"] == 500
     assert stats["rank"]["fii"] is None
+
+
+def test_only_a_typed_day_can_be_deleted(folder):
+    tracker = f.FIIDIITracker()
+    tracker.save([row("2026-12-31", 300), f.make_row("2026-12-30", None, None, 1, None, None, 1, "manual")])
+    with pytest.raises(ValueError):
+        tracker.delete_manual("2026-12-31")
+    tracker.delete_manual("2026-12-30")
+    assert [r.date for r in tracker.rows()] == ["2026-12-31"]
