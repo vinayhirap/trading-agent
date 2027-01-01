@@ -49,7 +49,7 @@ class NewsIntelligence:
     CACHE_TTL = 120   # 2 minutes
     WINDOW_MIN = 24 * 60
     MIN_LIST = 40     # nights and weekends: top the list up with older headlines
-    IMPACT = {"rbi", "repo rate", "rate cut", "rate hike", "fed rate", "federal reserve",
+    IMPACT = {"repo rate", "rate cut", "rate hike", "fed rate", "federal reserve",
               "opec", "budget", "war", "sanctions", "gdp", "inflation"}
     _shared: dict = {}                # the API builds a new object for every request
     _lock = threading.RLock()

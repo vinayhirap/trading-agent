@@ -18,7 +18,7 @@
 .sent-bar{height:4px;border-radius:2px;overflow:hidden;background:var(--bg-4);margin-top:8px}
 .sent-fill{height:100%;border-radius:2px;transition:width .6s}
 /* side panels stay in view while the headlines scroll */
-.news-side{position:sticky;top:0;align-self:start;max-height:calc(100vh - 140px);overflow-y:auto}
+.news-side{position:sticky;top:0;align-self:start;max-height:calc(100vh - 140px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--bg-4) transparent}
 .news-side>*{flex-shrink:0}
 @media (max-width:900px){.news-side{position:static;max-height:none;overflow:visible}}
 {% endblock %}

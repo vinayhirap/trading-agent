@@ -95,6 +95,16 @@ FALLBACKS = {
 FILLER = re.compile(r"latest news|^(media kit|about us|contact us|advertise)\b|(gold|silver)\b.*\b(rates?|prices?) today|city[- ]wise", re.I)
 
 
+def _brand(name: str) -> str:
+    """"CNBC TV18" and "cnbctv18.com" are the same publisher."""
+    return re.sub(r"\.(com|co|in|net|org)\b|[^a-z0-9]", "", name.lower())
+
+
+# AP's search returns general stories too
+MARKET_WORDS = re.compile(r"\b(stocks?|shares?|markets?|econom\w+|inflation|rates?|oil|gold|trade|tariffs?|"
+                          r"banks?|fed|jobs|dollar|invest\w+|earnings|prices?|crypto|bitcoin)\b", re.I)
+
+
 def is_filler(title: str) -> bool:
     return len(title.split()) < 4 or FILLER.search(title) is not None
 
@@ -187,7 +197,8 @@ class ParallelFetcher:
         deduped = []
         for item in all_items:
             h = title_key(item.title)
-            if h not in seen and not is_filler(item.title):
+            off_topic = item.source == "ap_business" and not MARKET_WORDS.search(item.title)
+            if h not in seen and not off_topic and not is_filler(item.title):
                 seen.add(h)
                 deduped.append(item)
 
@@ -267,8 +278,9 @@ class ParallelFetcher:
                     if "news.google.com" in url:          # "Headline - Publisher"
                         publisher = (entry.get("source") or {}).get("title", "")
                         title = title.rsplit(" - ", 1)[0]
-                        if publisher:     # some headlines already end with the publisher's name
-                            title = title.removesuffix(f" - {publisher}")
+                        head, dash, tail = title.rpartition(" - ")
+                        if dash and publisher and _brand(tail) == _brand(publisher):
+                            title = head      # some headlines already end with the publisher's name
                     if not title:
                         continue
                     summary = "" if "news.google.com" in url else entry.get("summary", "")

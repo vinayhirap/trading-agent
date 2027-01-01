@@ -109,3 +109,12 @@ def test_google_headline_loses_a_doubled_publisher_name(monkeypatch):
     monkeypatch.setattr(fetcher._session, "get", lambda url, timeout: Reply())
     item = fetcher._fetch_one_feed("g", "https://news.google.com/rss/search?q=x", "gold")[0]
     assert item.title == "Gold trades flat on MCX today again"
+
+
+def test_headlines_seen_live_on_1_jan_2pm():
+    from src.news.parallel_fetcher import MARKET_WORDS, _brand
+    assert _brand("CNBC TV18") == _brand("cnbctv18.com")
+    assert link("Newly listed small-cap pharma stock rebounds 18%").linked_symbols == []
+    assert "SUNPHARMA" in link("Pharma stocks rally").linked_symbols
+    assert not MARKET_WORDS.search("Planning commission approves Trump's DC golf course project")
+    assert not NewsIntelligence.IMPACT.intersection(link("Bank holiday calendar: Check RBI's list").macro_events)

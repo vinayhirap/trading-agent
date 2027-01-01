@@ -137,6 +137,8 @@ SECTOR_MAP = {
     "energy":      ["CRUDEOIL", "NATURALGAS", "ONGC"],
     "metal":       ["GOLD", "SILVER", "COPPER"],    # sector totals only
     "precious metal": ["GOLD", "SILVER"],
+    "pharma sector": ["SUNPHARMA"],
+    "pharma stocks": ["SUNPHARMA"],
     "base metal":  ["COPPER"],
     "crypto":      ["BTC", "ETH"],
 }
@@ -361,7 +363,7 @@ class SymbolLinker:
 
     def _link_sectors(self, text: str, article: LinkedArticle):
         for sector, symbols in SECTOR_MAP.items():
-            if sector not in ("metal", "it", "technology") and mentions(sector, text):
+            if sector not in ("metal", "it", "technology", "pharma") and mentions(sector, text):
                 article.sectors.append(sector)
                 for sym in symbols:
                     score = 0.5   # sector match is weaker than direct name match

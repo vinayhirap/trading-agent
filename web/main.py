@@ -153,6 +153,14 @@ def _start_background_services():
             print("✅ EventBus: started")
         except Exception as e:
             print(f"⚠️  EventBus: {e}")
+
+        try:      # after the ticker, whose Angel One login the engine borrows
+            from src.nsp import nsp_runner
+            from src.nsp.nsp_manager import nsp_manager
+            if nsp_manager.global_enabled and nsp_runner.start():
+                print("✅ NSP engine: started (paper only)")
+        except Exception as e:
+            print(f"⚠️  NSP engine: {type(e).__name__}")
            
     threading.Thread(target=_run, daemon=True, name="BGServices").start()
 

@@ -13,3 +13,5 @@
 - 11 of 14 sources answered; coindesk, kitco and moneycontrol now fall back to a Google News search (not run live).
 - Dropped section pages and city-wise bullion price listings; reworded or "Analysis-" copies count once.
 - Fed/ECB rate news no longer tags Indian banks; fewer false matches (autos, reliance on, gold medal, Nifty Bank).
+- Doubled publisher names, off-topic AP items, single "pharma" stocks and routine RBI notices handled.
+- web/main.py (owner's OK): the NSP engine now starts with the dashboard when NSP is ON.
