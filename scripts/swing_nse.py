@@ -42,6 +42,12 @@ def prepare(store: pd.DataFrame, universe: pd.DataFrame, days: pd.DatetimeIndex)
     return prices, allowed, names
 
 
+def doubtful_names(store: pd.DataFrame, actions: pd.DataFrame, names: dict) -> set:
+    """The listed ones plus every share with an action the store could not confirm or read."""
+    bad = actions.loc[actions["status"].isin(["unconfirmed", "unreadable"]), "symbol"]
+    return DOUBTFUL | {names[sid] for sid in store.loc[store["symbol"].isin(bad), "sid"] if sid in names}
+
+
 def run(prices, allowed, names, index_close, capital, leave_out=frozenset()) -> dict:
     keep = {s: df for s, df in prices.items() if names[s] not in leave_out}
     equity, trades = backtest(keep, index_close, capital, allowed=allowed)
@@ -86,11 +92,12 @@ def main():
     prices, allowed, names = prepare(store, universe, close.index)
     print(f"Testing {len(prices)} shares, {close.index[0].date()} to {close.index[-1].date()}. "
           "This takes a few minutes.")
+    doubtful = doubtful_names(store, pd.read_csv(nse_store.DATA_DIR / "actions.csv"), names)
     results = {"all": run(prices, allowed, names, close, args.capital),
-               "without_doubtful": run(prices, allowed, names, close, args.capital, DOUBTFUL)}
+               "without_doubtful": run(prices, allowed, names, close, args.capital, doubtful)}
     (nse_store.DATA_DIR.parent / "swing_nse_report.json").write_text(json.dumps(results, indent=2))
     show("All shares", results["all"])
-    show(f"Without {', '.join(sorted(DOUBTFUL))}", results["without_doubtful"])
+    show(f"Without {', '.join(sorted(doubtful))}", results["without_doubtful"])
     print("\nLimits: splits and bonuses are adjusted, dividends are not (NIFTY here has none either).\n"
           "A share that stopped trading is sold at its last price, which may be kinder than reality.\n"
           "A pass would still mean paper trading first.")

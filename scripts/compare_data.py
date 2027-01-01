@@ -10,6 +10,9 @@ import sys
 import time
 from pathlib import Path
 
+import pandas as pd
+import yfinance as yf
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -20,6 +23,21 @@ from src.data.adapters.angel_one_adapter import ANGEL_TOKENS, AngelOneAdapter  #
 
 OUT = ROOT / "data" / "angel"
 RETRY_WAIT = 30
+
+
+def dividends(symbol: str) -> pd.Series | None:
+    """Cash dividends by ex-date; None when Yahoo does not answer, so nothing is excused."""
+    if symbol == "NIFTY50":
+        return None
+    try:
+        paid = yf.Ticker(f"{symbol}.NS").dividends
+        if paid.index.tz is not None:
+            paid.index = paid.index.tz_localize(None)
+        paid.index = paid.index.normalize()
+        return paid
+    except Exception as e:
+        print(f"{symbol}: dividends not available ({type(e).__name__})")
+        return None
 
 
 def main() -> None:
@@ -47,13 +65,13 @@ def main() -> None:
                 return {"verdict": "NO TOKEN"}
             candles = ah.fetch_daily(adapter._smart_api, *found, args.days)
             candles.to_csv(OUT / f"{symbol}.csv")
-            return ah.compare(candles, daily(symbol, args.days))
+            return ah.compare(candles, daily(symbol, args.days), dividends(symbol))
         except RuntimeError as e:
             return {"verdict": "FAILED", "error": str(e)}
 
     def show(symbol: str, r: dict) -> None:
         print(f"{symbol:12} {r['verdict']:8} days={r.get('common_days', '-')} "
-              f"differ={r.get('days_differing', '-')} missing={r.get('missing_in_angel', '-')} "
+              f"differ={r.get('days_differing', '-')} dividend_days={r.get('dividend_days', '-')} missing={r.get('missing_in_angel', '-')} "
               f"split_like={r.get('split_like', '-')}")
 
     report = {}
