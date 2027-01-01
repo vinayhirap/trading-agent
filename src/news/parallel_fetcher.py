@@ -105,6 +105,17 @@ MARKET_WORDS = re.compile(r"\b(stocks?|shares?|markets?|econom\w+|inflation|rate
                           r"banks?|fed|jobs|dollar|invest\w+|earnings|prices?|crypto|bitcoin)\b", re.I)
 
 
+# syndicated copies keep the first outlet's name even when Google lists another one
+OUTLETS = {_brand(n) for n in ("CNBC TV18", "Moneycontrol", "Mint", "Livemint", "The Economic Times",
+                               "Business Standard", "Business Today", "NDTV Profit", "Zee Business",
+                               "The Hindu BusinessLine", "Financial Express", "Reuters", "AP News")}
+
+
+def strip_outlet(title: str) -> str:
+    head, dash, tail = title.rpartition(" - ")
+    return head if dash and _brand(tail) in OUTLETS else title
+
+
 def is_filler(title: str) -> bool:
     return len(title.split()) < 4 or FILLER.search(title) is not None
 
@@ -281,6 +292,7 @@ class ParallelFetcher:
                         head, dash, tail = title.rpartition(" - ")
                         if dash and publisher and _brand(tail) == _brand(publisher):
                             title = head      # some headlines already end with the publisher's name
+                    title = strip_outlet(title)
                     if not title:
                         continue
                     summary = "" if "news.google.com" in url else entry.get("summary", "")
