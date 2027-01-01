@@ -17,13 +17,17 @@
 .sent-neu{background:var(--bg-4);color:var(--txt-3)}
 .sent-bar{height:4px;border-radius:2px;overflow:hidden;background:var(--bg-4);margin-top:8px}
 .sent-fill{height:100%;border-radius:2px;transition:width .6s}
+/* side panels stay in view while the headlines scroll */
+.news-side{position:sticky;top:0;align-self:start;max-height:calc(100vh - 140px);overflow-y:auto}
+.news-side>*{flex-shrink:0}
+@media (max-width:900px){.news-side{position:static;max-height:none;overflow:visible}}
 {% endblock %}
 
 {% block content %}
 <div class="page-hd">
   <div>
     <div class="page-title">News</div>
-    <div class="page-sub">Headlines with a keyword-based sentiment score. Read the article before acting.</div>
+    <div class="page-sub">Headlines with a keyword-based sentiment score of the headline. Read the article before acting.</div>
   </div>
   <div class="page-actions">
     <input class="sel" id="filter-text" type="search" placeholder="Search headlines" aria-label="Search headlines" oninput="filterNews()">
@@ -83,7 +87,7 @@
   </div>
 
   <!-- Right panel -->
-  <div class="gap">
+  <div class="gap news-side">
     <!-- Sentiment gauge -->
     <div class="card">
       <div class="card-hd">Sentiment Breakdown</div>

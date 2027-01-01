@@ -240,8 +240,6 @@ class NewsIntelligence:
         for item in raw_items:
             try:
                 sentiment, label = self._news_mgr._get_sentiment(item.title)
-                if not sentiment:
-                    sentiment, label = self._news_mgr._get_sentiment(item.summary)
 
                 # Add sentiment attributes to raw item
                 item.sentiment       = sentiment
