@@ -75,3 +75,7 @@ last run's status survives a restart.
 `src/research_auto.py`, started by `run.py`. Weekly: price check, screen. Monthly: swing, momentum, large-cap
 swing, NSP. Quarterly rules only when missing. Angel One jobs skip 08:45-16:00 on trading days. A failed run
 is retried after 6 hours. The NSE-store tests run `nse_sync` and `nse_universe` first. `RESEARCH_AUTO=0` stops it.
+
+1 Jan 2027, closing points: a second Angel One login is not new (ticker, NSP and holdings already log in) and
+the ticker signs in again after a dropped socket; not observed live. The screen cannot be backtested without
+past financials; its saved lists are scored from 30 days old.

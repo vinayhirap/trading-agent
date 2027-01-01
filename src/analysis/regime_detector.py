@@ -54,7 +54,7 @@ REGIME_PARAMS = {
         "size_multiplier":   1.0,
         "allowed_signals":   ["BUY", "STRONG BUY"],
         "strategy":          "TREND_FOLLOWING",
-        "description":       "Strong uptrend on daily candles.",
+        "description":       "Uptrend on daily candles.",
     },
     Regime.BEAR_TREND: {
         "signal_multiplier": 0.7,
@@ -62,7 +62,7 @@ REGIME_PARAMS = {
         "size_multiplier":   0.7,
         "allowed_signals":   ["SELL", "STRONG SELL"],
         "strategy":          "TREND_FOLLOWING",
-        "description":       "Strong downtrend on daily candles.",
+        "description":       "Downtrend on daily candles.",
     },
     Regime.RANGING_LOW: {
         "signal_multiplier": 0.85,
@@ -159,9 +159,9 @@ class RuleBasedRegimeDetector:
 
         # ── Trend strength (ADX has no direction) ─────────────────────────────
         if adx > 30:
-            strength = 3; note("strong", f"ADX {adx:.0f}: strong trend")
+            strength = 3; note("strong", f"Fast ADX {adx:.0f}: strong trend")
         elif adx > 25:
-            strength = 2; note("strong", f"ADX {adx:.0f}: moderate trend")
+            strength = 2; note("strong", f"Fast ADX {adx:.0f}: moderate trend")
         elif adx > 20:
             strength = 1
         else:

@@ -11,6 +11,7 @@
 .rg-scroll table{width:100%;border-collapse:collapse}
 .rg-scroll tr.on td{background:var(--bg-3);font-weight:600}
 .rg-note{color:var(--txt-2);font-size:13px}
+.rg-adx{margin:0 0 14px}
 .rg-line{display:flex;height:26px;border-radius:var(--r-sm);overflow:hidden}
 .rg-line span{flex:1 1 0;min-width:0}
 .rg-BULL_TREND{background:var(--green)}.rg-BEAR_TREND{background:var(--red)}
@@ -56,14 +57,17 @@ function history(h) {
       <p class="rg-note">Measured from the next day's close. A label tells you something only if its row is clearly different from All days. Nearby days overlap, so count spells, not days. No costs are included, and this is not a backtest.</p></div>`;
 }
 function paint(r, h, standard, saved) {
+  /* the label runs on a faster ADX; say so when the usual one would not call this a strong trend */
+  const weak = /_TREND$/.test(r.regime) && typeof standard === "number" && standard < 25;
+  const against = weak ? [...r.conflicting, `Standard ADX is only ${num(standard, 1)} (below 25): most charts would call this a weak trend`] : r.conflicting;
   const f = r.features, tone = r.regime === "BULL_TREND" ? "up" : r.regime === "BEAR_TREND" ? "dn" : "";
   const kpis = [["ADX 14 (trend strength)", num(f.adx, 1)], ["RSI 14", num(f.rsi_14, 1)],
     ["Volatility (ATR against its 20-day average)", num(f.atr_ratio, 2) + "×"], ["Rule score (not a probability)", num(r.confidence * 100, 0) + " of 100"]];
   $("out").innerHTML = `<div class="card rg-top"><div class="rg-name ${tone}">${esc(r.regime.replace(/_/g, " "))}</div><div class="dim">${esc(r.description)}</div>${h ? `<div class="rg-note">Candle of ${esc(h.as_of)}${h.unfinished ? " (today, still forming)" : ""}. This label has held for ${h.sessions_in_row} session${h.sessions_in_row === 1 ? "" : "s"}, since ${esc(h.since)}.</div>` : ""}${saved ? `<div class="rg-note">Fresh prices could not be fetched. This uses saved prices.</div>` : ""}<div class="rg-note">Suggested size factor ${num(r.size_multiplier)}×, for information only: no order uses it.</div></div>
     <div class="rg-cards">${kpis.map(([k, v]) => `<div class="kpi"><div class="kpi-lbl">${k}</div><div class="kpi-val">${v}</div></div>`).join("")}</div>
-    ${standard === null || standard === undefined ? "" : `<p class="rg-note">Standard (Wilder) ADX, as most charts show it: ${num(standard, 1)}. The label uses the faster ADX above.</p>`}
+    ${standard === null || standard === undefined ? "" : `<p class="rg-note rg-adx">Standard (Wilder) ADX, as most charts show it: ${num(standard, 1)}. The label uses the faster ADX above.</p>`}
     <div class="rg-two"><div class="card"><div class="card-hd">Supports this label</div>${items(r.supporting)}</div>
-      <div class="card"><div class="card-hd">Does not fit it</div>${items(r.conflicting)}</div></div>` + history(h);
+      <div class="card"><div class="card-hd">Does not fit it</div>${items(against)}</div></div>` + history(h);
 }
 const mark = name => document.querySelectorAll("tr[data-regime]").forEach(t => t.classList.toggle("on", t.dataset.regime === name));
 async function load() {
