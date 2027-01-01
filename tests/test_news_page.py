@@ -97,3 +97,15 @@ def test_headlines_seen_live_on_1_jan_afternoon():
     assert score("Crude oil price sharply up on escalating Middle East tensions")[1] == "BULLISH"
     assert score("Eicher Motors shares spurt 5%, hit new peak on best-ever monthly sales")[1] == "BULLISH"
     assert score("Why are Anthropic shares falling?")[1] == "BEARISH"
+
+
+def test_google_headline_loses_a_doubled_publisher_name(monkeypatch):
+    class Reply:
+        content = (b'<rss><channel><item><title>Gold trades flat on MCX today again - CNBC TV18 - CNBC TV18</title>'
+                   b'<source url="https://example.com">CNBC TV18</source></item></channel></rss>')
+        def raise_for_status(self): pass
+
+    fetcher = ParallelFetcher()
+    monkeypatch.setattr(fetcher._session, "get", lambda url, timeout: Reply())
+    item = fetcher._fetch_one_feed("g", "https://news.google.com/rss/search?q=x", "gold")[0]
+    assert item.title == "Gold trades flat on MCX today again"

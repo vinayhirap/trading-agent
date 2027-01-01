@@ -265,7 +265,10 @@ class ParallelFetcher:
                 try:
                     title = re.sub(r"<[^>]+>", "", html.unescape(entry.get("title", ""))).strip()
                     if "news.google.com" in url:          # "Headline - Publisher"
+                        publisher = (entry.get("source") or {}).get("title", "")
                         title = title.rsplit(" - ", 1)[0]
+                        if publisher:     # some headlines already end with the publisher's name
+                            title = title.removesuffix(f" - {publisher}")
                     if not title:
                         continue
                     summary = "" if "news.google.com" in url else entry.get("summary", "")
