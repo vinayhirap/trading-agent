@@ -152,6 +152,13 @@ const show = {
 let screen = null, sortBy = -1, sortDown = true;
 const known = r => r.checks.filter(c => c.state === "pass" || c.state === "fail").length;
 const applies = r => r.checks.filter(c => c.state !== "na").length;
+function recordTable(record) {
+  if (!record) return "";
+  if (!record.length) return `<p class="r-note">Each run is saved. How a list did shows here once it is 30 days old.</p>`;
+  return `<p><b>How earlier shortlists did</b></p>` + table([["List of"], ["Days since", 1], ["Top 5 moved", 1], ["All shares moved", 1], ["Difference", 1]],
+    [...record].reverse().map(r => [txt(r.date), n2(r.days), pct(r.top_pct), pct(r.all_pct), pct(Math.round((r.top_pct - r.all_pct) * 10) / 10)]))
+    + `<p class="r-note">Lists taken close together overlap, so they are not separate evidence. No costs are included.</p>`;
+}
 function drawScreen() {
   const body = document.getElementById("b-screener");
   if (!screen) return;
@@ -166,6 +173,7 @@ function drawScreen() {
       rows.map(r => [`<strong>${txt(r.symbol)}</strong>`, `${txt(r.points)}/${txt(r.max)}`,
         `<span class="${known(r) < applies(r) ? "r-warn" : "r-na"}">${known(r)}/${applies(r)}</span>`,
         ...r.checks.map(c => `<span class="r-${txt(c.state)}">${MARK[c.state] || "?"} ${c.state === "na" ? "" : txt(c.value)}</span>`), ...(r.extra || []).map(x => x.value ? txt(x.value) : "—")]));
+  body.insertAdjacentHTML("beforeend", recordTable(screen.record));
 }
 document.getElementById("r-find").addEventListener("input", drawScreen);
 document.getElementById("b-screener").addEventListener("click", e => {

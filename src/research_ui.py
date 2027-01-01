@@ -32,6 +32,26 @@ _lock = threading.Lock()
 _job = {"name": None, "running": False, "ok": None, "output": "", "started": None, "finished": None}
 
 
+def _remember() -> None:
+    """Keep the last run across restarts. Losing it is harmless, so a write error is ignored."""
+    try:
+        DATA.mkdir(exist_ok=True)
+        (DATA / "research_job.json").write_text(json.dumps(_job), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _recall() -> dict:
+    try:
+        saved = json.loads((DATA / "research_job.json").read_text(encoding="utf-8"))
+        saved = {key: saved[key] for key in _job}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    if saved["running"]:        # the server stopped while it ran
+        saved.update(running=False, ok=False, output="The server restarted before this run finished. Run it again.")
+    return saved
+
+
 def state() -> dict:
     return dict(_job)
 
@@ -60,6 +80,10 @@ def _run(argv: list[str]) -> None:
         _job.update(ok=False, output=f"Could not finish ({type(e).__name__}).")
     finally:
         _job.update(running=False, finished=datetime.now().strftime("%H:%M:%S"))
+        _remember()
+
+
+_job.update(_recall())
 
 
 @router.get("")
@@ -77,5 +101,6 @@ async def run(name: str):
             return {"ok": False, "error": f"'{_job['name']}' is still running."}
         _job.update(name=name, running=True, ok=None, output="",
                     started=datetime.now().strftime("%H:%M:%S"), finished=None)
+        _remember()
     threading.Thread(target=_run, args=(JOBS[name][0],), daemon=True).start()
     return {"ok": True}
