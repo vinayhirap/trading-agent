@@ -141,6 +141,9 @@ async function loadData() {
   series = t ? t.stats.series : [];
   draw();
   if (!t) {
+    ["hist-tbody", "month-body"].forEach(id => $(id).innerHTML = "");
+    ["k-fii", "k-dii", "k-both", "k-fii5", "k-dii5", "k-fii20", "k-dii20"].forEach(id => put(id, null));
+    $("streaks").textContent = "—"; set("hist-count", "");
     set("day-label", "No figures yet");
     set("day-sub", res.ok ? "NSE did not answer. Type the day in below, or try again later." : (res.error || "The server did not answer"));
     return;
