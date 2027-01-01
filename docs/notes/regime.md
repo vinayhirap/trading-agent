@@ -26,3 +26,10 @@ Follow-up (owner agreed to the `web/main.py` edit; regime route only):
 30 Dec: the page refetches candles older than 15 minutes (was up to 24 h) and says when it falls back to
 saved prices. It shows the standard Wilder ADX beside the faster one. Labels still use the faster one,
 because switching would change the live BUY gate; that needs a test first. (`web/main.py`: regime route only.)
+
+1 Jan 2027, closing points:
+- The label stays on the fast ADX (no evidence either version predicts anything). The page now names it "fast",
+  drops "strong" from the description, and says so when the standard ADX is below 25.
+- No retraining needed for this change: `src/ml` does not use regimes.
+- For the ML chat (Low): `run_pipeline_v3._regime_code` passes closing prices to the detector, so every
+  training row is RANGING_LOW and the per-regime models never train.

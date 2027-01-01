@@ -22,3 +22,8 @@
   With the market closed it shows preview scores only. `python run_nsp.py` still works when the dashboard engine is not running.
 - Signal results (T1 / Stop / Square-off, in R, before costs) are worked out from later candles, like a dry run.
   A signal older than the candle window when the engine next runs stays blank.
+
+## 1 Jan 2027: backtest re-run by the owner (stops now kept to 2 decimals)
+NIFTY50 5m, 1 Jan 2026 to 1 Jan 2027, Rs 25,000, scale 0.01: 568 trades, win 11.8%, expectancy -Rs 36.78,
+net -Rs 20,893 (charges Rs 17,673), return -83.57%, max drawdown 83.57%, buy-and-hold -3.78%, every month negative.
+FAILED. Banner updated. docs/PROJECT_OVERVIEW.md still has the earlier run (shared file, not edited).

@@ -134,7 +134,7 @@ const rsiLine = chart.addLineSeries({...quiet, color: "#cdd5df", priceScaleId: "
 [30, 70].forEach(price => rsiLine.createPriceLine({price, color: "#475364", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: `RSI ${price}`}));
 
 let pine = {marks: [], lines: [], worker: null, key: "", timer: 0};
-const pineDraw = PineDraw(chart, bars, () => rows);
+const pineDraw = PineDraw(chart, bars, () => rows, () => show.rsi ? .77 : 1);
 let crowded = false;
 let rows = [], meta = null, lines = [], positions = [], fills = [], loading = "", fitNext = true, hovered = null;
 const series = {};                     // indicator values by time, for the legend

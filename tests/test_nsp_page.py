@@ -141,3 +141,23 @@ def test_preview_is_redone_once_angel_one_logs_in(monkeypatch):
     before = nsp_runner._preview_key("NIFTY50")
     monkeypatch.setattr(angel_one_ticker, "_auth_token", "x", raising=False)
     assert nsp_runner._preview_key("NIFTY50") != before
+
+
+def test_dashboard_engine_retries_angel_one_before_settling_for_yahoo(monkeypatch):
+    from src.nsp import nsp_runner
+    from src.data import angel_candles
+    monkeypatch.setattr(angel_candles, "_wait_turn", lambda: None)
+    monkeypatch.setattr(nsp_runner.time, "sleep", lambda s: None)
+    calls = []
+
+    def fetch(self, symbol, interval, bars):
+        calls.append(symbol)
+        if len(calls) == 1:              # refused once
+            self._yahoo.add(symbol)
+        return pd.DataFrame()
+
+    monkeypatch.setattr(NSPSignalEngine, "_fetch_ohlcv", fetch)
+    engine = nsp_runner.DashboardEngine.__new__(nsp_runner.DashboardEngine)
+    engine._yahoo, engine._login_day = set(), "today"
+    engine._fetch_ohlcv("BANKNIFTY", Interval.M5, 200)
+    assert len(calls) == 2 and not engine._yahoo
