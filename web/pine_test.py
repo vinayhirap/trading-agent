@@ -29,6 +29,9 @@ COST_INPUT = "Stats: assumed cost per trade in index points (brokerage + slippag
 STATS_INPUT = "Show stats table (full-position R, blocked-reason counters)"
 
 
+WAITS = (1, 5, 15, 30, 60)     # seconds before each try: a refused request needs a real rest
+
+
 def download(api, exchange: str, token: str, frame: str, first: date, last: date, pause: float = 1.0) -> list:
     from src.data.adapters.angel_one_adapter import ANGEL_INTERVAL_MAP
     from src.data.models import Interval
@@ -38,8 +41,8 @@ def download(api, exchange: str, token: str, frame: str, first: date, last: date
     while start <= last:
         end = min(last, start + timedelta(days=CHUNK_DAYS[frame] - 1))
         message = ""
-        for attempt in range(4):
-            time.sleep(pause * (1 + 2 * attempt))
+        for wait in WAITS:
+            time.sleep(pause * wait)
             try:
                 reply = api.getCandleData({"exchange": exchange, "symboltoken": token, "interval": interval,
                                            "fromdate": f"{start} 09:00", "todate": f"{end} 15:45"})

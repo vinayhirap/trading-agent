@@ -187,7 +187,7 @@ def test_a_reply_without_data_is_asked_for_again(monkeypatch, failures, works):
     def answer(self, request):
         calls.append(1)
         if len(calls) <= failures:
-            raise DataException("Access denied because of exceeding access rate")
+            raise DataException("Too many requests")
         return good
 
     login._smart_api = type("Api", (), {"getCandleData": answer})()
@@ -389,3 +389,21 @@ def test_history_download_is_split_and_cut_to_trading_hours():
     assert asked == [("2026-01-01", "2026-03-21"), ("2026-03-22", "2026-06-09"), ("2026-06-10", "2026-06-30")]
     assert len(tester.chart_rows(raw + raw)) == 3          # auction bars and repeats removed
     assert tester.value("20") == 20 and tester.value("false") is False and tester.value("Off") == "Off"
+
+
+def test_history_download_waits_out_a_refused_request(monkeypatch):
+    from datetime import date
+
+    import web.pine_test as tester
+
+    rested, replies = [], [Exception("Too many requests")] * 3
+
+    class Api:
+        def getCandleData(self, p):
+            if replies:
+                raise replies.pop()
+            return {"status": True, "data": [["2026-01-01T09:15:00+05:30", 1, 2, 1, 2, 0]]}
+
+    monkeypatch.setattr(tester.time, "sleep", rested.append)
+    assert len(tester.download(Api(), "NSE", "1", "5m", date(2026, 1, 1), date(2026, 1, 2))) == 1
+    assert rested == [1, 5, 15, 30]

@@ -66,7 +66,7 @@ def fetch(symbol: str, interval: Interval, days: int) -> pd.DataFrame:
             code = str((reply or {}).get("errorCode") or (reply or {}).get("errorcode") or "")
         except Exception as e:      # the text can quote request headers: keep the type only
             reply, failed, code = None, type(e).__name__, ""
-            limited = "exceeding access rate" in str(e)
+            limited = any(words in str(e).lower() for words in ("too many requests", "exceeding access rate"))
         if not logged_in_again and (code in EXPIRED or failed == "TokenException") and _log_in_again(angel_one_ticker, api):
             api, logged_in_again = angel_one_ticker._smart_api, True
             continue
