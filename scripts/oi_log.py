@@ -46,8 +46,12 @@ def run(out: Path = OUT, analyzer=None, symbols=SYMBOLS, market_open=None) -> in
                 continue
             path = out / f"{symbol}_{now:%Y-%m}.csv"
             new = not path.exists()
+            head = HEAD
+            if not new:     # keep the file's own columns, so rows stay aligned after a field is added
+                with path.open(newline="", encoding="utf-8") as f:
+                    head = next(csv.reader(f), HEAD)
             with path.open("a", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, HEAD, extrasaction="ignore")
+                writer = csv.DictWriter(f, head, extrasaction="ignore")
                 if new:
                     writer.writeheader()
                 for strike in chain.strikes:

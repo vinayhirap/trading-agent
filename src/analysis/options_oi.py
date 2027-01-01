@@ -8,12 +8,14 @@ option-chain-contract-info and the chain from option-chain-v3.
 from __future__ import annotations
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 import requests
 from loguru import logger
+
+from src.fotrading.fo_models import LOT_SIZES
 
 ROOT      = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / "data" / "cache" / "options_oi"
@@ -37,6 +39,8 @@ class StrikeData:
     put_iv:         float
     put_ltp:        float
     is_atm:         bool = False
+    call_chg:       float = 0.0    # premium change today
+    put_chg:        float = 0.0
 
 
 @dataclass
@@ -47,14 +51,21 @@ class OptionsChain:
     atm_strike:     float
     strikes:        list[StrikeData] = field(default_factory=list)
     fetched_at:     str = ""
+    nse_time:       str = ""       # NSE's own timestamp for the data
+    expiries:       list[str] = field(default_factory=list)
+    all_strikes:    list[StrikeData] = field(default_factory=list)   # whole chain; `strikes` is the window
+
+    @property
+    def _full(self) -> list[StrikeData]:
+        return self.all_strikes or self.strikes
 
     @property
     def total_call_oi(self) -> int:
-        return sum(s.call_oi for s in self.strikes)
+        return sum(s.call_oi for s in self._full)
 
     @property
     def total_put_oi(self) -> int:
-        return sum(s.put_oi for s in self.strikes)
+        return sum(s.put_oi for s in self._full)
 
     @property
     def pcr(self) -> float:
@@ -66,64 +77,17 @@ class OptionsChain:
     @property
     def max_pain(self) -> float:
         """Expiry price at which option holders are paid the least. Writers lose least there."""
-        if not self.strikes:
+        rows = self._full
+        if not rows:
             return self.spot_price
         pain = {t.strike: sum(s.call_oi * max(0, t.strike - s.strike) + s.put_oi * max(0, s.strike - t.strike)
-                              for s in self.strikes)
-                for t in self.strikes}
+                              for s in rows)
+                for t in rows}
         return min(pain, key=pain.get)
 
     @property
     def max_pain_simple(self) -> float:
         return self.max_pain
-
-    @property
-    def resistance_strikes(self) -> list[float]:
-        """Strikes with highest call OI (resistance walls)."""
-        sorted_by_call = sorted(
-            [s for s in self.strikes if s.strike > self.spot_price],
-            key=lambda s: s.call_oi, reverse=True,
-        )
-        return [s.strike for s in sorted_by_call[:3]]
-
-    @property
-    def support_strikes(self) -> list[float]:
-        """Strikes with highest put OI (support floors)."""
-        sorted_by_put = sorted(
-            [s for s in self.strikes if s.strike < self.spot_price],
-            key=lambda s: s.put_oi, reverse=True,
-        )
-        return [s.strike for s in sorted_by_put[:3]]
-
-    @property
-    def oi_buildup_signal(self) -> str:
-        """
-        Analyze where OI is being added.
-        Call OI adding above spot = resistance building.
-        Put OI adding above spot = bearish (shorts adding puts as hedge).
-        """
-        call_oi_above = sum(s.call_oi_chg for s in self.strikes
-                            if s.strike > self.spot_price and s.call_oi_chg > 0)
-        put_oi_above  = sum(s.put_oi_chg  for s in self.strikes
-                            if s.strike > self.spot_price and s.put_oi_chg > 0)
-        call_oi_below = sum(s.call_oi_chg for s in self.strikes
-                            if s.strike < self.spot_price and s.call_oi_chg > 0)
-        put_oi_below  = sum(s.put_oi_chg  for s in self.strikes
-                            if s.strike < self.spot_price and s.put_oi_chg > 0)
-
-        if put_oi_below > call_oi_above * 1.5:
-            return "BULLISH"     # put writers defending below = bull
-        if call_oi_above > put_oi_below * 1.5:
-            return "BEARISH"     # call writers capping above = bear
-        return "NEUTRAL"
-
-    @property
-    def expected_move(self) -> float:
-        """Expected move based on ATM straddle price."""
-        atm = next((s for s in self.strikes if s.is_atm), None)
-        if atm:
-            return atm.call_ltp + atm.put_ltp
-        return 0.0
 
 
 # ── Options Analyzer ──────────────────────────────────────────────────────────
@@ -181,7 +145,9 @@ class OptionsOIAnalyzer:
             return None
         try:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps(raw))
+            tmp = cache.with_suffix(".tmp")     # never leave a half-written cache
+            tmp.write_text(json.dumps(raw))
+            tmp.replace(cache)
         except OSError:
             pass
         return self._parse_chain(raw, nse_sym, n_strikes)
@@ -218,7 +184,7 @@ class OptionsOIAnalyzer:
             records = body.get("records") or {}
             if not records.get("data"):
                 return None
-            return {"records": records, "expiry": expiry, "fetched_at": datetime.now().isoformat(timespec="seconds")}
+            return {"records": records, "expiry": expiry, "expiries": expiries[:6], "fetched_at": datetime.now().isoformat(timespec="seconds")}
         except Exception as e:
             logger.warning(f"Option chain fetch failed for {nse_sym}: {e}")
             return None
@@ -256,9 +222,6 @@ class OptionsOIAnalyzer:
             strike_map = {}
             for item in expiry_data:
                 sp = _strike(item)
-                if sp not in selected_strikes:
-                    continue
-
                 def _i(d, k):
                     v = d.get(k, 0)
                     try: return int(float(v))
@@ -285,6 +248,8 @@ class OptionsOIAnalyzer:
                     put_iv       = _f(pe, "impliedVolatility"),
                     put_ltp      = _f(pe, "lastPrice"),
                     is_atm       = (sp == atm),
+                    call_chg     = _f(ce, "change"),
+                    put_chg      = _f(pe, "change"),
                 )
 
             chain = OptionsChain(
@@ -292,7 +257,10 @@ class OptionsOIAnalyzer:
                 expiry      = expiry,
                 spot_price  = spot,
                 atm_strike  = atm,
-                strikes     = sorted(strike_map.values(), key=lambda s: s.strike),
+                strikes     = [strike_map[k] for k in sorted(selected_strikes)],
+                all_strikes = [strike_map[k] for k in sorted(strike_map)],
+                nse_time    = str(records.get("timestamp") or ""),
+                expiries    = raw.get("expiries") or [expiry],
                 fetched_at  = raw.get("fetched_at", ""),
             )
             return chain
@@ -300,3 +268,92 @@ class OptionsOIAnalyzer:
         except Exception as e:
             logger.error(f"Chain parse failed: {e}")
             return None
+
+
+# ── Page data and paper-trade action ──────────────────────────────────────────
+
+RISK_PCT = 0.02          # CLAUDE.md: at most 2% of capital per trade
+MIN_STOP_FRACTION = 0.2  # rule of thumb, not tested: a tighter stop on a premium is mostly noise
+STALE_MINUTES = 6
+
+
+def days_to_expiry(expiry: str, now: datetime) -> int:
+    """Calendar days; 0 on expiry day."""
+    return (datetime.strptime(expiry, "%d-%b-%Y").date() - now.date()).days
+
+
+def build_action(chain: OptionsChain, capital: float, now: datetime, market_open: bool) -> dict:
+    """
+    What to do with this chain. Paper only. The direction is rule R31 from docs/notes/oi.md
+    (call OI vs put OI, five strikes each side of ATM, ATM excluded), which has NOT been scored.
+    """
+    rows = chain._full
+    i = next(k for k, s in enumerate(rows) if s.strike == chain.atm_strike)
+    near = rows[max(0, i - 5):i] + rows[i + 1:i + 6]
+    calls, puts = sum(s.call_oi for s in near), sum(s.put_oi for s in near)
+    side = "PE" if calls > puts else "CE"
+    atm = rows[i]
+    premium = atm.put_ltp if side == "PE" else atm.call_ltp
+    lot = LOT_SIZES.get(chain.symbol, 0)
+    budget = capital * RISK_PCT
+    stop_points = budget / lot if lot else 0.0
+
+    blockers = []
+    if not market_open:
+        blockers.append("The market is closed.")
+    if chain.symbol != "NIFTY":
+        blockers.append("The rule is defined for NIFTY only.")
+    try:
+        age = (now - datetime.strptime(chain.nse_time, "%d-%b-%Y %H:%M:%S")).total_seconds() / 60
+    except ValueError:
+        age = None
+    if market_open and (age is None or age > STALE_MINUTES):
+        blockers.append("NSE data is old or has no timestamp.")
+    if market_open and (now.hour, now.minute) < (9, 30):
+        blockers.append("Before 09:30: the rule is not read yet.")
+    if days_to_expiry(chain.expiry, now) == 0:
+        blockers.append("Expiry day: the rule skips it.")
+    if premium <= 0 or not lot:
+        blockers.append("No premium or lot size for the ATM option.")
+    else:
+        if premium * lot > capital:
+            blockers.append(f"One lot costs Rs {premium * lot:,.0f}, more than the capital.")
+        if stop_points < premium * MIN_STOP_FRACTION:
+            blockers.append(f"A 2% risk (Rs {budget:,.0f}) allows only a {stop_points:.1f} point stop "
+                            f"on a Rs {premium:,.1f} premium.")
+    return {
+        "verdict": "NO TRADE" if blockers else "PAPER TRADE ONLY",
+        "blockers": blockers,
+        "side": side, "strike": chain.atm_strike, "premium": premium, "lot": lot,
+        "cost": round(premium * lot, 2), "risk_budget": round(budget, 2),
+        "stop": round(premium - stop_points, 2) if not blockers else None,
+        "near_call_oi": calls, "near_put_oi": puts,
+    }
+
+
+def page_payload(chain: OptionsChain, capital: float, now: datetime, market_open: bool) -> dict:
+    rows = chain._full
+    atm = next(s for s in rows if s.strike == chain.atm_strike)
+    ivs = [v for v in (atm.call_iv, atm.put_iv) if v > 0]
+    straddle = atm.call_ltp + atm.put_ltp if atm.call_ltp > 0 and atm.put_ltp > 0 else None
+    call_added = sum(s.call_oi_chg for s in rows)
+    put_added = sum(s.put_oi_chg for s in rows)
+
+    def top(attr):
+        best = sorted((s for s in rows if getattr(s, attr) > 0), key=lambda s: -getattr(s, attr))[:3]
+        return [{"strike": s.strike, "oi": getattr(s, attr)} for s in best]
+
+    return {
+        "symbol": chain.symbol, "expiry": chain.expiry, "expiries": chain.expiries,
+        "spot": chain.spot_price, "atm_strike": chain.atm_strike,
+        "pcr": chain.pcr if chain.total_call_oi else None, "max_pain": chain.max_pain,
+        "dte": days_to_expiry(chain.expiry, now),
+        "total_call_oi": chain.total_call_oi, "total_put_oi": chain.total_put_oi,
+        "call_oi_added": call_added, "put_oi_added": put_added,
+        "atm_iv": round(sum(ivs) / len(ivs), 2) if ivs else None,
+        "straddle": round(straddle, 2) if straddle else None,
+        "call_walls": top("call_oi"), "put_walls": top("put_oi"),
+        "nse_time": chain.nse_time, "fetched_at": chain.fetched_at,
+        "action": build_action(chain, capital, now, market_open),
+        "strikes": [asdict(s) for s in chain.strikes],
+    }
