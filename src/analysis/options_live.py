@@ -81,7 +81,14 @@ def overlay(chain: OptionsChain, tokens: dict, ticks: dict, spot: float | None,
             now: datetime) -> tuple[OptionsChain, dict]:
     """A copy of the chain with live values laid over the NSE snapshot, and what was laid over."""
     rows = {s.strike: replace(s) for s in chain._full}
-    got = [(rows[k], side, ticks[t]) for t, (k, side) in tokens.items() if k in rows and t in ticks]
+    # A tick older than the NSE snapshot must never replace it (a stalled feed, a reconnect)
+    try:
+        age = (now - datetime.strptime(chain.nse_time, "%d-%b-%Y %H:%M:%S")).total_seconds()
+        since = time.time() - age
+    except ValueError:
+        since = time.time() - FRESH_SECONDS
+    got = [(rows[k], side, ticks[t]) for t, (k, side) in tokens.items()
+           if k in rows and t in ticks and ticks[t]["at"] >= since]
     lot = LOT_SIZES.get(chain.symbol, 0)
     oi_unit = _scale([(q["oi"], getattr(s, f"{side}_oi")) for s, side, q in got], lot)
     vol_unit = _scale([(q["volume"], getattr(s, f"{side}_volume")) for s, side, q in got], lot)
@@ -140,10 +147,11 @@ async def stream(websocket, symbol: str, expiry_index: int, capital: float) -> N
             if ticker.option_version != version or time.time() - sent_at >= 2:
                 version, sent_at = ticker.option_version, time.time()
                 now = hours.now_ist().replace(tzinfo=None)
-                live, info = overlay(chain, tokens, ticker.option_ticks,
+                is_open = hours.is_nse_tradeable()      # closed: show NSE's closing figures only
+                live, info = overlay(chain, tokens, ticker.option_ticks if is_open else {},
                                      price_store.get(SPOT_SYMBOL[symbol], fallback=False), now)
-                data = page_payload(live, capital, now, hours.is_nse_tradeable())
-                data.update(nse_time=chain.nse_time, live=info)
+                data = page_payload(live, capital, now, is_open)
+                data.update(nse_time=chain.nse_time, live={**info, "open": is_open})
                 await websocket.send_json({"ok": True, "chain": data})
             await asyncio.sleep(0.2)
     except Exception as e:      # the page closed or changed index

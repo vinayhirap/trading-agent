@@ -41,3 +41,6 @@ NIFTY, reading to that day's close. 09:30 reading; expiry days skipped for R31 a
 - Medium, fixed: the action allowed a paper entry at any time of day; now 09:30 to 09:45 only.
 - Low, fixed: "-0.00L", flat-looking IV bars, uneven KPI cards, "Rs" and rupee signs mixed.
 - NOT run against the live Angel feed. Check the units and the "Live" label on the next trading day.
+- High, fixed (found from after-close screenshots): ticks older than the NSE snapshot replaced it. They are
+  now ignored, and no ticks are applied when the market is closed.
+- Low, fixed: buildup labels on OI moves under 1% (a display choice); "Market closed" on the Feed card.

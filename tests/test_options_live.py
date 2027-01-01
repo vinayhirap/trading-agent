@@ -58,6 +58,9 @@ def test_stream_sends_the_page_data_and_resends_on_a_tick(monkeypatch):
     monkeypatch.setattr(live, "contracts", lambda s, e: {"9": (25000.0, "call")})
     monkeypatch.setattr(t, "option_ticks", {})
     monkeypatch.setattr(t, "option_version", 0)
+    from src.utils.market_hours import MarketHours
+    monkeypatch.setattr(MarketHours, "is_nse_tradeable", lambda self: True)
+    monkeypatch.setattr(MarketHours, "now_ist", lambda self: NOW)
 
     class Socket:
         async def accept(self):
@@ -72,3 +75,9 @@ def test_stream_sends_the_page_data_and_resends_on_a_tick(monkeypatch):
 
     asyncio.run(asyncio.wait_for(live.stream(Socket(), "NIFTY50", 0, 10000), 5))
     assert [next(s for s in d["chain"]["strikes"] if s["strike"] == 25000)["call_ltp"] for d in sent] == [90, 111.0]
+
+
+def test_a_tick_older_than_the_snapshot_is_ignored():
+    out, info = live.overlay(_chain(), {"1": (25000.0, "call")},
+                             {"1": _tick(1200 * 65, ltp=5.0, at=time.time() - 3600)}, None, NOW)
+    assert next(s for s in out._full if s.strike == 25000).call_ltp == 90 and info["contracts"] == 0

@@ -63,7 +63,7 @@
         <th>LTP</th><th>IV</th><th>Volume</th><th>Buildup</th><th>Chg OI</th><th>Put OI</th></tr></thead>
       <tbody id="chain-tbody"></tbody>
     </table>
-    <div class="dim" style="font-size:11px;margin-top:8px">Buildup compares today’s premium change with today’s OI change: long buildup (both up), short buildup (premium down, OI up), short covering (premium up, OI down), long unwinding (both down).</div>
+    <div class="dim" style="font-size:11px;margin-top:8px">Buildup compares today’s premium change with today’s OI change: long buildup (both up), short buildup (premium down, OI up), short covering (premium up, OI down), long unwinding (both down). A dash means OI moved by less than 1%.</div>
   </div>
   <div id="v-iv" hidden></div>
 </div>
@@ -78,8 +78,8 @@ const oiSigned = v => v ? (v > 0 ? "+" : "−") + lakh(Math.abs(v)) : "—";
 const RED = "var(--red)", GREEN = "var(--green)";
 let seq = 0;
 
-function buildup(price, oi) {
-  if (!price || !oi) return "—";
+function buildup(price, oi, total) {
+  if (!price || !oi || Math.abs(oi) < total * 0.01) return "—";     // under 1% of OI is not a buildup
   if (oi > 0) return price > 0 ? "Long buildup" : "Short buildup";
   return price > 0 ? "Short covering" : "Long unwinding";
 }
@@ -115,7 +115,7 @@ function render(c) {
     ["Max pain", oiNum(c.max_pain)], ["Days to expiry", c.dte], ["ATM IV", c.atm_iv ? c.atm_iv + "%" : "—"],
     ["ATM straddle", c.straddle ? "₹" + oiNum(c.straddle, 1) : "—"], ["Spot ± straddle", range],
     ["Most call OI", walls(c.call_walls)], ["Most put OI", walls(c.put_walls)],
-    ["Feed", c.live && c.live.on ? "Live ticks" : "NSE snapshot"],
+    ["Feed", c.live && c.live.on ? "Live ticks" : c.live && !c.live.open ? "Market closed" : "NSE snapshot"],
   ].map(([l, v]) => `<div><span class="dim" style="font-size:11px">${l}</span><b>${v}</b></div>`).join("");
 
   const sel = oiEl("oi-exp"), keep = sel.value;
@@ -132,9 +132,9 @@ function render(c) {
   const ivs = c.strikes.flatMap(s => [s.call_iv, s.put_iv]).filter(v => v > 0);
   const ivFloor = ivs.length ? Math.min(...ivs) * 0.9 : 0;
   oiEl("v-iv").innerHTML = bars(c, "call_iv", "put_iv", v => v ? v.toFixed(1) + "%" : "—",
-    `Implied volatility from NSE (snapshot). Bars start at ${ivFloor.toFixed(1)}%, not zero.`, ivFloor);
+    `Implied volatility from NSE (snapshot). Bars start at ${ivFloor.toFixed(1)}%, not zero. A dash means NSE gave none. Calls and puts at one strike can differ because of how NSE calculates IV, so do not read the gap as a signal.`, ivFloor);
   oiEl("chain-tbody").innerHTML = c.strikes.map(s => {
-    const leg = p => [lakh(s[p + "_oi"]), oiSigned(s[p + "_oi_chg"]), buildup(s[p + "_chg"], s[p + "_oi_chg"]),
+    const leg = p => [lakh(s[p + "_oi"]), oiSigned(s[p + "_oi_chg"]), buildup(s[p + "_chg"], s[p + "_oi_chg"], s[p + "_oi"]),
       oiNum(s[p + "_volume"]), s[p + "_iv"] ? s[p + "_iv"].toFixed(1) + "%" : "—", s[p + "_ltp"] ? oiNum(s[p + "_ltp"], 2) : "—"];
     const td = a => a.map(v => `<td>${v}</td>`).join("");
     return `<tr class="${s.is_atm ? "chain-atm" : ""}">${td(leg("call"))}<td class="mid">${oiNum(s.strike)}${s.is_atm ? " ATM" : ""}</td>${td(leg("put").reverse())}</tr>`;
