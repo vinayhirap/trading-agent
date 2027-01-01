@@ -47,6 +47,7 @@ if str(ROOT) not in sys.path:
 from src.data.models import ALL_SYMBOLS, AssetClass  # noqa: E402
 from web.safety import SafeJSONResponse, clean     # noqa: E402
 from web import auth                               # noqa: E402
+from web import status                             # noqa: E402
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -77,7 +78,9 @@ async def paper_exit_loop():
             # runs on the event loop, so it cannot interleave with a trade request
             for record in run_paper_exits():
                 print(f"Paper auto-exit: SELL {record.quantity} {record.symbol} @ {record.fill_price}")
+            status.beat("paper_exits")
         except Exception as e:
+            status.beat("paper_exits", type(e).__name__)
             print(f"paper_exit_loop: {e}")
 
 
@@ -203,7 +206,8 @@ async def lifespan(app: FastAPI):
                 payload = {"type": "prices", "usdinr": usdinr, "prices": {
                     sym: {
                         "raw":     round(raw_price, 4),
-                        "display": round(display, 2),
+                        "display": round(display, 4),
+                        "source":  _ps.source(sym),
                         "label":   meta.get("label", ""),
                         "convert": meta.get("convert", "none"),
                         "age":     0.0,
@@ -271,6 +275,7 @@ async def api_key_middleware(request: Request, call_next):
 
 app.middleware("http")(auth.require_login)
 app.include_router(auth.router)
+app.include_router(status.router)
 
 
 # ── Local-only guard ──────────────────────────────────────────────────────────
@@ -381,7 +386,8 @@ def _get_prices() -> dict:
             age  = price_store.age_seconds(sym)
             result[sym] = {
                 "raw":     round(raw, 4),
-                "display": round(convert_price(sym, raw, usdinr), 2),
+                "display": round(convert_price(sym, raw, usdinr), 4),
+                "source":  price_store.source(sym),
                 "label":   meta.get("label", ""),
                 "convert": meta.get("convert", "none"),
                 "age":     None if age is None else round(age, 1),

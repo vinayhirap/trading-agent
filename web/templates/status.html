@@ -1,31 +1,105 @@
 {% extends "base.html" %}
 {% block title %}Status{% endblock %}
+{% block extra_css %}
+.st-banner{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:12px 16px;border-radius:var(--r);border:1px solid var(--border-2);background:var(--bg-2);margin-bottom:14px}
+.st-banner b{font-size:16px}.st-banner.ok{border-color:var(--green)}.st-banner.warn{border-color:var(--gold)}.st-banner.bad{border-color:var(--red);background:var(--red-dim)}
+.st-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.st-list td{white-space:normal;vertical-align:top}.st-list td:first-child{width:38%}.st-list td:last-child{width:72px;text-align:right}
+.st-fix{display:block;color:var(--txt-3);font-size:12px}
+.lv{font-size:12px;font-weight:700;white-space:nowrap}.lv.ok{color:var(--green)}.lv.warn{color:var(--gold)}.lv.bad{color:var(--red)}.lv.off{color:var(--txt-3);font-weight:500}
+.st-scroll{max-height:72vh;overflow:auto}.st-scroll thead th{position:sticky;top:0;background:var(--bg-2);z-index:1}
+.st-scroll tr.grp td{color:var(--txt-3);font-size:12px;background:var(--bg-1)}
+@media(max-width:1100px){.st-grid{grid-template-columns:minmax(0,1fr)}}
+{% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Status</div>
-  <div class="page-sub">Only things the app can check. A saved key is not proof that the service accepts it.</div></div></div>
-<div class="g2" style="align-items:start">
-  <div class="card"><div class="card-hd">Price feed, by symbol</div><div class="tbl-wrap"><table><thead><tr><th>Symbol</th><th class="r">Price</th><th class="r">Age</th></tr></thead><tbody id="feed"><tr><td colspan="3" class="empty">No prices received.</td></tr></tbody></table></div></div>
-  <div class="gap">
-    <div class="card"><div class="card-hd">Keys in .env</div><table><tbody id="keys"></tbody></table></div>
-    <div class="card"><div class="card-hd">Model files</div><table><tbody id="models"></tbody></table></div>
+  <div class="page-sub">Only things the app can check. A saved key is not proof that the service accepts it.</div></div>
+  <div class="page-actions"><span class="dim" id="checked" style="font-size:12px"></span>
+    <button class="btn btn-ghost btn-sm" id="tg-test" type="button" hidden>Send Telegram test</button>
+    <button class="btn btn-ghost btn-sm" id="recheck" type="button">Check again</button></div></div>
+<div class="st-banner" id="banner" role="status"><b>Checking</b></div>
+<div class="st-grid">
+  <div class="gap" id="groups"></div>
+  <div class="card">
+    <div class="card-hd"><span>Prices by symbol</span>
+      <label class="dim" style="font-size:12px;font-weight:400"><input type="checkbox" id="only-bad"> Only problems</label></div>
+    <div class="tbl-wrap st-scroll"><table><thead><tr><th>Symbol</th><th class="r">Price</th><th>Source</th><th class="r">Age</th></tr></thead>
+      <tbody id="feed"><tr><td colspan="4" class="empty">No prices received.</td></tr></tbody></table></div>
   </div>
 </div>
 {% endblock %}
 {% block extra_js %}
 <script>
+const LEVELS = {bad: "Problem", warn: "Check", ok: "OK", off: "Off"};
+const AREAS = ["Price feed", "Background jobs", "Records and safety", "Keys in .env", "Model files"];
+const GROUPS = [
+  ["NSE and BSE indices", s => PTS_SYMS.has(s)],
+  ["MCX commodities", s => MCX_SYMS.has(s)],
+  ["Currency", s => FOREX_INR.has(s) || FOREX_USD.has(s)],
+  ["Crypto", s => ROUND_THE_CLOCK.has(s)],
+  ["NSE shares", () => true],
+];
+let expected = [];
+
+function groupOf(s) { return GROUPS.findIndex(g => g[1](s)); }
+
 function feed() {
-  const rows = Object.keys(Market.prices).sort().map(s => {
-    const p = Market.prices[s], a = feedAge(s);
-    return `<tr><td class="ui">${esc(s)}</td><td class="r">${fmtDisplay(s, p.display, p.label)}</td><td class="r ${a > STALE_AFTER ? "dn" : "up"}">${a === Infinity ? "unknown" : Math.round(a) + " s"}</td></tr>`;
+  const all = [...new Set([...Object.keys(Market.prices), ...expected])];
+  if (!all.length) return;
+  const only = $("only-bad").checked;
+  let html = "";
+  GROUPS.forEach(([title], i) => {
+    const rows = all.filter(s => groupOf(s) === i).sort().map(s => {
+      const p = Market.prices[s], closed = isClosed(s), bad = !p || isStale(s);
+      if (only && !bad) return "";
+      const a = feedAge(s);
+      const age = !p ? "not received" : a === Infinity ? "unknown" : a < 120 ? Math.round(a) + " s" : a < 7200 ? Math.round(a / 60) + " min" : Math.round(a / 3600) + " h";
+      const source = !p ? "" : p.source === "angel" ? "Angel One" : "Yahoo (may be delayed)";
+      return `<tr><td class="ui">${esc(s)}</td><td class="r">${p ? fmtDisplay(s, p.display, p.label) : "—"}</td><td class="${p && p.source === "angel" ? "" : "dim"}">${source}</td><td class="r ${bad ? "dn" : closed ? "dim" : "up"}">${age}${closed && p ? ", closed" : ""}</td></tr>`;
+    }).join("");
+    if (rows) html += `<tr class="grp"><td colspan="4">${title}</td></tr>` + rows;
   });
-  if (rows.length) $("feed").innerHTML = rows.join("");
+  $("feed").innerHTML = html || `<tr><td colspan="4" class="empty">No stale or missing prices.</td></tr>`;
 }
-setInterval(feed, 2000);
-every(60000, async () => {
-  const [c, h] = await Promise.all([api("/api/config-status"), api("/api/system-health")]);
-  const names = {angel: "Angel One", telegram: "Telegram", news_api: "NewsAPI", gnews: "GNews", coinswitch: "CoinSwitch"};
-  $("keys").innerHTML = c.ok ? Object.entries(names).map(([k, n]) => `<tr><td class="ui">${n}</td><td>${c.configured[k] ? "Saved" : "Not set"}</td></tr>`).join("") : `<tr><td class="empty">Unavailable</td></tr>`;
-  $("models").innerHTML = h.ok ? h.health.models.map(m => `<tr><td class="ui">${esc(m.asset)}</td><td>${m.trained ? "Saved " + esc(m.last_train) : "No file"}</td></tr>`).join("") : `<tr><td class="empty">Unavailable</td></tr>`;
+
+const line = (c, withArea) => `<tr><td class="ui">${esc(c.name)}${withArea ? `<span class="st-fix">${esc(c.area)}</span>` : ""}</td><td>${esc(c.detail)}${c.fix ? `<span class="st-fix">${esc(c.fix)}</span>` : ""}</td><td><span class="lv ${c.level}">${LEVELS[c.level]}</span></td></tr>`;
+const card = (title, body) => `<div class="card"><div class="card-hd">${title}</div><table class="st-list"><tbody>${body}</tbody></table></div>`;
+
+async function load() {
+  const r = await api("/api/status-report");
+  const banner = $("banner");
+  if (!r.ok) {
+    banner.className = "st-banner bad";
+    banner.innerHTML = `<b>Status is unavailable</b><span>${esc(r.error || "The server did not answer")}. What is shown below may be out of date.</span>`;
+    return;
+  }
+  expected = r.expected_symbols;
+  const bad = r.checks.filter(c => c.level === "bad"), warn = r.checks.filter(c => c.level === "warn");
+  const level = bad.length ? "bad" : warn.length ? "warn" : "ok";
+  banner.className = "st-banner " + level;
+  banner.innerHTML = bad.length ? `<b>${bad.length} problem${bad.length > 1 ? "s" : ""}</b><span>Do not rely on the affected parts until fixed.${warn.length ? ` ${warn.length} more to check.` : ""}</span>`
+    : warn.length ? `<b>${warn.length} item${warn.length > 1 ? "s" : ""} to check</b><span>No failed checks.</span>`
+    : `<b>All checks passed</b><span>This does not test strategy accuracy.</span>`;
+  const attention = [...bad, ...warn];
+  $("groups").innerHTML = (attention.length ? card("Needs attention", attention.map(c => line(c, true)).join("")) : "")
+    + AREAS.map(a => {      // a row is listed once: problems above, the rest by area
+        const rest = r.checks.filter(c => c.area === a && (c.level === "ok" || c.level === "off"));
+        return rest.length ? card(a, rest.map(c => line(c)).join("")) : "";
+      }).join("");
+  $("checked").textContent = "Checked " + new Date(r.checked_at).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + " IST";
+  $("tg-test").hidden = !r.telegram_ready;
+  feed();
+}
+
+$("only-bad").addEventListener("change", feed);
+$("recheck").addEventListener("click", load);
+$("tg-test").addEventListener("click", async e => {
+  e.target.disabled = true;
+  const r = await api("/api/notification-test", "POST", {});
+  toast(r.ok ? "Telegram test sent" : "Telegram test failed. Check the token and chat ID.", r.ok ? "ok" : "err");
+  e.target.disabled = false;
 });
+setInterval(feed, 2000);
+every(15000, load);
 </script>
 {% endblock %}
