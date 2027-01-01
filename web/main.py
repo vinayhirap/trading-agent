@@ -1198,57 +1198,19 @@ async def api_fii_dii_delete(request: Request):
 
 # ── API: OPTIONS OI ───────────────────────────────────────────────────────────
 @api.get("/options-oi")
-async def api_options_oi(symbol: str = "NIFTY50"):
+async def api_options_oi(symbol: str = "NIFTY50", expiry: int = 0, capital: float = 10000):
     try:
-        from src.analysis.options_oi import OptionsOIAnalyzer
+        from src.analysis.options_oi import OptionsOIAnalyzer, page_payload
+        from src.utils.market_hours import MarketHours
         analyzer = OptionsOIAnalyzer()
-        chain    = await asyncio.get_event_loop().run_in_executor(
-            None, lambda: analyzer.get_chain(symbol)
-        )
+        chain = await asyncio.get_event_loop().run_in_executor(
+            None, lambda: analyzer.get_chain(symbol, expiry_index=min(max(expiry, 0), 5)))
         if not chain:
-            return {"ok": False, "error": "NSE chain unavailable — market hours only"}
-
-        # Serialize chain to dict (OptionsChain has no to_dict — build manually)
-        strikes_list = []
-        for s in chain.strikes:
-            strikes_list.append({
-                "strike":       s.strike,
-                "call_oi":      s.call_oi,
-                "call_oi_chg":  s.call_oi_chg,
-                "call_vol":     s.call_volume,
-                "call_iv":      s.call_iv,
-                "call_ltp":     s.call_ltp,
-                "put_oi":       s.put_oi,
-                "put_oi_chg":   s.put_oi_chg,
-                "put_vol":      s.put_volume,
-                "put_iv":       s.put_iv,
-                "put_ltp":      s.put_ltp,
-                "is_atm":       s.is_atm,
-            })
-
-        # Compute DTE
-        dte = None
-        try:
-            from datetime import datetime as _dt
-            expiry_dt = _dt.strptime(chain.expiry, "%d-%b-%Y")
-            dte = (expiry_dt - _dt.now()).days
-        except Exception:
-            pass
-
-        return {
-            "ok": True,
-            "chain": {
-                "symbol":     chain.symbol,
-                "expiry":     chain.expiry,
-                "spot":       chain.spot_price,
-                "atm_strike": chain.atm_strike,
-                "pcr":        chain.pcr,
-                "max_pain":   chain.max_pain_simple,
-                "dte":        dte,
-                "iv_rank":    None,   # not computed — placeholder
-                "strikes":    strikes_list,
-            }
-        }
+            return {"ok": False, "error": "NSE did not return an option chain"}
+        hours = MarketHours()
+        now = hours.now_ist().replace(tzinfo=None)
+        capital = min(max(capital, 1000), 1e8)
+        return {"ok": True, "chain": page_payload(chain, capital, now, hours.is_nse_tradeable())}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

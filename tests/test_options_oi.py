@@ -106,3 +106,47 @@ def test_logger_skips_a_closed_market(analyzer, tmp_path):
     out = tmp_path / "log"
     assert oi_log.run(out, analyzer=analyzer, market_open=False) == 0
     assert not out.exists() and not analyzer._session.urls
+
+
+def _chain(premium=50.0, put_far=100):
+    now = datetime(2027, 1, 1, 10, 0)
+    data = [{"expiryDates": "05-Jan-2027",
+             "CE": {"strikePrice": k, "openInterest": 100, "lastPrice": premium},
+             "PE": {"strikePrice": k, "openInterest": put_far if k == 23500 else 90, "lastPrice": premium}}
+            for k in range(23500, 26501, 50)]
+    raw = {"records": {"underlyingValue": 25000, "data": data, "timestamp": "01-Jan-2027 09:59:00"},
+           "expiry": "05-Jan-2027"}
+    return oi.OptionsOIAnalyzer()._parse_chain(raw, "NIFTY", 10), now
+
+
+def test_pcr_and_max_pain_use_the_whole_chain():
+    chain, _ = _chain(put_far=5000)
+    assert len(chain.strikes) == 21 and len(chain.all_strikes) == 61
+    assert chain.total_put_oi == 5000 + 90 * 60
+
+
+def test_days_to_expiry():
+    assert oi.days_to_expiry("05-Jan-2027", datetime(2027, 1, 1, 14, 52)) == 4
+    assert oi.days_to_expiry("05-Jan-2027", datetime(2027, 1, 5, 10)) == 0
+
+
+def test_action_blocks_a_lot_that_breaks_the_risk_limit():
+    chain, now = _chain(premium=150.0)
+    a = oi.build_action(chain, 10000, now, True)
+    assert a["verdict"] == "NO TRADE" and a["side"] == "PE" and a["stop"] is None
+
+
+def test_action_paper_trade_and_its_blockers():
+    chain, now = _chain(premium=50.0)
+    a = oi.build_action(chain, 100000, now, True)       # Rs 2,000 risk / 65 = 30.8 points
+    assert a["verdict"] == "PAPER TRADE ONLY" and a["stop"] == 19.23
+    assert oi.build_action(chain, 100000, now, False)["verdict"] == "NO TRADE"
+    assert oi.build_action(chain, 100000, now + timedelta(minutes=30), True)["verdict"] == "NO TRADE"
+    assert oi.page_payload(chain, 100000, now, True)["straddle"] == 100.0
+
+
+def test_logger_keeps_an_older_files_columns(analyzer, tmp_path):
+    path = tmp_path / f"NIFTY_{datetime.now():%Y-%m}.csv"
+    path.write_text("time,expiry,spot\n", encoding="utf-8")
+    oi_log.run(tmp_path, analyzer=analyzer, symbols=("NIFTY",), market_open=True)
+    assert all(len(r) == 3 for r in csv.reader(path.open()))

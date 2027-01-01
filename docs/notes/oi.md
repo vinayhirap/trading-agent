@@ -20,3 +20,17 @@ NIFTY, reading to that day's close. 09:30 reading; expiry days skipped for R31 a
 ## Next
 - Scoring script once 60 sessions exist.
 - `web/main.py`: days to expiry reads -1 on expiry day if computed from midnight (seen in code, not reproduced).
+
+## 1 Jan 2027 (chat/oi): page review
+- High, fixed: PCR and max pain used only 10 strikes each side of ATM. They now use the whole chain.
+- High, avoided: new CSV columns would misalign an existing month's log; the logger keeps the file's header.
+- Medium, fixed: days to expiry was one short (-1 on expiry day); "Updated" showed the click time, not NSE's;
+  a slow reply could show one index under the other's name.
+- Low, fixed: "resistance/support/new shorts" labels claimed who opened positions; bars did not fill the width;
+  the empty IV Rank card is gone.
+- Added: expiry selector, ATM IV, straddle range, OI walls, buildup labels, and an Action card (paper only).
+  The action uses R31, NIFTY only, NOT scored. Risk 2%; the "stop at least 20% of premium" floor is a
+  rule of thumb, not tested.
+- Lot sizes 65 (NIFTY) and 30 (BANKNIFTY) match secondary sources, checked 1 Jan 2027.
+- Not run against live NSE.
+- Next: score R31 after 60 sessions; PCR and max pain history from `data/options/`.
