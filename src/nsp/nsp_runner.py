@@ -3,6 +3,7 @@
 It borrows the price feed's Angel One login: a second login would risk logging the feed out.
 """
 import threading
+import time
 from datetime import datetime
 
 from loguru import logger
@@ -14,6 +15,7 @@ from src.nsp.nsp_manager import nsp_manager
 _lock = threading.Lock()
 _work = threading.Lock()      # a tick and a preview must not run together
 _scheduler = None
+TRIES = 3
 
 
 class DashboardEngine(eng.NSPSignalEngine):
@@ -26,10 +28,16 @@ class DashboardEngine(eng.NSPSignalEngine):
         return True
 
     def _fetch_ohlcv(self, symbol, interval, bars):
-        if self._login_day is not None:
-            from src.data.angel_candles import _wait_turn     # one queue with the charts
+        if self._login_day is None:
+            return super()._fetch_ohlcv(symbol, interval, bars)
+        from src.data.angel_candles import _wait_turn     # one queue with the charts
+        for attempt in range(1, TRIES + 1):
+            self._yahoo.discard(symbol)
             _wait_turn()
-        return super()._fetch_ohlcv(symbol, interval, bars)
+            df = super()._fetch_ohlcv(symbol, interval, bars)
+            if symbol not in self._yahoo or attempt == TRIES:
+                return df
+            time.sleep(3 * attempt)      # usually "Too many requests": Angel One clears in seconds
 
 
 def _tick(engine) -> None:
