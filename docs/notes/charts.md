@@ -70,3 +70,9 @@ Next: check against the live feed in market hours.
 - Open (Medium): alerts start only on the first chart request (needs main.py); one timeframe per watcher; no holiday check.
 - Not verified: real Telegram, live Angel One, browser rendering of the clip. Full Charts page audit and comparison with other tools not done.
 - `python -m web.pine_tune`: fixed list of 13 variants, picked on the older half, checked on the newer half. Passing needs points after cost in both and 30 trades each.
+
+## 2027-01-01, verdict on "Confluence Pro v4.5" (owner's runs, NIFTY50, 15 points cost)
+Do not trade it and do not tune it further. Alerts are a study aid only.
+- `pine_tune` 15m (older half of 12 months): all 13 variants negative; as it is -606 points, 37 trades.
+- `pine_tune` 5m (older half of 12 months): all 13 variants negative; as it is -1638 points, 122 trades. Best gross about 3 points a trade.
+- `pine_test` 1m (2 months): -4867 points, 354 trades, 15.3% wins, no green day.
