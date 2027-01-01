@@ -56,3 +56,14 @@ Later 29 Dec:
 Still open: screen rules not backtested; price check opens its own Angel One session (effect on live prices
 not checked); job status lost on restart. Regime: switching its ADX to Wilder needs a test first; ML not
 retrained on the new regime labels.
+
+## Verdict, 1 Jan 2027 (owner's runs, NSE store to 31 Dec 2026, 497 shares)
+Swing: 172 trades, 8.7% won, -11.06% / -7.61% a year against NIFTY 14.74% / 7.66%. Momentum (2% risk):
+126 trades, 31.0% won, -0.41% / -8.04%. Quarterly and monthly rules 0 of 4, NSP failed a full year.
+**Retired. Do not retune these on the same history.**
+
+Before testing any new idea:
+1. Write the rule, sizing, costs and pass conditions, and commit them before the first run.
+2. One run decides. A changed setting is a new trial: count it and record it.
+3. It must beat NIFTY 50 after costs in both halves, inside the 2% risk and 3 position limits.
+4. A pass earns paper trading only: 3 months and 50 closed trades with positive expectancy.

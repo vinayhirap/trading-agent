@@ -313,3 +313,19 @@ def test_every_model_signal_says_it_is_unproven():
     from src.alerts.telegram_sender import _enrich_if_signal
     text = format_signal_telegram("SBIN", {"bias": "BUY", "price": 800.0, "confidence": 0.7})
     assert text.startswith(UNPROVEN) and _enrich_if_signal(text) == text
+
+
+def test_opt_in_summary_signals_carry_the_warning_and_no_made_up_confidence(monkeypatch):
+    from src.alerts import daily_summary
+    from src.alerts.signal_formatter import UNPROVEN
+
+    monkeypatch.setenv("SUMMARY_SIGNALS", "1")
+    row = {"symbol": "SBIN", "bias": "STRONG BUY", "conf": 0.78, "score": 4, "price": 800.0, "chg_pct": 1.0,
+           "rsi": 60.0, "adx": 25.0, "sl": 780.0, "target": 840.0}
+    for name, value in (("_scan_signals", [row]), ("_portfolio_summary", {}), ("_accuracy_stats", {}),
+                        ("_fetch_fii_dii", {}), ("_fetch_regime", "BULL_TREND")):
+        if hasattr(daily_summary, name):
+            monkeypatch.setattr(daily_summary, name, lambda v=value: v)
+    text = daily_summary.build_summary()
+    assert UNPROVEN in text and "Reading up" in text
+    assert "Long:" not in text and "78%" not in text

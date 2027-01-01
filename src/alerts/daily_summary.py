@@ -332,7 +332,9 @@ def build_summary() -> str:
 
     if with_signals:
         # ── Signals ───────────────────────────────────────────────────────────
+        from src.alerts.signal_formatter import UNPROVEN
         lines.append("")
+        lines.append(UNPROVEN)
         lines.append("─── <b>SIGNALS</b> ───────────────────")
         actionable = [s for s in signals if s["bias"] != "NEUTRAL"]
         actionable.sort(key=lambda x: (x["conf"], abs(x["score"])), reverse=True)
@@ -347,7 +349,7 @@ def build_summary() -> str:
                 else:                       icon, clr = "⚪", "  "
                 rsi_bar = _bar(s["rsi"] - 50, 30, width=5)
                 lines.append(
-                    f"{icon} <b>{s['symbol']:<12}</b> <code>{clr} {s['conf']:.0%}</code>"
+                    f"{icon} <b>{s['symbol']:<12}</b> <code>{clr}</code>"
                     f"  RSI <code>{s['rsi']:.0f}</code>"
                 )
         else:
@@ -398,11 +400,11 @@ def build_summary() -> str:
         buys  = sorted([s for s in signals if "BUY"  in s["bias"]], key=lambda x: x["conf"], reverse=True)
         sells = sorted([s for s in signals if "SELL" in s["bias"]], key=lambda x: x["conf"], reverse=True)
         if buys:
-            buy_str = "  ".join(f"<b>{s['symbol']}</b> <code>{s['conf']:.0%}</code>" for s in buys[:4])
-            lines.append(f"🟢 Long:  {buy_str}")
+            buy_str = "  ".join(f"<b>{s['symbol']}</b>" for s in buys[:4])
+            lines.append(f"🟢 Reading up:   {buy_str}")
         if sells:
-            sell_str = "  ".join(f"<b>{s['symbol']}</b> <code>{s['conf']:.0%}</code>" for s in sells[:4])
-            lines.append(f"🔴 Short: {sell_str}")
+            sell_str = "  ".join(f"<b>{s['symbol']}</b>" for s in sells[:4])
+            lines.append(f"🔴 Reading down: {sell_str}")
         if not buys and not sells:
             lines.append("⚪ <i>No setups — wait for breakout confirmation</i>")
 
