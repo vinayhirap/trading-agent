@@ -31,6 +31,9 @@ ENTRIES = {"BUY", "SELL"}
 STOPS = {"SL", "BE", "TSL"}
 SETTLE = 3          # seconds after a close before asking for the finished candle
 TRIES = 4           # the broker's history can be a few seconds late
+ATTEMPTS = 4        # times one candle is asked for again after a failure
+RETRY_AFTER = 35    # seconds between those attempts
+CATCH_UP = 3        # missed candles whose signals are still reported
 
 _thread = None
 _guard = threading.Lock()
@@ -119,21 +122,29 @@ class Watch:
     def _key(self, candle: int, kind: str) -> str:
         return f"pine:{self.symbol}:{self.frame}:{candle}:{kind}"
 
-    def closed(self, out: dict, candle: int, close: float) -> None:
-        """Report what happened on the candle that just closed, and keep the levels for live watching."""
+    def closed(self, out: dict, candle: int, close: float, since: int | None = None, closes: dict | None = None) -> None:
+        """Report the candle that just closed, and any missed after `since`; keep the levels for live watching."""
         self.levels = dict(out.get("levels") or [])
         marks = out.get("marks") or []
         entry = max((i for i, m in enumerate(marks) if m["text"] in ENTRIES), default=None)
         self.done = {k for m in marks[entry + 1:] for k in kinds(m["text"])} if entry is not None else set()
-        when = f"candle {datetime.fromtimestamp(candle, timezone.utc):%d %b %H:%M} IST, closed"
+        step = MINUTES[self.frame] * 60
+        first = candle if since is None else max(since + 1, candle - (CATCH_UP - 1) * step)
         for mark in marks:
-            if mark["time"] != candle:
+            at = mark["time"]
+            if not first <= at <= candle:
                 continue
             text = mark["text"]
-            price = close if text in ENTRIES or text.startswith("EXIT") else self.levels.get(text)
+            when = f"candle {datetime.fromtimestamp(at, timezone.utc):%d %b %H:%M} IST, closed"
+            if at < candle:
+                when += " (late: data was not available in time)"
+            if text in ENTRIES or text.startswith("EXIT"):
+                price = (closes or {}).get(at, close if at == candle else None)
+            else:
+                price = self.levels.get("SL" if text in STOPS else text) if at == candle else None
             for kind in kinds(text):
                 shown = kind if text.startswith("TP") else text
-                self.send(self._key(candle, kind), message(self.symbol, self.frame, shown, price, self.levels, when))
+                self.send(self._key(at, kind), message(self.symbol, self.frame, shown, price, self.levels, when))
 
     def touched(self, price: float, candle: int, now: datetime) -> None:
         """The live price reached the stop or a target of the open trade."""
@@ -173,8 +184,8 @@ def _candles(symbol: str, frame: str, candle: int) -> list | None:
     """Finished Angel One candles up to `candle`. Never alerts from delayed or old data."""
     from web import candles
 
-    for _ in range(TRIES):
-        out = candles.load(symbol, frame, fresh=True)
+    for attempt in range(TRIES):
+        out = candles.load(symbol, frame, fresh=attempt > 0)   # share the page's request when it has the candle
         if out.get("ok") and out["source"] == "Angel One" and not out["stale"]:
             rows = [r for r in out["candles"] if r["time"] <= candle]
             if rows and rows[-1]["time"] == candle:
@@ -187,7 +198,8 @@ def _loop() -> None:
     from src.streaming.price_store import price_store
 
     watches: dict = {}
-    seen: dict = {}
+    seen: dict = {}        # last candle checked successfully
+    tried: dict = {}       # (candle, attempts, earliest next attempt)
     while True:
         time.sleep(1)
         try:
@@ -202,11 +214,15 @@ def _loop() -> None:
                 candle = closed_candle(symbol, minutes, now)
                 if candle is None:
                     continue
-                if seen.get(key) != candle and (int(now.timestamp()) + 19800 - candle) >= minutes * 60 + SETTLE:
-                    seen[key] = candle
+                asked, count, after = tried.get(key, (None, 0, 0.0))
+                if asked != candle:
+                    count, after = 0, 0.0
+                closed_for = int(now.timestamp()) + 19800 - candle - minutes * 60
+                if seen.get(key) != candle and closed_for >= SETTLE and count < ATTEMPTS and time.monotonic() >= after:
+                    tried[key] = (candle, count + 1, time.monotonic() + RETRY_AFTER)
                     rows = _candles(symbol, chosen["timeframe"], candle)
                     if rows is None:
-                        logger.warning(f"pine alerts {symbol}: no fresh Angel One candle, nothing sent")
+                        logger.warning(f"pine alerts {symbol}: no fresh Angel One candle (attempt {count + 1} of {ATTEMPTS})")
                         watch.levels = {}
                         continue
                     started = time.monotonic()
@@ -216,7 +232,8 @@ def _loop() -> None:
                         logger.warning(f"pine alerts {symbol}: {out.get('error')}")
                         watch.levels = {}
                         continue
-                    watch.closed(out, candle, rows[-1]["close"])
+                    watch.closed(out, candle, rows[-1]["close"], seen.get(key), {r["time"]: r["close"] for r in rows})
+                    seen[key] = candle
                     logger.info(f"pine alerts {symbol} {chosen['timeframe']}: checked in {time.monotonic() - started:.1f}s")
                 age = price_store.age_seconds(symbol)
                 price = price_store.get(symbol, fallback=False)

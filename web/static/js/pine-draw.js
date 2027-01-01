@@ -1,7 +1,7 @@
 /* Draws a Pine script's boxes, lines, labels and level paths over the candles
    (a Lightweight Charts series primitive). */
 "use strict";
-function PineDraw(chart, series, getRows) {
+function PineDraw(chart, series, getRows, floor = () => 1) {
   let shapes = {boxes: [], lines: [], labels: [], paths: []}, visible = true, redraw = () => {}, index = new Map(), seen = null;
   const DASH = {style_dashed: [6, 4], style_dotted: [2, 3]};
 
@@ -63,7 +63,9 @@ function PineDraw(chart, series, getRows) {
 
   const view = (paint, z) => ({zOrder: () => z, renderer: () => ({draw: target => target.useMediaCoordinateSpace(({context, mediaSize}) => {
     if (!visible) return;
-    context.save(); paint(context, mediaSize); context.restore();
+    context.save();
+    context.beginPath(); context.rect(0, 0, mediaSize.width, mediaSize.height * floor()); context.clip();   // stay out of the RSI panel
+    paint(context, mediaSize); context.restore();
   })})});
   const views = [view(back, "bottom"), view(front, "top")];
   series.attachPrimitive({attached: api => { redraw = api.requestUpdate; }, updateAllViews() {}, paneViews: () => views});
