@@ -470,3 +470,32 @@ def test_chart_check_uses_broker_candles_only(monkeypatch, capsys):
     monkeypatch.setattr(candles, "_yahoo", lambda *a: pytest.fail("used Yahoo"))
     assert check.main(["NIFTY50"]) == 0
     assert "5 of 5 candles agree" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js is not installed")
+def test_stop_and_target_are_still_watched_when_candles_are_refused(monkeypatch):
+    from src.streaming.price_store import price_store
+
+    sent, passes = [], []
+    w = watch.Watch("NIFTY50", "5m", lambda key, text: sent.append(text))
+    w.levels = {"Entry": 100.0, "SL": 90.0, "TP1": 110.0}
+    monkeypatch.setattr(watch, "Watch", lambda *a: w)
+    monkeypatch.setattr(watch, "config", lambda: {"symbols": ["NIFTY50"], "timeframe": "5m", "cost": 15, "script": None})
+    monkeypatch.setattr(watch, "closed_candle", lambda *a: 1200)
+    monkeypatch.setattr(watch, "session", lambda s: (0, 24 * 60))
+    monkeypatch.setattr(watch, "_candles", lambda *a: None)
+    monkeypatch.setattr(price_store, "get", lambda *a, **k: 111.0)
+    monkeypatch.setattr(price_store, "age_seconds", lambda s: 1)
+
+    class Stop(BaseException):
+        pass
+
+    def sleep(seconds):
+        passes.append(1)
+        if len(passes) > 3:
+            raise Stop
+
+    monkeypatch.setattr(watch.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        watch._loop()
+    assert len(sent) == 1 and "TP1" in sent[0]

@@ -214,6 +214,8 @@ def _loop() -> None:
                 candle = closed_candle(symbol, minutes, now)
                 if candle is None:
                     continue
+                if seen.get(key) and seen[key] // 86400 != candle // 86400:
+                    watch.levels = {}                       # yesterday's trade is not today's
                 asked, count, after = tried.get(key, (None, 0, 0.0))
                 if asked != candle:
                     count, after = 0, 0.0
@@ -223,7 +225,7 @@ def _loop() -> None:
                     rows = _candles(symbol, chosen["timeframe"], candle)
                     if rows is None:
                         logger.warning(f"pine alerts {symbol}: no fresh Angel One candle (attempt {count + 1} of {ATTEMPTS})")
-                        watch.levels = {}
+                        # the levels stay: the live price comes by another route and is still watched
                         continue
                     started = time.monotonic()
                     out = run_script(chosen["script"].read_text(encoding="utf-8-sig"), symbol, chosen["timeframe"],
