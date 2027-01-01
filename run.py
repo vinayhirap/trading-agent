@@ -22,6 +22,8 @@ if __name__ == "__main__":
 ║  API Docs:  http://localhost:8010/docs               ║
 ╚══════════════════════════════════════════════════════╝
     """)
+    from src import research_auto
+    research_auto.start()
     uvicorn.run("web.main:app", host="127.0.0.1", port=8010,
                 reload=False, log_level="info",
                 ws_ping_interval=20, ws_ping_timeout=20)
