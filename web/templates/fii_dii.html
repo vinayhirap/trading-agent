@@ -48,7 +48,7 @@
   <div class="dim" id="chart-sum" style="margin-top:6px"></div>
 </div>
 
-<div class="g2">
+<div class="g2" style="align-items:start">
   <div class="card">
     <div class="card-hd">Streaks and size of the day</div>
     <div id="streaks" class="dim">—</div>
@@ -162,9 +162,9 @@ async function loadData() {
   const size = s.rank.fii === null ? "Needs 21 held days to compare today with the past." :
     `Against the ${s.rank_days} earlier days held, this day's flow is larger than ${s.rank.fii}% (FII) and ${s.rank.dii}% (DII).`;
   document.getElementById("streaks").innerHTML = `<div>${streak("FII", s.streak.fii, s.streak_total.fii)}</div><div>${streak("DII", s.streak.dii, s.streak_total.dii)}</div>` +
-    `<div style="margin-top:8px">${size}</div><div style="margin-top:8px;font-size:11px">History without a gap: ${s.unbroken_days} trading day(s). 5 and 20 day totals appear once that many are held.</div>`;
+    `<div style="margin-top:8px">${size}</div><div style="margin-top:8px;font-size:11px">History without a gap: ${s.unbroken_days} trading day(s).${s.unbroken_days < 20 ? " 5 and 20 day totals appear once that many are held." : ""}</div>`;
   document.getElementById("month-body").innerHTML = s.months.map(m =>
-    `<tr><td class="ui">${esc(m.month)}</td>${netCell(m.fii)}${netCell(m.dii)}<td class="${m.days < m.trading_days ? "dn" : ""}">${m.days} of ${m.trading_days}</td></tr>`).join("");
+    `<tr><td class="ui">${new Date(m.month + "-01T00:00:00Z").toLocaleDateString("en-GB", {month: "short", year: "numeric", timeZone: "UTC"})}</td>${netCell(m.fii)}${netCell(m.dii)}<td class="${m.days < m.trading_days ? "dn" : ""}">${m.days} of ${m.trading_days}</td></tr>`).join("");
 
   const hist = res.data.history || [];
   set("hist-count", hist.length + " day(s) held");
