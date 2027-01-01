@@ -15,4 +15,5 @@ A pass earns a 3-position portfolio test against NIFTY 50, then paper trading. I
 Run: `win\dip_rule.ps1`
 
 ## Results
-Not run yet.
+1 Jan 2027, owner's PC, 2005 to 2027, 70,003 trades: **FAIL**. Net -0.74% a trade (halves -0.84% / -0.65%), win rate 50.2%.
+Control: -0.58% / -0.66%. The dip added nothing over any uptrend day. Do not adjust this rule.
