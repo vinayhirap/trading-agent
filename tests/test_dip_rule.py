@@ -23,8 +23,9 @@ def history(tail_open, tail_low, tail_close):
 def test_buys_the_next_open_and_sells_the_open_after_the_bounce():
     trades = dip.dips(history([281, 300, 305], [278, 299, 304], [299, 304, 306]))
     date, net = trades[0]
-    assert date == pd.date_range("2020-01-01", periods=225, freq="B")[222]      # the open after the signal
-    assert 0 < net < (305 - 281) / 281          # charges and slippage come out
+    # signal on the first sharp fall (row 220), bought at the next open (280), sold at the open after the bounce (300)
+    assert date == pd.date_range("2020-01-01", periods=225, freq="B")[221]
+    assert 0.055 < net < (300 - 280) / 280          # charges and slippage come out
 
 
 def test_the_stop_limits_the_loss():
