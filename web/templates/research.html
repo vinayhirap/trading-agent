@@ -21,6 +21,7 @@
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Research</div>
   <div class="page-sub">Strategy tests and a long-term shortlist. Nothing here places an order or is advice.</div></div></div>
+<p class="r-note" id="r-auto"></p>
 <div id="r-job" role="status" aria-live="polite"></div>
 
 <div class="card r-card"><div class="r-head"><h3>Where the evidence stands</h3></div>
@@ -29,8 +30,8 @@
 
 <div class="r-h2">Strategy tests</div>
 {% for job, title, note, label in [
-  ("swing_nse", "Swing rule, shares listed at the time", "The fairer swing test: includes delisted shares. Needs the NSE store (win\\nse_sync.ps1, then win\\nse_universe.ps1).", "Run test"),
-  ("momentum", "Monthly momentum, shares listed at the time", "Needs the same NSE store. Only the 2% risk version counts.", "Run test"),
+  ("swing_nse", "Swing rule, shares listed at the time", "The fairer swing test: includes delisted shares. Updates the NSE store and company list first.", "Run test"),
+  ("momentum", "Monthly momentum, shares listed at the time", "Updates the NSE store and company list first. Only the 2% risk version counts.", "Run test"),
   ("factors", "Quarterly rules, 2012 onwards", "Third-party price history: about 400 MB is downloaded the first time. Do not tune rules after seeing this.", "Run test"),
   ("swing", "Swing rule, today's large companies", "Quick check only. These companies are the survivors, and NIFTY leaves out dividends, so results look better than they were.", "Run test"),
   ("nsp", "NSP, NIFTY 50 5-minute, one year", "Needs Angel One for a full year of candles. Do not tune NSP on the same year and call it a pass.", "Run test")] %}
@@ -218,15 +219,22 @@ async function load() {
   }
   const job = data.job;
   summary(data.reports);
+  const auto = data.auto || {on: false, every: {}};
+  document.getElementById("r-auto").textContent = auto.on
+    ? "Reports run by themselves when due, while the app is running. The buttons run one now."
+    : "Automatic runs are off (RESEARCH_AUTO=0). Use the buttons.";
   for (const [name, report] of Object.entries(data.reports)) {
     const body = document.getElementById("b-" + name);
     if (!body) continue;
     const age = report && report.age_days > 30 ? ` (${report.age_days} days old)` : "";
     const stamp = document.getElementById("t-" + name);
-    stamp.textContent = report && report.saved ? "Saved " + report.saved + age : "";
+    const days = auto.every[name];
+    const next = !auto.on ? "" : days ? ` · runs every ${days} days` : " · runs only when missing";
+    stamp.textContent = (report && report.saved ? "Saved " + report.saved + age : "Not run yet") + next;
     stamp.className = age ? "r-warn" : "dim";
-    document.getElementById("e-" + name).innerHTML = job.name === name && job.ok === false
-      ? `<p class="r-fail">The last run failed${report ? ". The result below is from an earlier run" : ""}.</p><div class="r-log">${txt(job.output)}</div>` : "";
+    const last = (data.last || {})[name];
+    document.getElementById("e-" + name).innerHTML = last && last.ok === false
+      ? `<p class="r-fail">The last run failed${report ? ". The result below is from an earlier run" : ""}.</p><div class="r-log">${txt(last.output)}</div>` : "";
     const key = JSON.stringify(report && [report.saved, report.data, report.error]);
     if (drawn[name] === key) continue;
     drawn[name] = key;
@@ -245,7 +253,7 @@ async function load() {
   document.getElementById("r-job").innerHTML = job.running ? `<div class="card r-card">Running ${txt(job.name.replace("_", " "))} since ${txt(job.started)}. This can take several minutes; you may leave this page.</div>`
     : job.ok === false ? `<div class="card r-card r-fail">The ${txt(job.name.replace("_", " "))} run failed. Details are in its card below.</div>`
     : job.ok ? `<div class="card r-card">The ${txt(job.name.replace("_", " "))} run finished at ${txt(job.finished)}.<details><summary>Last lines of its output</summary><div class="r-log">${txt(job.output)}</div></details></div>` : "";
-  if (job.running) timer = setTimeout(load, 3000);
+  timer = setTimeout(load, job.running ? 3000 : 60000);     // an automatic run may start at any time
 }
 
 document.querySelectorAll(".r-run").forEach(b => b.addEventListener("click", async () => {

@@ -70,3 +70,8 @@ Before testing any new idea:
 
 1 Jan 2027: the screen scores its saved shortlists once they are 30 days old (top 5 against all), and the
 last run's status survives a restart.
+
+## Automatic runs (1 Jan 2027)
+`src/research_auto.py`, started by `run.py`. Weekly: price check, screen. Monthly: swing, momentum, large-cap
+swing, NSP. Quarterly rules only when missing. Angel One jobs skip 08:45-16:00 on trading days. A failed run
+is retried after 6 hours. The NSE-store tests run `nse_sync` and `nse_universe` first. `RESEARCH_AUTO=0` stops it.

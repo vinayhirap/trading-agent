@@ -1,23 +1,27 @@
 """Research page: run jobs and read results without a terminal."""
 import json
+import os
 import sys
 import time
+from datetime import datetime, timedelta
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from scripts import nsp_backtest, screener, swing
-from src import research_ui
+from src import research_auto, research_ui
 from web.main import app
 
 
 REMEMBER = research_ui._remember
+NOTE = research_ui._note
 
 
 @pytest.fixture(autouse=True)
 def _leave_the_real_run_status_alone(monkeypatch):
     monkeypatch.setattr(research_ui, "_remember", lambda: None)
+    monkeypatch.setattr(research_ui, "_note", lambda *a: None)
 
 
 def test_banks_are_not_marked_on_debt_and_margin():
@@ -177,3 +181,49 @@ def test_the_last_run_survives_a_restart(tmp_path, monkeypatch):
     assert back["name"] == "nsp" and back["ok"] is False and not back["running"]
     (tmp_path / "research_job.json").write_text("{half")
     assert research_ui._recall() == {}
+
+
+def test_auto_run_picks_only_what_is_due(tmp_path, monkeypatch):
+    monkeypatch.setattr(research_ui, "DATA", tmp_path)
+    night = datetime(2027, 1, 4, 20, 0, tzinfo=research_auto.IST)
+    assert research_auto.due(night, {}) == "compare"                     # nothing saved yet
+    noon = night.replace(hour=12)
+    assert research_auto.due(noon, {}) == "screener"                     # Angel One jobs wait for the close
+    recent = {"compare": {"at": night.isoformat()}}
+    assert research_auto.due(night, recent) == "screener"                # not retried for six hours
+    for name, (_, out) in research_ui.JOBS.items():
+        path = tmp_path / out
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"all": {"universe_checked": True}, "rules": {"universe_checked": True}}))
+        os.utime(path, (night.timestamp(), night.timestamp()))
+    assert research_auto.due(night, {}) is None
+    assert research_auto.due(night + timedelta(days=8), {}) == "compare"
+    (tmp_path / "momentum_nse_report.json").write_text('{"rules": {}}')
+    assert research_auto.due(night, {}) == "momentum"                    # an unchecked report is redone
+
+
+@pytest.mark.parametrize("fails, ran, ok", [
+    ("", ["nse_sync", "nse_universe", "swing_nse"], True),
+    ("nse_sync", ["nse_sync", "nse_universe", "swing_nse"], True),
+    ("nse_universe", ["nse_sync", "nse_universe"], False)])
+def test_nse_tests_prepare_their_own_data(monkeypatch, fails, ran, ok):
+    seen = []
+
+    def step(argv):
+        name = argv[0].split("/")[-1][:-3]
+        seen.append(name)
+        return name != fails, "out"
+
+    monkeypatch.setattr(research_ui, "_step", step)
+    monkeypatch.setattr(research_ui, "_job", dict(research_ui._job))
+    research_ui._run("swing_nse")
+    assert seen == ran and research_ui._job["ok"] is ok
+    assert ("download failed" in research_ui._job["output"]) == (fails == "nse_sync")
+
+
+def test_each_run_is_noted(tmp_path, monkeypatch):
+    monkeypatch.setattr(research_ui, "DATA", tmp_path)
+    NOTE("nsp", False, "boom")
+    assert research_ui.tries()["nsp"]["ok"] is False
+    (tmp_path / "research_auto.json").write_text("{half")
+    assert research_ui.tries() == {}
