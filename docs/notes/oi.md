@@ -34,3 +34,11 @@ NIFTY, reading to that day's close. 09:30 reading; expiry days skipped for R31 a
 - Lot sizes 65 (NIFTY) and 30 (BANKNIFTY) match secondary sources, checked 1 Jan 2027.
 - Not run against live NSE.
 - Next: score R31 after 60 sessions; PCR and max pain history from `data/options/`.
+
+## 1 Jan 2027 (chat/oi): live ticks
+- The page now uses `/ws/options`. Premium, OI and volume for 30 strikes each side of ATM tick from Angel
+  SnapQuote on the app's existing socket; IV and farther strikes stay on the NSE snapshot (re-read every 60s).
+- OI and volume units are measured against NSE (contracts or units). If neither fits, NSE's figures are kept.
+- Medium, fixed: the action allowed a paper entry at any time of day; now 09:30 to 09:45 only.
+- Low, fixed: "-0.00L", flat-looking IV bars, uneven KPI cards, "Rs" and rupee signs mixed.
+- NOT run against the live Angel feed. Check the units and the "Live" label on the next trading day.

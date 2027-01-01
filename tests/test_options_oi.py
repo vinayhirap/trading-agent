@@ -109,12 +109,12 @@ def test_logger_skips_a_closed_market(analyzer, tmp_path):
 
 
 def _chain(premium=50.0, put_far=100):
-    now = datetime(2027, 1, 1, 10, 0)
+    now = datetime(2027, 1, 1, 9, 35)
     data = [{"expiryDates": "05-Jan-2027",
              "CE": {"strikePrice": k, "openInterest": 100, "lastPrice": premium},
              "PE": {"strikePrice": k, "openInterest": put_far if k == 23500 else 90, "lastPrice": premium}}
             for k in range(23500, 26501, 50)]
-    raw = {"records": {"underlyingValue": 25000, "data": data, "timestamp": "01-Jan-2027 09:59:00"},
+    raw = {"records": {"underlyingValue": 25000, "data": data, "timestamp": "01-Jan-2027 09:34:00"},
            "expiry": "05-Jan-2027"}
     return oi.OptionsOIAnalyzer()._parse_chain(raw, "NIFTY", 10), now
 

@@ -87,6 +87,10 @@ class AngelOneTicker:
         # Built at runtime from token_resolver
         self._token_to_symbol: dict[str, str] = {}
         self._all_exchange_tokens: dict[str, list[str]] = {}
+        # NSE F&O option quotes for the Options OI page: token -> ltp, close, oi, volume, at
+        self._option_tokens: set[str] = set()
+        self.option_ticks: dict[str, dict] = {}
+        self.option_version = 0
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -117,6 +121,24 @@ class AngelOneTicker:
     def stop(self):
         self._running = False
         self._disconnect_ws()
+
+    def watch_options(self, tokens: list[str]) -> None:
+        """Stream these option contracts too (SnapQuote: price, OI, volume)."""
+        with self._lock:
+            new = [t for t in tokens if t not in self._option_tokens]
+            new = new[:max(0, 800 - len(self._option_tokens))]
+            if not new or not self._connected:
+                return
+            self._option_tokens.update(new)
+        self._subscribe_options(new)
+
+    def _subscribe_options(self, tokens: list[str]) -> None:
+        for i in range(0, len(tokens), self.CHUNK_SIZE):
+            try:
+                self._ws_client.subscribe(correlation_id=f"opt_{i}", mode=3, token_list=[
+                    {"exchangeType": 2, "tokens": list(tokens[i:i + self.CHUNK_SIZE])}])
+            except Exception as e:
+                logger.warning(f"AngelOneTicker: option subscribe error: {e}")
 
     @property
     def is_connected(self) -> bool:
@@ -273,6 +295,15 @@ class AngelOneTicker:
     def _on_tick(self, ws, tick: dict):
         try:
             token  = str(tick.get("token", ""))
+            if tick.get("exchange_type") == 2:     # NSE F&O
+                self.option_ticks[token] = {
+                    "ltp": tick.get("last_traded_price", 0) / 100.0,
+                    "close": tick.get("closed_price", 0) / 100.0,
+                    "oi": tick.get("open_interest", 0),
+                    "volume": tick.get("volume_trade_for_the_day", 0),
+                    "at": time.time()}
+                self.option_version += 1
+                return
             symbol = self._token_to_symbol.get((tick.get("exchange_type"), token))
             if not symbol:
                 return
@@ -317,6 +348,8 @@ class AngelOneTicker:
                     logger.warning(f"AngelOneTicker: subscribe error {exchange}: {e}")
 
         logger.info(f"AngelOneTicker: subscribed {len(self._token_to_symbol)} symbols")
+        if self._option_tokens:        # again after a reconnect
+            self._subscribe_options(sorted(self._option_tokens))
 
     def _disconnect_ws(self):
         try:

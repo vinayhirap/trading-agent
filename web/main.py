@@ -553,6 +553,15 @@ async def ws_signals_slash(websocket: WebSocket):
     await _ws_signals_handler(websocket)
 
 
+@app.websocket("/ws/options")
+async def ws_options(websocket: WebSocket, symbol: str = "NIFTY50", expiry: int = 0, capital: float = 10000):
+    if not ws_allowed(websocket):
+        await websocket.close(code=1008)
+        return
+    from src.analysis.options_live import stream
+    await stream(websocket, symbol, min(max(expiry, 0), 5), capital)
+
+
 # ── Favicon — suppress 404 noise ──────────────────────────────────────────────
 from fastapi.responses import Response
 

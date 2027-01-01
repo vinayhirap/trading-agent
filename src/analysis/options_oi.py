@@ -19,7 +19,7 @@ from src.fotrading.fo_models import LOT_SIZES
 
 ROOT      = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / "data" / "cache" / "options_oi"
-CACHE_TTL_MIN = 5   # options data is time-sensitive
+CACHE_TTL_MIN = 1   # options data is time-sensitive
 BASE = "https://www.nseindia.com"
 
 
@@ -309,18 +309,18 @@ def build_action(chain: OptionsChain, capital: float, now: datetime, market_open
         age = None
     if market_open and (age is None or age > STALE_MINUTES):
         blockers.append("NSE data is old or has no timestamp.")
-    if market_open and (now.hour, now.minute) < (9, 30):
-        blockers.append("Before 09:30: the rule is not read yet.")
+    if market_open and not (9, 30) <= (now.hour, now.minute) < (9, 45):
+        blockers.append("Outside the 09:30 to 09:45 entry window: the rule is read once, at 09:30.")
     if days_to_expiry(chain.expiry, now) == 0:
         blockers.append("Expiry day: the rule skips it.")
     if premium <= 0 or not lot:
         blockers.append("No premium or lot size for the ATM option.")
     else:
         if premium * lot > capital:
-            blockers.append(f"One lot costs Rs {premium * lot:,.0f}, more than the capital.")
+            blockers.append(f"One lot costs ₹{premium * lot:,.0f}, more than the capital.")
         if stop_points < premium * MIN_STOP_FRACTION:
-            blockers.append(f"A 2% risk (Rs {budget:,.0f}) allows only a {stop_points:.1f} point stop "
-                            f"on a Rs {premium:,.1f} premium.")
+            blockers.append(f"A 2% risk (₹{budget:,.0f}) allows only a {stop_points:.1f} point stop "
+                            f"on a ₹{premium:,.2f} premium.")
     return {
         "verdict": "NO TRADE" if blockers else "PAPER TRADE ONLY",
         "blockers": blockers,
