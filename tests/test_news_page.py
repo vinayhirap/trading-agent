@@ -49,3 +49,41 @@ def test_weekend_still_shows_headlines_and_their_time(monkeypatch):
     assert news.get_all_linked(max_age=120)[0].published_at == when.isoformat()
     summary = news.get_market_sentiment()
     assert summary["high_impact"][0]["impact"] and summary["sources"]["failed"] == ["b"]
+
+
+def test_phrases_that_only_look_like_companies():
+    for title in ("India's reliance on imports grows", "Reliance Power shares jump",
+                  "Athlete wins gold medal", "State Bank of Pakistan holds rates"):
+        assert link(title).linked_symbols == [], title
+    assert link("Nifty Bank hits high").linked_symbols == ["BANKNIFTY"]
+    assert "RELIANCE" in link("Reliance Industries profit up").linked_symbols
+
+
+def test_no_dead_reuters_feed_is_left():
+    from src.news import news_manager, parallel_fetcher
+    feeds = [url for group in parallel_fetcher.FEEDS.values() for url in group.values()]
+    feeds += [*news_manager.CRUDE_RSS_FEEDS.values(), *news_manager.INDIA_RSS_FEEDS.values()]
+    assert not [url for url in feeds if "feeds.reuters.com" in url]
+
+
+def test_headlines_seen_live_on_1_jan():
+    from src.news.parallel_fetcher import is_filler, title_key
+    for title in ["Indiana", "Artificial intelligence", "College football | Latest News & Updates",
+                  "Silver Rate Today in Jharsuguda (31 Dec 2026)", "Gold Rate Today in Gurgaon (31 Dec 2026)"]:
+        assert is_filler(title), title
+    assert not is_filler("Fed rate hike fears drag gold towards worst annual loss since 2013")
+    a = "Analysis-Wars, hacks and the AI race top investors' 2027 geopolitical risk watchlist"
+    assert title_key(a) == title_key(a.removeprefix("Analysis-"))
+    assert title_key("Dollar may wrong-foot bears again, investors say") == title_key(
+        "Dollar may wrong-foot bears again, say investors")
+    assert "SBIN" not in link("Traders expect three Fed rate hikes by June").linked_symbols
+    assert "SBIN" in link("RBI signals rate hike").linked_symbols
+    assert "MARUTI" not in link("Trump signs bill banning Chinese autos").linked_symbols
+    assert link("India's reliance on imported oil grows").linked_symbols == []
+    assert link("Nifty Bank hits high").linked_symbols == ["BANKNIFTY"]
+
+
+def test_dead_publisher_feed_falls_back(monkeypatch):
+    fetcher = ParallelFetcher()
+    monkeypatch.setattr(fetcher, "_fetch_one_feed", lambda name, url, cat: ["x"] if "news.google" in url else [])
+    assert fetcher._fetch_source("kitco", "https://www.kitco.com/rss/", "gold") == ["x"]

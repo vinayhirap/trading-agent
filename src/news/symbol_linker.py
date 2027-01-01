@@ -30,13 +30,14 @@ from loguru import logger
 COMPANY_NAME_MAP = {
     # Exact ticker aliases
     "reliance":          ["RELIANCE"],
+    "ril":               ["RELIANCE"],
     "tata consultancy":  ["TCS"],
     "tcs":               ["TCS"],
     "hdfc bank":         ["HDFCBANK"],
     "infosys":           ["INFY"],
     "icici bank":        ["ICICIBANK"],
     "sbi":               ["SBIN"],
-    "state bank":        ["SBIN"],
+    "state bank of india": ["SBIN"],
     "wipro":             ["WIPRO"],
     "axis bank":         ["AXISBANK"],
     "kotak":             ["KOTAKBANK"],
@@ -65,7 +66,13 @@ COMPANY_NAME_MAP = {
     "sensex":            ["SENSEX"],
     "bank nifty":        ["BANKNIFTY"],
     "banknifty":         ["BANKNIFTY"],
+    "nifty bank":        ["BANKNIFTY"],
 }
+
+# phrases that contain a company or index word but mean something else
+FALSE_FRIENDS = re.compile(r"\breliance (?:on|upon|power|infra\w*|home|capital|communications)\b|"
+                           r"\bgold (?:medal|medallist|medalist)s?\b|\bnifty bank\b")
+
 
 # ── Macro event → affected symbols ────────────────────────────────────────────
 MACRO_EVENT_MAP = {
@@ -124,11 +131,18 @@ SECTOR_MAP = {
     "technology":  ["TCS", "INFY", "WIPRO"],
     "pharma":      ["SUNPHARMA"],
     "telecom":     ["BHARTIARTL"],
-    "auto":        ["MARUTI", "TATAMOTORS"],
+    "auto sector": ["MARUTI", "TATAMOTORS"],
+    "auto stocks": ["MARUTI", "TATAMOTORS"],
+    "auto sales":  ["MARUTI", "TATAMOTORS"],
     "energy":      ["CRUDEOIL", "NATURALGAS", "ONGC"],
-    "metal":       ["GOLD", "SILVER", "COPPER"],
+    "metal":       ["GOLD", "SILVER", "COPPER"],    # sector totals only
+    "precious metal": ["GOLD", "SILVER"],
+    "base metal":  ["COPPER"],
     "crypto":      ["BTC", "ETH"],
 }
+
+
+FOREIGN_CENTRAL_BANKS = ("fed", "federal reserve", "ecb", "bank of japan", "bank of england")
 
 
 def mentions(word: str, text: str) -> bool:
@@ -320,8 +334,9 @@ class SymbolLinker:
     # ── Internal linking passes ───────────────────────────────────────────────
 
     def _link_company_names(self, text: str, article: LinkedArticle):
+        cleaned = FALSE_FRIENDS.sub(" ", text)
         for name, symbols in COMPANY_NAME_MAP.items():
-            if mentions(name, text):
+            if mentions(name, text if name == "nifty bank" else cleaned):
                 for sym in symbols:
                     if sym not in article.link_scores or article.link_scores[sym] < 0.85:
                         article.link_scores[sym] = 0.85
@@ -330,10 +345,13 @@ class SymbolLinker:
                             article.link_reasons.append(f"name match: '{name}' → {sym}")
 
     def _link_macro_events(self, text: str, article: LinkedArticle):
+        # another central bank's rates are not news about Indian bank shares
+        foreign = not mentions("rbi", text) and any(mentions(w, text) for w in FOREIGN_CENTRAL_BANKS)
         for event, info in MACRO_EVENT_MAP.items():
             if mentions(event, text):
                 article.macro_events.append(event)
-                for sym in info["symbols"]:
+                symbols = ["USDINR", "GOLD"] if foreign and event.startswith("rate ") else info["symbols"]
+                for sym in symbols:
                     score = info["score"]
                     if sym not in article.link_scores or article.link_scores[sym] < score:
                         article.link_scores[sym] = score
@@ -343,7 +361,7 @@ class SymbolLinker:
 
     def _link_sectors(self, text: str, article: LinkedArticle):
         for sector, symbols in SECTOR_MAP.items():
-            if mentions(sector, text):
+            if sector not in ("metal", "it", "technology") and mentions(sector, text):
                 article.sectors.append(sector)
                 for sym in symbols:
                     score = 0.5   # sector match is weaker than direct name match
