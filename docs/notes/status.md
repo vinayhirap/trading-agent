@@ -22,3 +22,9 @@
 ## Borrowed ideas
 - freqtrade: report when the main loop last ran, not just that the server answers.
 - OpenAlgo: show broker session and feed health next to each other.
+
+## After the first run on the owner's PC
+- High: ALUMINIUM never resolved to a current contract ("ALUMINIUM" contains "MINI", an exclusion).
+  Fixed in src/streaming/mcx_token_manager.py (outside this area); /kg label added in price_store.py.
+- Low: five model warnings are now one row; the price list stays in view while scrolling.
+- Open (Low): currency futures still show a green age after CDS has closed.

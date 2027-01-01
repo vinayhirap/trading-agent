@@ -55,3 +55,12 @@ def test_paper_watcher_heartbeat(monkeypatch):
 def test_missing_angel_keys_are_a_problem():
     settings = SimpleNamespace(ANGEL_API_KEY="x", ANGEL_CLIENT_ID=None, ANGEL_PASSWORD=None, ANGEL_TOTP_SECRET=None)
     assert status.feed_rows(settings, True, True)[0]["level"] == "bad"
+
+
+def test_old_models_are_reported_in_one_row(tmp_path):
+    from datetime import date, timedelta
+    for name in ("index", "equity", "futures", "crypto"):
+        (tmp_path / f"ensemble_{name}.pkl").write_bytes(b"x")
+    (tmp_path / "regime_hmm.pkl").write_bytes(b"x")
+    rows = status.model_rows(tmp_path, today=date.today() + timedelta(days=200))
+    assert len(rows) == 1 and rows[0]["level"] == "warn" and "Equity (200 d)" in rows[0]["detail"]

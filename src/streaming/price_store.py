@@ -61,7 +61,7 @@ PRICE_META: dict[str, dict] = {
     "COPPER":     {"convert": "none", "label": "/kg"},
     "NATURALGAS": {"convert": "none", "label": "/mmBtu"},
     "ZINC":       {"convert": "none", "label": "/kg"},
-    "ALUMINIUM":  {"convert": "none", "label": ""},
+    "ALUMINIUM":  {"convert": "none", "label": "/kg"},
     # Crypto
     "BTC":        {"convert": "usd_to_inr","label": ""},
     "ETH":        {"convert": "usd_to_inr","label": ""},

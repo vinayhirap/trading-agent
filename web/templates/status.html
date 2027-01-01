@@ -7,9 +7,10 @@
 .st-list td{white-space:normal;vertical-align:top}.st-list td:first-child{width:38%}.st-list td:last-child{width:72px;text-align:right}
 .st-fix{display:block;color:var(--txt-3);font-size:12px}
 .lv{font-size:12px;font-weight:700;white-space:nowrap}.lv.ok{color:var(--green)}.lv.warn{color:var(--gold)}.lv.bad{color:var(--red)}.lv.off{color:var(--txt-3);font-weight:500}
-.st-scroll{max-height:72vh;overflow:auto}.st-scroll thead th{position:sticky;top:0;background:var(--bg-2);z-index:1}
+.st-grid>.card{position:sticky;top:0}      /* prices stay in view while the checks scroll */
+.st-scroll{max-height:calc(100vh - 190px);overflow:auto}.st-scroll thead th{position:sticky;top:0;background:var(--bg-2);z-index:1}
 .st-scroll tr.grp td{color:var(--txt-3);font-size:12px;background:var(--bg-1)}
-@media(max-width:1100px){.st-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1100px){.st-grid{grid-template-columns:minmax(0,1fr)}.st-grid>.card{position:static}}
 {% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Status</div>

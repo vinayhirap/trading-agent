@@ -275,7 +275,7 @@ def key_rows(settings) -> list[dict]:
 
 def model_rows(folder: Path, today: date | None = None) -> list[dict]:
     today = today or date.today()
-    rows = []
+    rows, old = [], []
     for label, file in (("Index", "ensemble_index.pkl"), ("Equity", "ensemble_equity.pkl"),
                         ("Futures", "ensemble_futures.pkl"), ("Crypto", "ensemble_crypto.pkl"),
                         ("Market regime", "regime_hmm.pkl")):
@@ -285,11 +285,14 @@ def model_rows(folder: Path, today: date | None = None) -> list[dict]:
             continue
         saved = date.fromtimestamp(path.stat().st_mtime)
         age = (today - saved).days
-        text = f"File date {saved.isoformat()}, {age} days old."
         if age > MODEL_OLD_DAYS:
-            rows.append(_row("Model files", label, "warn", text, "Retrain and compare before trusting its signals."))
+            old.append((label, age))
         else:
-            rows.append(_row("Model files", label, "ok", text))
+            rows.append(_row("Model files", label, "ok", f"File date {saved.isoformat()}, {age} days old."))
+    if old:      # one row, not one per model: the action is the same
+        listed = ", ".join(f"{label} ({age} d)" for label, age in old)
+        rows.append(_row("Model files", "Old model files", "warn", f"Over {MODEL_OLD_DAYS} days old: {listed}.",
+                         "Retrain and compare before trusting their signals."))
     return rows
 
 

@@ -72,7 +72,7 @@ COMMODITY_CONFIG = {
     },
     "ALUMINIUM": {
         "prefixes":  ["ALUMINIUM"],
-        "exclude":   ["MINI", "M26"],
+        "exclude":   [],          # the name itself contains "MINI"; the exact-name match drops ALUMINI
         "exchange":  "MCX",
         "fallback":  "488790",
     },
