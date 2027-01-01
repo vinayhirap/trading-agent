@@ -47,3 +47,5 @@ Item 22: 52.0% of 404 days kept going after 09:30. R3 and R8 failed, so their va
 25 large F&O shares, one year. 09:15 candle green with body 60% or more of its range; 09:20 range smaller; both
 close above the previous day's high. Buy a break of the 09:20 high (up to 15:00), stop 0.7%, leave after a close
 under the 5 EMA or at 15:15. Rs 25,000 a trade. Pass: 100+ trades, positive in both halves.
+
+1 Jan 2027, R2 (25 shares, 2026-01-02 to 2027-01-01): 254 trades, -0.28% per trade, halves -0.21% / -0.36%, win rate 21.7%. FAIL.
