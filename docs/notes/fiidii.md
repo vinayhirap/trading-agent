@@ -34,3 +34,5 @@ Fixed: wrong-shaped history.json crashed the page (Medium); NSE fetch held the l
 "Add day" could stall the app (Medium); Telegram alert still forecast Nifty (Medium); numbers not aligned (Low).
 Added: flow chart with range and running total, CSV, streak totals, size of the day against past days.
 Not done: participant-wise F&O open interest, NIFTY overlay, (A typed day can now be deleted: new route in web/main.py.)
+Later on 1 Jan 2027: chart text sized to the screen, NIFTY 50 line. Nov 2026 totals (FII +1,35,884, DII -57,760)
+match marketcalls.in and gauravheera.in (checked 1 Jan 2027). run.py now says when port 8010 is in use.
