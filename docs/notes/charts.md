@@ -62,3 +62,4 @@ Next: check against the live feed in market hours.
 - Missing candles inside a day are counted and said. `python -m web.chart_check` measures how far 5m and 15m agree with 1m on the live feed (not run on it yet).
 - Decided against caching candles to disk: the Yahoo fallback is now warned in red and the request limit is retried.
 - The owner's script failed its long-history test: not for real money.
+- Owner's first `chart_check` run got only refusals (AB1021 style "Too many requests"), although the app was stopped. Others report the same on the SmartAPI forum. The check now waits and never uses Yahoo; the app pauses 60 s after a refusal.

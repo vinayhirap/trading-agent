@@ -122,6 +122,7 @@ def use(monkeypatch, login):
     import src.streaming.angel_one_ticker as feed
     monkeypatch.setattr(feed, "angel_one_ticker", login)
     monkeypatch.setattr(angel_candles, "_last_login", None)
+    monkeypatch.setattr(angel_candles, "_quiet_until", 0.0)
     monkeypatch.setattr(angel_candles, "MIN_GAP", 0)
 
 
@@ -435,3 +436,37 @@ def test_chart_check_counts_candles_that_agree():
     minute = [bar(60 * i, 100 + i, 101 + i, 99 + i, 100.5 + i) for i in range(15)]
     five = [bar(0, 100, 105, 99, 104.5), bar(300, 105, 150, 104, 109.5), bar(600, 110, 115, 109, 114.5)]
     assert check.compare(minute, five, 5) == (2, 1, [300])
+
+
+def test_no_more_requests_for_a_while_after_the_limit_holds(monkeypatch):
+    login, calls = Login(), []
+
+    def refuse(self, request):
+        calls.append(1)
+        raise type("DataException", (Exception,), {})("Too many requests")
+
+    login._smart_api = type("Api", (), {"getCandleData": refuse})()
+    use(monkeypatch, login)
+    monkeypatch.setattr(angel_candles, "RETRY_WAITS", (0, 0))
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match="request limit"):
+            angel_candles.fetch("RELIANCE", Interval.D1, 5)
+    assert len(calls) == 3
+
+
+def test_chart_check_uses_broker_candles_only(monkeypatch, capsys):
+    import web.chart_check as check
+    from src.streaming.angel_one_ticker import angel_one_ticker
+
+    class Api:
+        def getCandleData(self, p):
+            step = {"ONE_MINUTE": 1, "FIVE_MINUTE": 5, "FIFTEEN_MINUTE": 15}[p["interval"]]
+            return {"status": True, "data": [[f"2026-12-31T09:{15 + i:02d}:00+05:30", 10, 11, 9, 10, 0]
+                                             for i in range(0, 30, step)]}
+
+    monkeypatch.setattr(angel_one_ticker, "_authenticate", lambda: True)
+    monkeypatch.setattr(angel_one_ticker, "_smart_api", Api())
+    monkeypatch.setattr(check.pine_test.time, "sleep", lambda s: None)
+    monkeypatch.setattr(candles, "_yahoo", lambda *a: pytest.fail("used Yahoo"))
+    assert check.main(["NIFTY50"]) == 0
+    assert "5 of 5 candles agree" in capsys.readouterr().out
