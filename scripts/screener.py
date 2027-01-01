@@ -114,7 +114,43 @@ def fetch(symbol: str) -> dict:
         info["interest_cover"] = None
     if len(close):
         info["last_close"] = float(close.iloc[-1])
+        info["closes"] = close
     return info
+
+
+RECORD_AFTER_DAYS, TOP = 30, 5
+
+
+def track_record(folder: Path, closes: dict, today) -> list:
+    """
+    What each saved shortlist did since: the average move of its TOP best-scored shares against
+    all of them. Both prices come from today's adjusted series, so splits and dividends line up.
+    """
+    out = []
+    for path in sorted(folder.glob("*.csv")):
+        try:
+            day = datetime.strptime(path.stem, "%Y-%m-%d").date()
+            with path.open(newline="") as f:
+                ranked = [row["symbol"] for row in csv.DictReader(f)]
+        except (ValueError, KeyError, OSError):
+            continue
+        age = (today - day).days
+        if age < RECORD_AFTER_DAYS:
+            continue
+        moves = {}
+        for symbol in ranked:
+            series = closes.get(symbol)
+            if series is None or not len(series):
+                continue
+            before = series[series.index.date < day]          # what was known on the day
+            if len(before):
+                moves[symbol] = (float(series.iloc[-1]) / float(before.iloc[-1]) - 1) * 100
+        top = [moves[s] for s in ranked[:TOP] if s in moves]
+        if top and len(moves) > TOP:
+            out.append({"date": str(day), "days": age, "shares": len(moves),
+                        "top_pct": round(sum(top) / len(top), 1),
+                        "all_pct": round(sum(moves.values()) / len(moves), 1)})
+    return out
 
 
 def main():
@@ -127,13 +163,14 @@ def main():
         from run_pipeline_v3 import ASSET_CONFIG
         symbols = ASSET_CONFIG["equity"]["symbols"]
 
-    rows, details, failed = [], [], []
+    rows, details, failed, closes = [], [], [], {}
     for s in symbols:
         try:
             info = fetch(s)
             pts, known = score(info)
             if not known:
                 raise ValueError("no data")
+            closes[s] = info.get("closes")
             details.append({**detail(s, info), "extra": extras(s, info), "close": info.get("last_close")})
             rows.append((s, pts, known))
             print(f"  {s:<14} score {pts:>2}/11   data {known}/{len(RULES)}")
@@ -148,8 +185,10 @@ def main():
     with out.open("w", newline="") as f:
         csv.writer(f).writerows([("symbol", "score", "fields_with_data"), *rows])
     details.sort(key=lambda d: -d["points"] / d["max"])
-    (ROOT / "data" / "screener_detail.json").write_text(json.dumps({"rows": details, "failed": failed, "asked": len(symbols)}), encoding="utf-8")
     past = ROOT / "data" / "screener_history"
+    record = track_record(past, closes, datetime.now(ZoneInfo("Asia/Kolkata")).date())
+    (ROOT / "data" / "screener_detail.json").write_text(json.dumps(
+        {"rows": details, "failed": failed, "asked": len(symbols), "record": record}), encoding="utf-8")
     past.mkdir(exist_ok=True)
     with (past / f"{datetime.now(ZoneInfo('Asia/Kolkata')):%Y-%m-%d}.csv").open("w", newline="") as f:
         csv.writer(f).writerows([("symbol", "points", "max", "close"),
