@@ -69,3 +69,4 @@ Next: check against the live feed in market hours.
 - Fixed (Low): script zones and lines drew over the RSI panel.
 - Open (Medium): alerts start only on the first chart request (needs main.py); one timeframe per watcher; no holiday check.
 - Not verified: real Telegram, live Angel One, browser rendering of the clip. Full Charts page audit and comparison with other tools not done.
+- `python -m web.pine_tune`: fixed list of 13 variants, picked on the older half, checked on the newer half. Passing needs points after cost in both and 30 trades each.
