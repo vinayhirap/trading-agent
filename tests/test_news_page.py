@@ -118,3 +118,9 @@ def test_headlines_seen_live_on_1_jan_2pm():
     assert "SUNPHARMA" in link("Pharma stocks rally").linked_symbols
     assert not MARKET_WORDS.search("Planning commission approves Trump's DC golf course project")
     assert not NewsIntelligence.IMPACT.intersection(link("Bank holiday calendar: Check RBI's list").macro_events)
+
+
+def test_outlet_name_is_dropped_whoever_syndicated_it():
+    from src.news.parallel_fetcher import strip_outlet
+    assert strip_outlet("Gold trades flat; check futures rates - CNBC TV18") == "Gold trades flat; check futures rates"
+    assert strip_outlet("Jeena Sikho shares surge - What's behind it?").endswith("What's behind it?")
