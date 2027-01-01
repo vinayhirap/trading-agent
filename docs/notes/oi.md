@@ -18,8 +18,7 @@ NIFTY, reading to that day's close. 09:30 reading; expiry days skipped for R31 a
 - Straddle: how often the close stays within spot +/- ATM call plus put price.
 
 ## Next
-- Scoring script once 60 sessions exist.
-- `web/main.py`: days to expiry reads -1 on expiry day if computed from midnight (seen in code, not reproduced).
+- Score with `win\score_readings.ps1`; no verdict before 60 logged days.
 
 ## 1 Jan 2027 (chat/oi): page review
 - High, fixed: PCR and max pain used only 10 strikes each side of ATM. They now use the whole chain.

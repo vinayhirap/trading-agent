@@ -79,6 +79,6 @@ def test_a_damaged_notes_file_is_not_overwritten(tmp_path, monkeypatch):
 
 def test_screen_extras_skip_lenders_and_missing_data():
     info = {"marketCap": 1000, "operatingCashflow": 100, "interest_cover": 4}
-    assert [x["value"] for x in screener.extras("TCS", info)] == ["10x", "4.0x"]
-    assert [x["value"] for x in screener.extras("SBIN", info)] == ["", ""]
-    assert [x["value"] for x in screener.extras("TCS", {})] == ["", ""]
+    assert [x["value"] for x in screener.extras("TCS", info)] == ["10x", "4.0x", "", "", ""]
+    assert [x["value"] for x in screener.extras("SBIN", info)] == ["", "", "", "", ""]
+    assert [x["value"] for x in screener.extras("TCS", {})] == ["", "", "", "", ""]

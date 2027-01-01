@@ -78,7 +78,27 @@ def detail(symbol: str, info: dict) -> dict:
     return {"symbol": symbol, "points": points, "max": best, "checks": checks}
 
 
-def extras(symbol: str, info: dict) -> list:
+PLEDGE_FILE = ROOT / "data" / "pledge.csv"      # typed by the owner: symbol,pledge_pct,as_of
+
+
+def pledges() -> dict:
+    if not PLEDGE_FILE.exists():
+        return {}
+    with PLEDGE_FILE.open(newline="", encoding="utf-8-sig") as f:
+        return {r["symbol"].strip().upper(): f"{r['pledge_pct']}% ({r['as_of']})"
+                for r in csv.DictReader(f) if r.get("symbol") and r.get("pledge_pct")}
+
+
+def growth_3y(statement, row: str) -> float | None:
+    """Yearly growth over the last three financial years; needs four of them."""
+    try:
+        new, old = float(statement.loc[row].iloc[0]), float(statement.loc[row].iloc[3])
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None
+    return (new / old) ** (1 / 3) - 1 if new > 0 and old > 0 else None
+
+
+def extras(symbol: str, info: dict, pledged: dict | None = None) -> list:
     """Shown beside the score, never added to it. A missing number stays blank."""
     cap, ocf = usable(info.get("marketCap")), usable(info.get("operatingCashflow"))
     cover = usable(info.get("interest_cover"))
@@ -86,6 +106,9 @@ def extras(symbol: str, info: dict) -> list:
     return [
         {"label": "Price / cash flow", "value": "" if lender or not cap or not ocf or ocf <= 0 else f"{cap / ocf:.0f}x"},
         {"label": "Interest cover", "value": "" if lender or cover is None else f"{cover:.1f}x"},
+        *[{"label": label, "value": "" if usable(info.get(k)) is None else f"{info[k] * 100:.0f}%"}
+          for label, k in (("Sales 3y a year", "sales_3y"), ("Profit 3y a year", "profit_3y"))],
+        {"label": "Promoter pledge", "value": (pledged or {}).get(symbol, "")},
     ]
 
 
@@ -109,7 +132,10 @@ def fetch(symbol: str) -> dict:
         info["above_200dma"] = bool(close.iloc[-1] > close.tail(200).mean())
         info["return_12m"] = float(close.iloc[-1] / close.iloc[-253] - 1)
     try:
-        info["interest_cover"] = interest_cover(t.income_stmt)
+        statement = t.income_stmt
+        info["interest_cover"] = interest_cover(statement)
+        info["sales_3y"] = growth_3y(statement, "Total Revenue")
+        info["profit_3y"] = growth_3y(statement, "Net Income")
     except Exception:
         info["interest_cover"] = None
     if len(close):
@@ -171,7 +197,7 @@ def main():
             if not known:
                 raise ValueError("no data")
             closes[s] = info.get("closes")
-            details.append({**detail(s, info), "extra": extras(s, info), "close": info.get("last_close")})
+            details.append({**detail(s, info), "extra": extras(s, info, pledges()), "close": info.get("last_close")})
             rows.append((s, pts, known))
             print(f"  {s:<14} score {pts:>2}/11   data {known}/{len(RULES)}")
         except Exception as e:
