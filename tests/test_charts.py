@@ -407,3 +407,31 @@ def test_history_download_waits_out_a_refused_request(monkeypatch):
     monkeypatch.setattr(tester.time, "sleep", rested.append)
     assert len(tester.download(Api(), "NSE", "1", "5m", date(2026, 1, 1), date(2026, 1, 2))) == 1
     assert rested == [1, 5, 15, 30]
+
+
+def two_days(symbol, interval, days):
+    if interval == Interval.D1:
+        return frame(["2026-12-23 18:30", "2026-12-24 18:30"], close=[11.0, 11.5])
+    return frame(["2026-12-24 04:00", "2026-12-25 04:00", "2026-12-25 04:15"])
+
+
+def test_previous_close_comes_from_the_daily_candle(monkeypatch):
+    monkeypatch.setattr(candles, "_angel", two_days)
+    assert candles.load("TCS", "5m")["prev_close"] == 11.0
+    assert candles.load("TCS", "15m")["prev_close"] == 11.0
+
+
+def test_gaps_in_the_history_are_counted_and_said(monkeypatch):
+    monkeypatch.setattr(candles, "_angel", two_days)
+    out = candles.load("TCS", "5m")                      # 09:30 and 09:45 IST with two absent between
+    assert "2 candles are missing" in out["note"]
+    assert candles.missing("GOLD", "5m", out["candles"]) == 0
+
+
+def test_chart_check_counts_candles_that_agree():
+    import web.chart_check as check
+
+    bar = lambda t, o, h, l, c: {"time": t, "open": o, "high": h, "low": l, "close": c}
+    minute = [bar(60 * i, 100 + i, 101 + i, 99 + i, 100.5 + i) for i in range(15)]
+    five = [bar(0, 100, 105, 99, 104.5), bar(300, 105, 150, 104, 109.5), bar(600, 110, 115, 109, 114.5)]
+    assert check.compare(minute, five, 5) == (2, 1, [300])

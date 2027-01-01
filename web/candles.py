@@ -102,6 +102,27 @@ def _answer(symbol: str, source: str, note: str, rows: list[dict]) -> dict:
             "fetched": f"{datetime.now(IST):%H:%M:%S}", "stale": False, "candles": rows}
 
 
+def missing(symbol: str, name: str, rows: list[dict]) -> int:
+    """Candles absent between the first and last one of each day (NSE and BSE intraday only)."""
+    step = STEPS.get(name)
+    if not step or symbol in MCX | CURRENCY | CRYPTO:
+        return 0
+    days: dict = {}
+    for r in rows:
+        days.setdefault(r["time"] // 86400, []).append(r["time"])
+    return sum((max(t) - min(t)) // step + 1 - len(t) for t in days.values())
+
+
+def _previous_close(symbol: str, result: dict) -> float | None:
+    """The close of the day before the newest candle, from the daily candles of the same source.
+    The last intraday candle is not that figure, and differs from one candle length to another."""
+    daily = load(symbol, "1d")
+    if not daily.get("ok") or daily["source"] != result["source"]:
+        return None
+    day = f"{datetime.fromtimestamp(result['candles'][-1]['time'], timezone.utc):%Y-%m-%d}"
+    return next((r["close"] for r in reversed(daily["candles"]) if r["time"] < day), None)
+
+
 def _fetch(symbol: str, name: str, last_good: tuple | None) -> dict:
     interval, days = SPANS[name]
     note = ""
@@ -159,6 +180,12 @@ def load(symbol: str, name: str, fresh: bool = False) -> dict:
             logger.warning(f"candles {symbol} {name}: {type(e).__name__}")
             return {"ok": False, "error": f"Candles could not be loaded ({type(e).__name__})."}
         if result["ok"]:
+            if name in STEPS and not result["stale"] and result["candles"]:
+                gaps = missing(symbol, name, result["candles"])
+                note = result["note"]
+                if gaps:
+                    note = f"{note} {gaps} candles are missing from this history.".strip()
+                result = {**result, "note": note, "prev_close": _previous_close(symbol, result)}
             fresh_angel = result["source"] == "Angel One" and not result["stale"]
             keep = (300 if name in ("1d", "1wk") else 25) if fresh_angel or symbol in CRYPTO else FALLBACK_KEEP
             _cache[key] = (time.monotonic(), keep, result)

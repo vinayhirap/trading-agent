@@ -236,7 +236,8 @@ function paintHead() {
   $("px").className = p && isStale(symbol()) ? "dim" : "";
   $("px").title = !price ? "" : !p ? "Last candle close, no live price" : isClosed(symbol()) ? "Last close" : isStale(symbol()) ? "Price is stale" : "Live price";
   let before = null;
-  if (last && typeof last.time === "number") before = rows.findLast(r => Math.floor(r.time / 86400) < Math.floor(last.time / 86400));
+  /* intraday: the official previous close, the same for every candle length; none shown rather than a wrong one */
+  if (last && typeof last.time === "number") before = meta.prev_close ? {close: meta.prev_close} : null;
   else if (rows.length > 1) before = rows[rows.length - 2];
   if (!price || !before) { $("chg").textContent = ""; return; }
   const move = price - before.close;

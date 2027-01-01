@@ -56,3 +56,9 @@ Next: check against the live feed in market hours.
 - `python -m web.pine_test`: months of Angel One candles through the owner's script, saved in data/cache for repeatable comparisons; `--until/--since` keep months unseen; `--set` changes inputs.
 - Request-limit failures are named and retried twice. Pine panel warns when the candles are Yahoo's or old. Labels and mark text are hidden when zoomed far out.
 - Not verified: the download against the real service, run time of the owner's script on months of candles.
+
+## 2027-01-01
+- Fixed (High): intraday "on previous close" used the previous day's last candle, so it differed by timeframe. It now uses the daily candle close (`prev_close`).
+- Missing candles inside a day are counted and said. `python -m web.chart_check` measures how far 5m and 15m agree with 1m on the live feed (not run on it yet).
+- Decided against caching candles to disk: the Yahoo fallback is now warned in red and the request limit is retried.
+- The owner's script failed its long-history test: not for real money.
