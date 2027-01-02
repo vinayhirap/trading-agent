@@ -164,3 +164,33 @@ def _heatmap(path: Path, _stamp: float, top: int) -> dict:
 def heatmap(data_dir=None, top: int = 60) -> dict:
     path = _file(data_dir)
     return _heatmap(path, path.stat().st_mtime, top)
+
+
+@lru_cache(maxsize=2)
+def _screener(path: Path, _stamp: float, top: int) -> dict:
+    base = _heatmap(path, _stamp, top)
+    last = pd.Timestamp(base["asof"])
+    d = _read(path, [("date", ">=", last - pd.Timedelta(days=100))])
+    d = d[d["series"] == "EQ"]
+    found = history([r["symbol"] for r in base["rows"]], path.parent)
+    rows = []
+    for r in base["rows"]:
+        close = found[r["symbol"]]["close"]
+        traded = d[d["symbol"] == r["symbol"]].sort_values("date")["turnover"]
+        usual = traded.tail(60).median()
+        year = len(close) >= 252                    # no 52-week or 200-day figure for new listings
+        rows.append({
+            "symbol": r["symbol"], "price": round(float(close.iloc[-1]), 2),
+            "week": r["change"]["1W"], "month": r["change"]["1M"], "year": r["change"]["1Y"],
+            "below_high": round(float(1 - close.iloc[-1] / close.tail(252).max()) * 100, 1) if year else None,
+            "above_200": bool(close.iloc[-1] > close.tail(200).mean()) if year else None,
+            "surge": round(float(traded.tail(5).mean() / usual), 2) if usual > 0 else None,
+        })
+    return {"asof": base["asof"], "rows": rows}
+
+
+def screener(data_dir=None, top: int = 300) -> dict:
+    path = _file(data_dir)
+    out = _screener(path, path.stat().st_mtime, top)
+    # Outside the cache: prices grow old while the server keeps running.
+    return {**out, "age_days": (pd.Timestamp.today().normalize() - pd.Timestamp(out["asof"])).days}

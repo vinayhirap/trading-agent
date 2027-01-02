@@ -38,3 +38,8 @@ def paper():
 @router.get("/heatmap")
 def heatmap():
     return _answer(report.heatmap)
+
+
+@router.get("/screener")
+def screener():
+    return _answer(report.screener)

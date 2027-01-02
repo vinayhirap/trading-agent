@@ -53,3 +53,11 @@ def test_heatmap_leaves_out_funds_and_gives_changes(store):
     rows = report.heatmap(store)["rows"]
     assert {r["symbol"] for r in rows} == {"AAA", "NEW"}
     assert all(r["change"]["1D"] is not None and r["turnover"] > 0 for r in rows)
+
+
+def test_screener_gives_no_yearly_figures_without_a_year_of_prices(store):
+    out = report.screener(store)
+    assert out["age_days"] >= 0
+    for row in out["rows"]:
+        assert row["price"] > 0
+        assert (row["below_high"] is None) == (row["above_200"] is None)

@@ -1,0 +1,55 @@
+<section class="card">
+  <div class="card-hd"><span>Stock filter and watchlist</span></div>
+  <p class="page-sub" id="sc-note">Loading</p>
+  <div class="an-row">
+    <select id="sc-set" aria-label="Filter">
+      <option value="all">All shares</option><option value="star">My watchlist</option>
+      <option value="high">Within 5% of 52-week high</option><option value="surge">Turnover 1.5 times usual or more</option>
+      <option value="above">Above 200-day average</option><option value="below">Below 200-day average</option>
+    </select>
+    <input id="sc-find" placeholder="Find a symbol" aria-label="Find a symbol">
+    <button type="button" class="btn btn-ghost btn-sm" id="sc-csv">Download CSV</button>
+  </div>
+  <div style="max-height:420px;overflow:auto"><table style="width:100%">
+    <thead><tr><th>Symbol</th><th>Price</th><th>1W %</th><th>1M %</th><th>1Y %</th><th>Below high %</th><th>Turnover x</th><th>Watch</th></tr></thead>
+    <tbody id="sc-body"></tbody></table></div>
+</section>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id), note = $('sc-note');
+  let data, stars = new Set(), shown = [];
+  try { stars = new Set(JSON.parse(localStorage.getItem('watch') || '[]')); } catch (e) {}
+  try { data = await (await fetch('/api/analytics/screener')).json(); } catch (e) { note.textContent = 'Could not load the filter. Reload the page.'; return; }
+  if (!data.ok) { note.textContent = data.error; return; }
+  const keys = ['symbol','price','week','month','year','below_high','surge'];
+  const tests = { all: () => true, star: r => stars.has(r.symbol), high: r => r.below_high != null && r.below_high <= 5,
+    surge: r => r.surge >= 1.5, above: r => r.above_200 === true, below: r => r.above_200 === false };
+  function draw() {
+    const q = $('sc-find').value.trim().toUpperCase();
+    shown = data.rows.filter(r => tests[$('sc-set').value](r) && r.symbol.includes(q));
+    $('sc-body').replaceChildren(...shown.map(r => {
+      const tr = document.createElement('tr');
+      keys.forEach(k => { const td = tr.insertCell(); td.textContent = r[k] ?? '--'; });
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost btn-sm';
+      b.textContent = stars.has(r.symbol) ? '\u2605' : '\u2606';
+      b.setAttribute('aria-label', 'Watch ' + r.symbol); b.setAttribute('aria-pressed', stars.has(r.symbol));
+      b.onclick = () => {
+        stars.has(r.symbol) ? stars.delete(r.symbol) : stars.add(r.symbol);
+        try { localStorage.setItem('watch', JSON.stringify([...stars])); } catch (e) {}
+        draw();
+      };
+      tr.insertCell().appendChild(b); return tr;
+    }));
+    note.textContent = `${shown.length} of ${data.rows.length} most traded shares, prices to ${data.asof}.`
+      + (data.age_days > 4 ? ` WARNING: these prices are ${data.age_days} days old. Update the NSE store.` : '')
+      + ' Describes the past; not a buy list.';
+  }
+  $('sc-set').onchange = draw; $('sc-find').oninput = draw;
+  $('sc-csv').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([[keys.join(','), ...shown.map(r => keys.map(k => r[k] ?? '').join(','))].join('\n')], { type: 'text/csv' }));
+    a.download = `filter-${data.asof}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  draw();
+})();
+</script>
