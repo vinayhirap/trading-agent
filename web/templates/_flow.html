@@ -1,11 +1,29 @@
-<section class="card" style="margin-bottom:14px;background:#05070a;font-family:ui-monospace,Consolas,monospace">
-  <div class="card-hd" style="color:#ff9f1c"><span>FLOW &lt;GO&gt; money in and out of the market</span></div>
-  <div style="display:flex;gap:8px;align-items:center">
-    <select id="fl-period" aria-label="Period"><option value="1">Latest day</option><option value="5">5 days</option><option value="20">20 days</option><option value="m">Month to date</option><option value="y">Year to date</option></select>
-    <button type="button" class="btn btn-ghost btn-sm" id="fl-play" aria-pressed="false">Pause</button>
+<style>
+.fl-grid{display:grid;grid-template-columns:minmax(150px,260px) 1fr minmax(150px,240px);height:230px;margin-top:10px}
+.fl-side{display:grid;grid-template-rows:1fr 1fr;gap:10px}
+.fl-box{background:var(--bg-2);border:1px solid var(--border);border-radius:6px;padding:10px 14px;display:flex;flex-direction:column;justify-content:center;font-variant-numeric:tabular-nums}
+.fl-box small{color:var(--txt-2);font-size:12px}.fl-box b{font-size:21px;font-weight:600}.fl-box svg{width:100%;height:28px;margin-top:4px}
+#fl-svg{width:100%;height:100%}
+#fl-svg path{fill:none;vector-effect:non-scaling-stroke}
+#fl-svg .go{stroke-dasharray:3 13;stroke-width:2;stroke-linecap:round;animation:fl-move var(--t) linear infinite}
+#fl-svg .go.out{animation-direction:reverse}#fl-svg.paused .go{animation-play-state:paused}
+@keyframes fl-move{to{stroke-dashoffset:-64}}
+#fl-period button[aria-pressed=true]{border-color:var(--gold);color:var(--txt)}
+.fl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (max-width:640px){.fl-grid{grid-template-columns:1fr 40px 1fr}}
+</style>
+<section class="card" style="margin-bottom:14px">
+  <div class="card-hd"><span>Money flow</span></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    <span id="fl-period">{% for v, n in [("1","Day"),("5","5D"),("20","20D"),("m","MTD"),("y","YTD")] %}<button type="button" class="btn btn-ghost btn-sm" data-p="{{ v }}" aria-pressed="{{ 'true' if v == '1' else 'false' }}">{{ n }}</button> {% endfor %}</span>
+    <button type="button" class="btn btn-ghost btn-sm" id="fl-play" aria-pressed="false" style="margin-left:auto">Pause</button>
   </div>
-  <svg id="fl-svg" viewBox="0 0 900 260" style="width:100%;height:auto" role="img" aria-label="FII and DII money flow"></svg>
-  <table style="width:100%"><thead><tr><th>Who</th><th>Net, ₹ Cr</th><th>Direction</th></tr></thead><tbody id="fl-body"></tbody></table>
+  <div class="fl-grid">
+    <div class="fl-side" id="fl-who"></div>
+    <svg id="fl-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="fl-box" id="fl-net" style="align-self:center;height:130px"></div>
+  </div>
+  <table class="fl-sr"><thead><tr><th>Who</th><th>Net, ₹ Cr</th><th>Direction</th></tr></thead><tbody id="fl-body"></tbody></table>
   <p class="page-sub" id="fl-note">Loading</p>
 </section>
 <script src="/static/js/flow.js"></script>
@@ -18,33 +36,31 @@
   if (!t || !t.stats.series.length) { note.textContent = 'No FII or DII figures held yet, so no flow is drawn.'; return; }
   const all = t.stats.series, last = all.at(-1)[0];
   const money = v => (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  let period = '1';
+  const colour = v => v < 0 ? 'var(--red)' : 'var(--green)';
+  const word = v => v > 0 ? 'net bought' : v < 0 ? 'net sold' : 'flat';
+  // Last 20 days as small bars around a zero line.
+  const spark = k => {
+    const days = all.slice(-20), top = Math.max(...days.map(r => Math.abs(r[k])), 1);
+    return `<svg viewBox="0 0 200 28" preserveAspectRatio="none" aria-hidden="true">` + days.map((r, i) => {
+      const h = Math.abs(r[k]) / top * 13;
+      return `<rect x="${i * 10}" y="${r[k] < 0 ? 14 : 14 - h}" width="7" height="${h}" style="fill:${colour(r[k])}" opacity=".7"/>`;
+    }).join('') + '</svg>';
+  };
   function draw() {
-    const p = el('fl-period').value;
-    const rows = p === 'm' ? all.filter(r => r[0].startsWith(last.slice(0, 7)))
-      : p === 'y' ? all.filter(r => r[0].startsWith(last.slice(0, 4))) : all.slice(-p);
+    const rows = period === 'm' ? all.filter(r => r[0].startsWith(last.slice(0, 7)))
+      : period === 'y' ? all.filter(r => r[0].startsWith(last.slice(0, 4))) : all.slice(-period);
     const sums = [1, 2].map(k => rows.reduce((n, r) => n + r[k], 0));
     const net = sums[0] + sums[1], largest = Math.max(...sums.map(Math.abs));
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const box = (x, label, v, colour) => `<rect x="${x}" y="100" width="200" height="60" rx="4" fill="#0b1118" stroke="${colour}"/>
-      <text x="${x + 100}" y="125" text-anchor="middle" fill="#e8e8e8" font-size="16">${label}</text>
-      <text x="${x + 100}" y="147" text-anchor="middle" fill="${colour}" font-size="15">${money(v)} Cr</text>`;
-    let out = '';
-    [['FII / FPI', 10, 'M210 130 C 270 60, 300 60, 370 130'], ['DII', 690, 'M690 130 C 630 200, 600 200, 530 130']].forEach(([name, x, path], i) => {
-      const s = flowScale(sums[i], largest), colour = s.out ? '#ff4d5e' : '#1fd68a';
-      out += `<path d="${path}" fill="none" stroke="${colour}" stroke-width="${s.width}" opacity=".35"/>`;
-      if (s.width && !still) for (let n = 0; n < 4; n++) {
-        // Paths run from the investor to the market; money leaving runs them backwards.
-        out += `<circle r="4" fill="${colour}"><animateMotion dur="${s.seconds}s" begin="${-n * s.seconds / 4}s" repeatCount="indefinite" path="${path}" keyPoints="${s.out ? '1;0' : '0;1'}" keyTimes="0;1" calcMode="linear"/></circle>`;
-      }
-      out += box(x, name, sums[i], colour);
-    });
-    const tone = net < 0 ? '#ff4d5e' : '#1fd68a';
-    out += `<circle cx="450" cy="130" r="80" fill="#0b1118" stroke="${tone}" stroke-width="3"/>
-      <text x="450" y="118" text-anchor="middle" fill="#ff9f1c" font-size="16">INDIAN MARKET</text>
-      <text x="450" y="142" text-anchor="middle" fill="${tone}" font-size="18">${money(net)} Cr</text>
-      <text x="450" y="162" text-anchor="middle" fill="#9aa4b2" font-size="11">combined net</text>`;
-    svg.innerHTML = out;
-    if (el('fl-play').getAttribute('aria-pressed') === 'true') svg.pauseAnimations();
+    el('fl-who').innerHTML = ['FII / FPI', 'DII'].map((name, i) => `<div class="fl-box"><small>${name} · ${word(sums[i])}</small>
+      <b style="color:${colour(sums[i])}">${money(sums[i]).replace(/^[+-]?/, m => m + "₹")} Cr</b>${spark(i + 1)}</div>`).join('');
+    // Each path runs from an investor to the market; selling moves the dashes back.
+    svg.innerHTML = ['M0 24 C 55 24, 45 44, 100 44', 'M0 76 C 55 76, 45 56, 100 56'].map((d, i) => {
+      const f = flowScale(sums[i], largest);
+      return f.width ? `<path d="${d}" style="stroke:${colour(sums[i])}" stroke-width="${f.width * .6}" opacity=".22"/>
+        <path d="${d}" class="go${f.out ? ' out' : ''}" style="stroke:${colour(sums[i])};--t:${f.seconds}s"/>` : '';
+    }).join('');
+    el('fl-net').innerHTML = `<small>Indian market · combined net</small><b style="color:${colour(net)};font-size:26px">${money(net).replace(/^[+-]?/, m => m + "₹")} Cr</b><small>${word(net)}</small>`;
     el('fl-body').replaceChildren(...[['FII / FPI', sums[0]], ['DII', sums[1]], ['Combined', net]].map(([name, v]) => {
       const tr = document.createElement('tr');
       [name, money(v), v > 0 ? 'in' : v < 0 ? 'out' : 'flat'].forEach(x => { tr.insertCell().textContent = x; });
@@ -53,13 +69,17 @@
     const missing = rows.slice(1).reduce((n, r) => n + r[3], 0);
     note.textContent = `${rows.length} day(s), ${rows[0][0]} to ${last}. Source: ${t.source_name}, cash market, provisional.`
       + (missing ? ` ${missing} trading day(s) missing, so totals are incomplete.` : '') + (t.behind ? ' OUT OF DATE.' : '')
-      + ' End-of-day figures animated, not live tracking. Width follows the square root of the amount. Not a signal.';
+      + ' End-of-day figures animated, not live tracking. Bars show the last 20 days; stream width follows the square root of the amount. Not a signal.';
   }
-  el('fl-period').onchange = draw;
+  el('fl-period').onclick = e => {
+    if (!e.target.dataset.p) return;
+    period = e.target.dataset.p;
+    for (const button of el('fl-period').children) button.setAttribute('aria-pressed', button === e.target);
+    draw();
+  };
   el('fl-play').onclick = e => {
-    const paused = e.target.getAttribute('aria-pressed') !== 'true';
+    const paused = svg.classList.toggle('paused');
     e.target.setAttribute('aria-pressed', paused); e.target.textContent = paused ? 'Play' : 'Pause';
-    paused ? svg.pauseAnimations() : svg.unpauseAnimations();
   };
   draw();
 })();
