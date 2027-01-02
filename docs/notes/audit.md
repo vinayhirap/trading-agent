@@ -35,3 +35,5 @@
 - Medium: the Angel ticker waits before logging in again after a socket closes without an error.
 - Lot sizes checked 2 Jan 2027 against secondary sources: NIFTY 65, BANKNIFTY 30, FINNIFTY 60,
   MIDCPNIFTY 120, SENSEX 25, HDFCBANK 750, TCS 250, INFY 500 match. Other shares not rechecked.
+- High: a flagged headline was also copied unescaped into the My holdings warning box. Fixed, with sector
+  and symbol names. NSP symbols are whitelisted; events and alerts already escape their text.
