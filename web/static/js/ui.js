@@ -52,10 +52,15 @@
     [...th.parentElement.cells].forEach(c => delete c.dataset.dir);
     th.dataset.dir = dir > 0 ? 'asc' : 'desc';
     const key = r => r.cells[i].textContent.trim();
-    rows.sort((a, b) => dir * key(a).localeCompare(key(b), undefined, { numeric: true })).forEach(r => body.appendChild(r));
-    if (rows.some(r => /^-\d/.test(key(r)))) {
-      rows.sort((a, b) => dir * ((num(key(a)) || 0) - (num(key(b)) || 0))).forEach(r => body.appendChild(r));
-    }
+    const blank = v => v === '' || v === '--';
+    // Numbers compare as numbers (0.7 is above 0.67); blanks stay at the bottom both ways.
+    const numeric = rows.every(r => blank(key(r)) || /^[+\-−]?₹?[\d,]+(\.\d+)?\s*[%x]?$/.test(key(r)));
+    const val = v => num(v.replace('\u2212', '-'));
+    rows.sort((a, b) => {
+      const x = key(a), y = key(b);
+      if (blank(x) || blank(y)) return blank(x) - blank(y);
+      return dir * (numeric ? val(x) - val(y) : x.localeCompare(y, undefined, { numeric: true }));
+    }).forEach(r => body.appendChild(r));
   });
 
   // Command line, Bloomberg style: SYMBOL then a function code, then Enter.
