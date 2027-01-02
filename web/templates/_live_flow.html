@@ -1,6 +1,8 @@
 <section class="card" style="margin-bottom:14px">
   <div class="card-hd"><span>Sector and company flow (estimate)</span></div>
   <p class="page-sub" id="lf-note">Loading. The first load can take a minute.</p>
+  <div id="lf-map" style="position:relative;height:520px;margin:10px 0"></div>
+  <p class="page-sub" id="lf-key"></p>
   <div id="lf-sectors" style="margin:8px 0"></div>
   <div style="max-height:420px;overflow:auto"><table style="width:100%">
     <thead><tr><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th><th>Traded ₹ Cr</th><th>Est. flow ₹ Cr</th></tr></thead>
@@ -11,18 +13,71 @@
   const el = id => document.getElementById(id);
   let data, pick = null;
   const tone = v => v > 0 ? 'var(--green)' : v < 0 ? 'var(--red)' : 'var(--txt-2)';
+  const tiles = new Map();
+  // Splits a rectangle in proportion to each item's size.
+  function layout(items, x, y, w, h, place) {
+    if (items.length === 1) return place(items[0], x, y, w, h);
+    const total = items.reduce((n, i) => n + i.size, 0);
+    let k = 0, sum = 0;
+    while (k < items.length - 1 && sum < total / 2) sum += items[k++].size;
+    const f = total ? sum / total : 0.5;
+    if (w > h) { layout(items.slice(0, k), x, y, w * f, h, place); layout(items.slice(k), x + w * f, y, w * (1 - f), h, place); }
+    else { layout(items.slice(0, k), x, y, w, h * f, place); layout(items.slice(k), x, y + h * f, w, h * (1 - f), place); }
+  }
+  function tile(key, x, y, w, h) {
+    let t = tiles.get(key);
+    if (!t) {
+      t = document.createElement('div');
+      t.style.cssText = 'position:absolute;overflow:hidden;white-space:pre;font-size:11px;line-height:1.25;padding:1px 4px;transition:all .6s';
+      tiles.set(key, t); el('lf-map').appendChild(t);
+    }
+    Object.assign(t.style, { left: x + 'px', top: y + 'px', width: Math.max(w - 2, 0) + 'px', height: Math.max(h - 2, 0) + 'px', display: '' });
+    return t;
+  }
+  function map() {
+    const box = el('lf-map');
+    tiles.forEach(t => { t.style.display = 'none'; });
+    if (!data || !box.clientWidth) return;
+    const groups = data.sectors.filter(g => g.traded > 0 && (!pick || g.sector === pick))
+      .map(g => ({ ...g, size: g.traded })).sort((a, b) => b.size - a.size);
+    if (!groups.length) return;
+    layout(groups, 0, 0, box.clientWidth, box.clientHeight, (g, x, y, w, h) => {
+      const head = tile('#' + g.sector, x, y, w, 16);
+      head.textContent = g.sector; head.style.color = 'var(--gold)';
+      const inside = data.companies.filter(r => r.sector === g.sector && r.traded > 0).map(r => ({ ...r, size: r.traded }));
+      if (h > 24) layout(inside, x, y + 16, w, h - 16, (r, cx, cy, cw, ch) => {
+        const t = tile(r.symbol, cx, cy, cw, ch), move = Math.min(Math.abs(r.change) / 3, 1);
+        t.textContent = cw > 44 && ch > 28 ? `${r.symbol}\n${r.change > 0 ? '+' : ''}${r.change.toFixed(2)}%` : '';
+        t.title = `${r.symbol}: ${r.change}%, traded ₹${r.traded} Cr`;
+        t.style.backgroundColor = `color-mix(in srgb, ${r.change >= 0 ? '#12915f' : '#c23b4a'} ${Math.round(25 + move * 75)}%, #222a35)`;
+      });
+    });
+  }
   function draw() {
-    const top = Math.max(...data.sectors.map(g => Math.abs(g.flow)), 0.01);
-    el('lf-sectors').replaceChildren(...data.sectors.map(g => {
-      const b = document.createElement('button'), half = Math.abs(g.flow) / top * 50;
+    const live = data.companies.some(r => r.flow !== 0);
+    // Live: estimated flow. Otherwise: value traded in rising against falling shares.
+    const sides = data.sectors.map(g => {
+      const own = data.companies.filter(r => r.sector === g.sector);
+      const sum = (test, key) => own.filter(test).reduce((n, r) => n + Math.abs(r[key]), 0);
+      return live ? { g, in: sum(r => r.flow > 0, 'flow'), out: sum(r => r.flow < 0, 'flow') }
+                  : { g, in: sum(r => r.change > 0, 'traded'), out: sum(r => r.change < 0, 'traded') };
+    }).sort((a, b) => (b.in + b.out) - (a.in + a.out));
+    const top = Math.max(...sides.map(x => Math.max(x.in, x.out)), 0.01);
+    el('lf-key').textContent = 'Boxes: size is value traded, colour is price change. Bars: '
+      + (live ? 'estimated money in (right, green) and out (left, red).' : 'value traded in rising shares (right) and falling shares (left), last session.');
+    el('lf-sectors').replaceChildren(...sides.map(({ g, in: up, out }) => {
+      const b = document.createElement('button');
       b.type = 'button'; b.setAttribute('aria-pressed', pick === g.sector);
-      b.style.cssText = 'display:grid;grid-template-columns:230px 1fr 110px;gap:10px;width:100%;align-items:center;background:none;border:0;color:var(--txt);text-align:left;padding:3px 0';
+      b.style.cssText = 'display:grid;grid-template-columns:230px 1fr 170px;gap:10px;width:100%;align-items:center;background:none;border:0;color:var(--txt);text-align:left;padding:3px 0';
       if (pick === g.sector) b.style.background = 'var(--bg-3)';
-      b.innerHTML = `<span></span><span style="position:relative;height:12px;background:var(--bg-2)"><i style="position:absolute;top:0;bottom:0;transition:all .6s;background:${tone(g.flow)};left:${g.flow < 0 ? 50 - half : 50}%;width:${half}%"></i></span><span style="text-align:right;color:${tone(g.flow)}">${g.flow.toFixed(1)} Cr</span>`;
-      b.firstChild.textContent = `${g.sector} (${g.up} up, ${g.down} down)`;
+      const bar = (side, v, colour) => `<i style="position:absolute;top:0;bottom:0;${side}:50%;width:${v / top * 50}%;background:var(--${colour})"></i>`;
+      b.innerHTML = `<span></span><span style="position:relative;height:12px;background:var(--bg-2)">${bar('right', out, 'red')}${bar('left', up, 'green')}</span>`
+        + `<span style="text-align:right;font-variant-numeric:tabular-nums"><span style="color:var(--red)">${Math.round(out).toLocaleString('en-IN')}</span> / <span style="color:var(--green)">${Math.round(up).toLocaleString('en-IN')}</span> Cr</span>`;
+      b.firstChild.textContent = g.sector;
       b.onclick = () => { pick = pick === g.sector ? null : g.sector; draw(); };
       return b;
     }));
+    map();
     el('lf-body').replaceChildren(...data.companies.filter(r => !pick || r.sector === pick).map(r => {
       const tr = document.createElement('tr');
       ['symbol', 'sector', 'price', 'change', 'traded', 'flow'].forEach(k => { tr.insertCell().textContent = r[k]; });
@@ -45,6 +100,7 @@
     }
     setTimeout(load, 15000);
   }
+  new ResizeObserver(map).observe(el('lf-map'));
   load();
 })();
 </script>

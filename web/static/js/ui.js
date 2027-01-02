@@ -118,7 +118,7 @@
   document.querySelector('.topbar-right')?.prepend(line);
   // A symbol in a heatmap tile or the first column of a table opens its actions.
   main.addEventListener('click', e => {
-    const el = e.target.closest('#hm > div, td:first-child');
+    const el = e.target.closest('#hm > div, #lf-map > div, td:first-child');
     if (!el || e.target.closest('a,button,input,select')) return;
     const sym = el.textContent.trim().split('\n')[0];
     if (/^[A-Z][A-Z0-9&-]{1,19}$/.test(sym)) open(sym);
