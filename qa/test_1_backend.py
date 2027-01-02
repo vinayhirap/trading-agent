@@ -9,7 +9,7 @@ import pytest
 import websockets
 
 PAGES = ["/", "/scanner", "/charts", "/news", "/events", "/trade", "/nsp", "/alerts", "/portfolio",
-         "/holdings", "/research", "/analytics", "/astro", "/accuracy", "/backtest", "/status", "/fii-dii", "/options-oi",
+         "/holdings", "/research", "/analytics", "/astro", "/accuracy", "/backtest", "/status", "/fii-dii", "/flow", "/options-oi",
          "/regime"]
 STATIC_PAGES = ["/static/today/index.html", "/static/ml/index.html"]
 REDIRECTS = {"/ai": "/", "/crude": "/charts?sym=CRUDEOIL", "/timing": "/events", "/nerve-center": "/news",
@@ -48,6 +48,7 @@ CALLS = [
     ("POST", "/api/alert/update", {"id": "none"}), ("POST", "/api/fii-dii/delete", {"date": "2000-01-03"}),
     ("POST", "/api/research/run/{name}", None),
     ("GET", "/api/analytics/share", {"symbol": "SBIN"}), ("GET", "/api/analytics/rotation", None),
+    ("GET", "/api/analytics/heatmap", None), ("GET", "/api/analytics/screener", None),
     ("GET", "/api/analytics/correlation", {"symbols": "SBIN,TCS"}), ("GET", "/api/analytics/paper", None),
 ]
 # Routes that change something or return a file: only checked for not crashing on an empty request

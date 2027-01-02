@@ -90,7 +90,9 @@
       .map(c => ({ text: `${sym} ${c[0]}   ${c[1]}`, href: c[2](encodeURIComponent(sym)) })) : [];
     const hits = pages.filter(p => p.textContent.toLowerCase().includes(q.toLowerCase()))
       .map(p => ({ text: p.textContent, href: p.href }));
-    found = code || !hits.length || !q ? acts.concat(hits) : hits.concat(acts);
+    // Whole-market codes need no symbol.
+    const market = { FLOW: ['FLOW   Money in and out', '/flow'], OI: ['OI   Options open interest', '/options-oi'] }[q.toUpperCase()];
+    found = market ? [{ text: market[0], href: market[1] }] : code || !hits.length || !q ? acts.concat(hits) : hits.concat(acts);
     at = 0; draw();
   };
   const open = text => { input.value = text || ''; search(); if (!pal.open) pal.show(); input.focus(); };

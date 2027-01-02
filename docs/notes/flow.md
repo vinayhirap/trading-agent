@@ -2,7 +2,7 @@
 Done: animated FII/DII flowchart at the top of /fii-dii (latest day, 5D, 20D, MTD, YTD; pause; table; source and date).
 
 Queued, in order:
-1. /flow page and FLOW command (needs a route in web/main.py: owner approval).
+1. Done (owner approved web/main.py): /flow page, FLOW and OI commands.
 2. FII vs DII bars 10/20/60, streaks, z-score; cumulative flow vs NIFTY (extend fii_dii.html, do not duplicate).
 3. Participant-wise OI: parser, fixtures, table participant_oi, long/short ratio, PCR, max pain.
 4. Bulk/block deals and insider trades: parsers, fixtures, tables.

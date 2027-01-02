@@ -595,6 +595,7 @@ PAGES = [
     ("status",    "/status",      "⚙️", "System Status",   "Models, APIs, data cache"),
     ("nerve_center",  "/nerve-center",  "🧠", "Nerve Center",    "Central command and control"),
     ("fii_dii",       "/fii-dii",       "📡", "FII/DII",         "Institutional money flow tracker"),
+    ("flow",          "/flow",        "⇄", "Money flow",      "FII and DII money in and out"),
     ("options_oi",    "/options-oi",    "📐", "Options OI",      "Open interest and max pain"),
     ("regime",        "/regime",        "🌐", "Market Regime",   "HMM regime detection"),
     ("holdings",      "/holdings",      "💼", "My Holdings",     "Long-term review of Groww holdings"),
@@ -667,6 +668,7 @@ app.add_route("/status",    page_view("status"),     methods=["GET"])
 app.add_route("/today",     page_view("today"),      methods=["GET"])
 app.add_route("/bridge",    page_view("bridge"),     methods=["GET"])
 app.add_route("/nerve-center",  page_view("nerve_center"),  methods=["GET"])
+app.add_route("/flow",          page_view("flow"),          methods=["GET"])
 app.add_route("/fii-dii",       page_view("fii_dii"),       methods=["GET"])
 app.add_route("/options-oi",    page_view("options_oi"),    methods=["GET"])
 app.add_route("/regime",        page_view("regime"),        methods=["GET"])

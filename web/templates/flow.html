@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Money flow{% endblock %}
+{% block content %}
+<div class="page-hd"><div>
+  <div class="page-title">Money flow</div>
+  <div class="page-sub">FII and DII, cash market, provisional. Context only, not a signal.</div>
+</div></div>
+{% include "_flow.html" %}
+<p class="page-sub">Daily history, streaks and entry of missing days are on <a href="/fii-dii">FII and DII flows</a>. Open interest is on <a href="/options-oi">Options OI</a>.</p>
+{% endblock %}
