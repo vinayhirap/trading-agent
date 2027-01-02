@@ -76,7 +76,7 @@ def test_rotation_does_not_look_ahead():
     part = rotation.indicators(closes.iloc[:450], bench.iloc[:450])
     for a, b in zip(full, part):
         pd.testing.assert_frame_equal(a.iloc[:450], b)
-    assert set(rotation.forward_test(closes, bench).quadrant) == set(rotation.QUADRANTS)
+    assert set(rotation.forward_test(closes, bench).quadrant) == {*rotation.QUADRANTS, "all"}
 
 
 def test_liquid_mask_uses_only_past_turnover():
