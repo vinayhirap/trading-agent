@@ -19,6 +19,14 @@ def open_risk(positions: dict, exclude: str = "") -> float:
     return total
 
 
+def risk_capital(capital: float, cash: float, positions: dict, prices: dict | None = None) -> float:
+    """The smaller of the starting capital and what the account is worth now. A holding without
+    a price is counted at its stop, the cautious side."""
+    held = sum(p["quantity"] * ((prices or {}).get(s) or p.get("stop_loss") or p["entry_price"])
+               for s, p in positions.items())
+    return min(capital, cash + held)
+
+
 def day_loss(positions: dict, prices: dict, realized_today: float) -> float:
     """Today's realised result plus any open loss. Every holding must have a price."""
     open_pnl = sum((prices[s] - p["entry_price"]) * p["quantity"] - p.get("entry_charges", 0.0)
@@ -44,6 +52,7 @@ def check_order(*, side: str, qty: int, price: float, stop_loss: float,
             return False, f"You hold {held} of {symbol}. Short selling is disabled."
         return True, "exit"
 
+    capital = risk_capital(capital, cash, positions, prices)
     if not 0 < stop_loss < price:
         return False, "A stop-loss below the entry price is required."
     if realized_today <= -capital * max_daily_loss_pct:

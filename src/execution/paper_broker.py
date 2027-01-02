@@ -23,20 +23,10 @@ import os
 import threading
 from loguru import logger
 
+from src.risk import corporate
 from src.risk.costs import leg_charges
 from src.risk.protections import entry_block, whole_trades
 from src.risk.models import TradeOrder, OrderStatus, OrderSide
-
-
-# ── Indian brokerage cost structure (Zerodha as reference) ───────────────────
-BROKERAGE_PER_ORDER  = 20.0       # ₹20 flat or 0.03% whichever lower
-BROKERAGE_PCT        = 0.0003     # 0.03%
-STT_DELIVERY         = 0.001      # 0.1% on buy side (delivery)
-STT_INTRADAY         = 0.00025    # 0.025% on sell side (intraday)
-EXCHANGE_TXN_CHARGE  = 0.0000335  # NSE: 0.00335%
-SEBI_CHARGE          = 0.000001   # ₹10 per crore
-GST_RATE             = 0.18       # 18% GST on brokerage + charges
-STAMP_DUTY           = 0.00015    # 0.015% on buy side
 
 
 def _today_ist() -> str:
@@ -275,6 +265,9 @@ class PaperBroker:
             stop, target = pos.get("stop_loss") or 0, pos.get("target_price") or 0
             if not price or price <= 0:
                 continue
+            if not self._after_actions(symbol, pos, price):
+                continue
+            stop, target = pos.get("stop_loss") or 0, pos.get("target_price") or 0
             if stop and price <= stop:
                 fill_at = price       # a gap through the stop fills at the worse price
             elif target and price >= target:
@@ -295,6 +288,42 @@ class PaperBroker:
                 record, why, self.portfolio.closed_trades[-1]["pnl"])).start()
         return done
 
+    def _after_actions(self, symbol: str, pos: dict, price: float) -> bool:
+        """Apply any split or bonus first. False: do not sell automatically, a person has to look."""
+        opened = datetime.fromisoformat(pos["opened_at"]).astimezone(
+            timezone(timedelta(hours=5, minutes=30))).date().isoformat() if pos.get("opened_at") else None
+        after = pos.get("adjusted_through") or opened
+        factor, ex_date = corporate.pending(symbol, after, _today_ist()) if after else (1.0, None)
+        if factor is None:
+            return self._hold(symbol, pos, f"Corporate action on {ex_date}: check quantity and stop by hand.")
+        if factor != 1.0:
+            exact = pos["quantity"] / factor
+            quantity = int(exact + 1e-6)
+            if quantity < 1:
+                return self._hold(symbol, pos, f"Corporate action on {ex_date} leaves under one share.")
+            self.portfolio.cash += max(exact - quantity, 0) * price          # fraction is paid out
+            for key in ("entry_price", "stop_loss", "initial_stop", "target_price"):
+                if pos.get(key):
+                    pos[key] = round(pos[key] * factor, 4)
+            pos.update(quantity=quantity, adjusted_through=ex_date)
+            pos.pop("note", None)
+            self._save()
+            logger.warning(f"{symbol}: adjusted for a corporate action on {ex_date} (factor {factor:.4f})")
+        stop = pos.get("stop_loss") or 0
+        if stop and price < corporate.UNEXPLAINED * stop:
+            return self._hold(symbol, pos, "Price is far below the stop: check for a split or bonus, "
+                                           "then sell by hand if the fall is real.")
+        if pos.pop("note", None):
+            self._save()
+        return True
+
+    def _hold(self, symbol: str, pos: dict, note: str) -> bool:
+        if pos.get("note") != note:
+            pos["note"] = note
+            self._save()
+            logger.warning(f"{symbol}: not sold automatically. {note}")
+        return False
+
     @_writes
     def missed_exits(self, bars: dict, apply: bool = False) -> list[dict]:
         """
@@ -312,6 +341,11 @@ class PaperBroker:
             for day, bar in df.iterrows():
                 if day.date() <= opened:
                     continue
+                since = pos.get("adjusted_through") or str(opened)
+                if corporate.pending(symbol, since, str(day.date()))[1]:
+                    found.append({"symbol": symbol, "date": str(day.date()), "price": None,
+                                  "note": "corporate action: check by hand"})
+                    break
                 if stop and bar["low"] < 0.7 * stop:
                     found.append({"symbol": symbol, "date": str(day.date()), "price": None,
                                   "note": "price far below the stop: check for a split or bonus by hand"})
@@ -385,6 +419,7 @@ class PaperBroker:
                 "market_value": round(mkt_val, 2),
                 "pnl":          round(pnl, 2),
                 "pnl_pct":      round(pnl / cost * 100, 2) if cost > 0 else 0,
+                "note":         pos.get("note", ""),
                 "stop_loss":    pos.get("stop_loss", 0),
                 "target":       pos.get("target_price", 0),
             })
@@ -446,6 +481,7 @@ class PaperBroker:
             "side":          "BUY",
             "entry_charges": charges + (old or {}).get("entry_charges", 0.0),
             "opened_at":     (old or {}).get("opened_at", datetime.now(timezone.utc).isoformat()),
+            **({"adjusted_through": old["adjusted_through"]} if (old or {}).get("adjusted_through") else {}),
         }
 
     def _close_position(self, symbol: str, quantity: int, fill_price: float, charges: float,

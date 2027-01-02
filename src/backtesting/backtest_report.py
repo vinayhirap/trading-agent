@@ -74,15 +74,11 @@ class BacktestReport:
                 (mean_daily - daily_rf) / std_daily * np.sqrt(TRADING_DAYS), 2
             )
 
-        # Sortino ratio (downside deviation only)
-        downside = daily_ret[daily_ret < 0]
-        if len(downside) > 1:
-            downside_std = float(downside.std())
-            if downside_std > 0:
-                daily_rf  = RISK_FREE_RATE / TRADING_DAYS
-                r.sortino_ratio = round(
-                    (mean_daily - daily_rf) / downside_std * np.sqrt(TRADING_DAYS), 2
-                )
+        # Sortino ratio: downside deviation over all days, days above the target counted as zero
+        daily_rf = RISK_FREE_RATE / TRADING_DAYS
+        downside = float(np.sqrt(np.mean(np.minimum(daily_ret - daily_rf, 0) ** 2)))
+        if downside > 0:
+            r.sortino_ratio = round((mean_daily - daily_rf) / downside * np.sqrt(TRADING_DAYS), 2)
 
         # Max drawdown
         rolling_max = r.equity_curve.expanding().max()

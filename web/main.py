@@ -718,10 +718,12 @@ async def api_size(price: float, sl: float, symbol: str = ""):
     """Largest quantity allowed by the per-trade risk limit and free cash."""
     from config.settings import settings
     from src.execution.paper_broker import PaperBroker
-    from src.risk.guard import max_quantity, open_risk
+    from src.risk.guard import max_quantity, open_risk, risk_capital
 
     portfolio = PaperBroker(initial_capital=settings.INITIAL_CAPITAL).portfolio
-    cash, capital = portfolio.cash, settings.INITIAL_CAPITAL
+    cash = portfolio.cash
+    prices = {s: p for s in portfolio.positions if (p := live_price(s))}
+    capital = risk_capital(settings.INITIAL_CAPITAL, cash, portfolio.positions, prices)
     room = settings.MAX_PORTFOLIO_RISK - open_risk(portfolio.positions) / capital
     risk_pct = max(0.0, min(settings.MAX_RISK_PER_TRADE, room))
     if not (price > 0 and 0 < sl < price):
@@ -734,7 +736,8 @@ async def api_size(price: float, sl: float, symbol: str = ""):
                 side="BUY", qty=qty, price=price, stop_loss=sl, symbol=symbol.upper(), cash=cash,
                 capital=capital, positions=portfolio.positions, realized_today=0.0,
                 max_risk_pct=settings.MAX_RISK_PER_TRADE, max_daily_loss_pct=settings.MAX_DAILY_LOSS_PCT,
-                max_positions=settings.MAX_OPEN_POSITIONS, max_portfolio_risk=settings.MAX_PORTFOLIO_RISK)[0]:
+                max_positions=settings.MAX_OPEN_POSITIONS, max_portfolio_risk=settings.MAX_PORTFOLIO_RISK,
+                prices=prices or None)[0]:
             qty -= 1
     return {"ok": True, "quantity": qty, "risk_pct": round(risk_pct * 100, 2)}
 
@@ -1476,7 +1479,7 @@ async def api_system_health_modules():
             "Feature Engine":      "src.features.feature_engine",
             "Ensemble Model":      "src.prediction.ensemble_model",
             "Backtest Engine":     "src.backtesting.backtest_engine",
-            "Risk Manager":        "src.risk.risk_manager",
+            "Risk Gate":           "src.risk.guard",
             "Paper Broker":        "src.execution.paper_broker",
         },
         "Analysis Engines": {

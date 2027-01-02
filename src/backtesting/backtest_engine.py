@@ -13,6 +13,7 @@ from typing import Optional
 import pandas as pd
 from loguru import logger
 
+from src.risk.protections import entry_block
 from src.risk.costs import leg_charges
 from src.risk.guard import max_quantity
 
@@ -278,7 +279,9 @@ class BacktestEngine:
             if self.entry_rule is not None and not position:
                 signal, conf = self.entry_rule(today, signal, conf)
             if position is None:
-                if not day_halted and "BUY" in signal and conf >= self.min_confidence:
+                blocked = entry_block([{"symbol": symbol, "pnl": t.net_pnl, "date": t.exit_date.isoformat()}
+                                       for t in trades], self.initial_capital, symbol, today, lock=False)
+                if not day_halted and not blocked and "BUY" in signal and conf >= self.min_confidence:
                     pending = (signal, conf, float(feat.get("atr_14", price * 0.015)))
             elif "SELL" in signal and conf >= 0.65 and i > position["entry_bar"] + 2:
                 pending_exit = True

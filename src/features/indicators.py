@@ -92,11 +92,11 @@ def adx(df: pd.DataFrame, period: int = 14) -> pd.DataFrame:
         (low  - close.shift()).abs(),
     ], axis=1).max(axis=1)
 
-    atr_val  = tr.ewm(span=period, adjust=False).mean()
-    plus_di  = 100 * plus_dm.ewm(span=period,  adjust=False).mean() / atr_val
-    minus_di = 100 * minus_dm.ewm(span=period, adjust=False).mean() / atr_val
+    atr_val  = tr.ewm(alpha=1 / period, adjust=False).mean()
+    plus_di  = 100 * plus_dm.ewm(alpha=1 / period,  adjust=False).mean() / atr_val
+    minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr_val
     dx       = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
-    adx_val  = dx.ewm(span=period, adjust=False).mean()
+    adx_val  = dx.ewm(alpha=1 / period, adjust=False).mean()
     return pd.DataFrame({"adx": adx_val, "+di": plus_di, "-di": minus_di}, index=df.index)
 
 def supertrend(df: pd.DataFrame, period: int = 10, multiplier: float = 3.0) -> pd.DataFrame:
@@ -155,7 +155,6 @@ def ichimoku(df: pd.DataFrame,
       kijun_sen    : base line (slow signal / SL proxy)
       senkou_a     : leading span A (cloud edge)
       senkou_b     : leading span B (cloud edge)
-      chikou       : lagging span (confirmation)
       cloud_color  : 1=bullish (green), -1=bearish (red)
       above_cloud  : 1 if price above both cloud spans
     """
@@ -166,7 +165,6 @@ def ichimoku(df: pd.DataFrame,
     kij  = midpoint(df["high"], df["low"], kijun)
     sa   = ((ten + kij) / 2).shift(kijun)
     sb   = midpoint(df["high"], df["low"], senkou_b).shift(kijun)
-    chik = df["close"].shift(-kijun)
 
     close = df["close"]
     cloud_bull = (sa > sb).astype(int)
@@ -177,7 +175,6 @@ def ichimoku(df: pd.DataFrame,
         "kijun_sen":   kij,
         "senkou_a":    sa,
         "senkou_b":    sb,
-        "chikou":      chik,
         "cloud_color": cloud_bull * 2 - 1,   # +1 bullish, -1 bearish
         "above_cloud": above,
         "tk_cross":    (ten > kij).astype(int),  # 1 = bullish TK cross
@@ -262,7 +259,7 @@ def atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
         (df["high"] - df["close"].shift()).abs(),
         (df["low"]  - df["close"].shift()).abs(),
     ], axis=1).max(axis=1)
-    return tr.ewm(span=period, adjust=False).mean().rename("atr")
+    return tr.ewm(alpha=1 / period, adjust=False).mean().rename("atr")
 
 def bollinger_bands(
     close: pd.Series,

@@ -223,50 +223,6 @@ class AngelOneAdapter(BaseDataAdapter):
 
         return result
 
-    def place_order(
-        self,
-        symbol:     str,
-        side:       str,
-        quantity:   int,
-        order_type: str   = "MARKET",
-        price:      float = 0,
-        product:    str   = "DELIVERY",
-    ) -> dict:
-        """Place a LIVE order. Only works when ENV=live."""
-        if settings.ENV != "live":
-            raise RuntimeError(
-                f"Cannot place live order in ENV={settings.ENV}. "
-                "Set ENV=live in .env to enable live trading."
-            )
-        if not self._connected:
-            raise RuntimeError("Angel One not connected")
-
-        token_info = ANGEL_TOKENS.get(symbol, ("NSE", ""))
-        exchange, token = token_info
-
-        order_params = {
-            "variety":         "NORMAL",
-            "tradingsymbol":   symbol,
-            "symboltoken":     token,
-            "transactiontype": side,
-            "exchange":        exchange,
-            "ordertype":       order_type,
-            "producttype":     product,
-            "duration":        "DAY",
-            "price":           str(price) if price else "0",
-            "squareoff":       "0",
-            "stoploss":        "0",
-            "quantity":        str(quantity),
-        }
-
-        try:
-            resp = self._smart_api.placeOrder(order_params)
-            logger.info(f"Angel One order placed: {symbol} {side} {quantity} → {resp}")
-            return resp
-        except Exception as e:
-            logger.error(f"Order placement failed {symbol}: {e}")
-            raise
-
     def get_positions(self) -> list[dict]:
         """Get current open positions from Angel One."""
         if not self._connected:

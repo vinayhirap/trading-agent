@@ -44,14 +44,16 @@ CALLS = [
     ("POST", "/api/holdings/history", {"clear": True}),
     ("GET", "/api/candles", {"symbol": "SBIN", "interval": "1d"}), ("GET", "/api/dashboard", None),
     ("GET", "/api/paper", None), ("GET", "/api/quotes", None), ("GET", "/api/today", None),
-    ("GET", "/api/bridge", None),
+    ("GET", "/api/bridge", None), ("GET", "/api/status-report", None), ("GET", "/api/today/context", None), ("GET", "/api/today/journal", None),
+    ("POST", "/api/alert/update", {"id": "none"}), ("POST", "/api/fii-dii/delete", {"date": "2000-01-03"}),
     ("POST", "/api/research/run/{name}", None),
 ]
 # Routes that change something or return a file: only checked for not crashing on an empty request
 SMOKE = [("GET", "/api/paper/trades.csv"), ("POST", "/api/paper/stop"), ("POST", "/api/today/scan"),
          ("POST", "/api/bridge/account"), ("POST", "/api/bridge/candles"), ("POST", "/api/bridge/lists")]
 # These answer ok=false offline for a good reason; the test only needs a clean JSON reply.
-MAY_REFUSE = {"/api/options-oi", "/api/notification-test", "/api/alert/delete", "/api/trade/execute"}
+MAY_REFUSE = {"/api/options-oi", "/api/notification-test", "/api/alert/delete", "/api/trade/execute",
+              "/api/alert/update", "/api/fii-dii/delete"}
 
 
 def send(api, method, path, data):

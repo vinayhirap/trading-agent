@@ -1,7 +1,7 @@
 """What gets written to disk: survives a restart, survives a damaged write, leaks nothing."""
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 import pytest
@@ -36,13 +36,14 @@ def test_records_survive_a_restart(tmp_path):
             price = with_client.get("/api/prices").json()["prices"].get("SBIN", {}).get("raw")
             if price:
                 break
+        recent = str(date.today() - timedelta(days=5))
         writes = [
             ("/api/trade/execute", {"symbol": "SBIN", "side": "BUY", "quantity": 1, "price": price,
                                     "sl": round(price * 0.97, 2)}),
             ("/api/alert/add", {"symbol": "TCS", "type": "ABOVE", "threshold": 99999}),
             ("/api/nsp/set_conf", {"symbol": "NIFTY50", "min_conf": 77}),
             ("/api/notification-prefs", {"category": "daily_summary", "enabled": False}),
-            ("/api/fii-dii/add", {"date": "2026-12-01", "fii_buy": 123, "fii_sell": 23,
+            ("/api/fii-dii/add", {"date": recent, "fii_buy": 123, "fii_sell": 23,
                                   "dii_buy": 5, "dii_sell": 1}),
         ]
         for path, body in writes:
@@ -61,7 +62,7 @@ def test_records_survive_a_restart(tmp_path):
         assert any(e["symbol"] == "NIFTY50" and e["min_conf"] == 77 for e in entries), "watchlist lost"
         assert c.get("/api/notification-prefs").json()["prefs"]["daily_summary"]["enabled"] is False
         history = c.get("/api/fii-dii").json()["data"]["history"]
-        assert any("2026-12-01" in str(h) for h in history), f"FII/DII entry lost: {history[:2]}"
+        assert any(recent in str(h) for h in history), f"FII/DII entry lost: {history[:2]}"
     finally:
         second.stop()
 

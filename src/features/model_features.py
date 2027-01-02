@@ -10,7 +10,7 @@ import pandas as pd
 from src.features.feature_engine import FeatureEngine
 from src.features.regime_features import add_regime_features
 
-FEATURE_SCHEMA = 2  # bump whenever feature definitions change; old models get rejected
+FEATURE_SCHEMA = 3  # bump whenever feature definitions change; old models get rejected
 
 # Raw price / volume levels. Their size depends on the share price, not on behaviour,
 # so a model pooled across symbols must never see them.
