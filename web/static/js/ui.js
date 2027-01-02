@@ -34,7 +34,7 @@
     const tabs = heads.map(h => {
       const b = document.createElement('button'); b.type = 'button';
       b.textContent = title(h);
-      b.onclick = () => h.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      b.onclick = () => (h.closest('.card') || h).scrollIntoView({ behavior: 'smooth', block: 'start' });
       bar.appendChild(b); return b;
     });
     main.prepend(bar);
@@ -93,7 +93,7 @@
     found = code || !hits.length || !q ? acts.concat(hits) : hits.concat(acts);
     at = 0; draw();
   };
-  const open = text => { input.value = text || ''; search(); if (!pal.open) pal.showModal(); };
+  const open = text => { input.value = text || ''; search(); if (!pal.open) pal.show(); input.focus(); };
   input.oninput = search;
   input.onkeydown = e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -101,14 +101,19 @@
       at = (at + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % (found.length || 1); draw();
     } else if (e.key === 'Enter' && found[at]) location.href = found[at].href;
   };
-  pal.addEventListener('click', e => { if (e.target === pal) pal.close(); });
+  // Not modal: a click anywhere else closes it and still does what it was aimed at.
+  document.addEventListener('pointerdown', e => { if (pal.open && !pal.contains(e.target)) pal.close(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pal.open) pal.close(); });
   document.addEventListener('keydown', e => {
     const typing = e.target.closest && e.target.closest('input,select,textarea');
     if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); open(); }
   });
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'btn btn-ghost btn-sm'; btn.textContent = 'Command  /'; btn.onclick = () => open();
-  document.querySelector('.topbar-right')?.prepend(btn);
+  const line = document.createElement('input');
+  line.readOnly = true; line.placeholder = 'Command  /'; line.setAttribute('aria-label', 'Command line');
+  line.style.cssText = 'width:120px;background:var(--bg);color:var(--txt);border:1px solid var(--border-2);border-radius:3px;padding:3px 8px';
+  line.addEventListener('click', () => open());
+  line.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); open(); } });
+  document.querySelector('.topbar-right')?.prepend(line);
   // A symbol in a heatmap tile or the first column of a table opens its actions.
   main.addEventListener('click', e => {
     const el = e.target.closest('#hm > div, td:first-child');

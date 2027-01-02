@@ -139,8 +139,8 @@ tr:last-child td{border-bottom:0}tbody tr:hover td{background:var(--bg-3)}
 .jump{position:sticky;top:-14px;z-index:5;display:flex;gap:4px;overflow-x:auto;padding:8px 0;margin-bottom:8px;background:var(--bg)}
 .jump button{background:none;border:0;border-bottom:2px solid transparent;color:var(--txt-2);padding:4px 10px;white-space:nowrap}
 .jump button.on{color:var(--txt);border-color:var(--gold)}
-#pal{margin:12vh auto auto;width:min(480px,92vw);background:var(--bg-1);color:var(--txt);border:1px solid var(--border-3);border-radius:8px;padding:8px}
-#pal[open]{animation:enter .18s}#pal::backdrop{background:rgba(0,0,0,.6)}
+#pal{position:fixed;top:12vh;left:0;right:0;z-index:300;box-shadow:0 20px 60px rgba(0,0,0,.7);margin:0 auto;width:min(480px,92vw);background:var(--bg-1);color:var(--txt);border:1px solid var(--border-3);border-radius:8px;padding:8px}
+#pal[open]{animation:enter .18s}
 #pal input{width:100%;padding:10px;background:var(--bg);color:var(--txt);border:1px solid var(--border-2);border-radius:4px}
 #pal a{display:block;padding:7px 10px;border-radius:4px}#pal a.on{background:var(--bg-4)}
 #hm div{cursor:pointer}#hm div:hover{filter:brightness(1.35);z-index:2}
