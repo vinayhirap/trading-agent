@@ -57,7 +57,8 @@ SMOKE = [("GET", "/api/paper/trades.csv"), ("POST", "/api/paper/stop"), ("POST",
 # These answer ok=false offline for a good reason; the test only needs a clean JSON reply.
 MAY_REFUSE = {"/api/options-oi", "/api/notification-test", "/api/alert/delete", "/api/trade/execute",
               "/api/alert/update", "/api/fii-dii/delete",
-              "/api/analytics/share", "/api/analytics/rotation", "/api/analytics/correlation"}   # no NSE store here
+              "/api/analytics/share", "/api/analytics/rotation", "/api/analytics/correlation",
+              "/api/analytics/heatmap", "/api/analytics/screener"}   # no NSE store here
 
 
 def send(api, method, path, data):
