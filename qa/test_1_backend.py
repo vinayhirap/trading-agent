@@ -9,7 +9,7 @@ import pytest
 import websockets
 
 PAGES = ["/", "/scanner", "/charts", "/news", "/events", "/trade", "/nsp", "/alerts", "/portfolio",
-         "/holdings", "/research", "/astro", "/accuracy", "/backtest", "/status", "/fii-dii", "/options-oi",
+         "/holdings", "/research", "/analytics", "/astro", "/accuracy", "/backtest", "/status", "/fii-dii", "/options-oi",
          "/regime"]
 STATIC_PAGES = ["/static/today/index.html", "/static/ml/index.html"]
 REDIRECTS = {"/ai": "/", "/crude": "/charts?sym=CRUDEOIL", "/timing": "/events", "/nerve-center": "/news",
@@ -47,13 +47,16 @@ CALLS = [
     ("GET", "/api/bridge", None), ("GET", "/api/status-report", None), ("GET", "/api/today/context", None), ("GET", "/api/today/journal", None),
     ("POST", "/api/alert/update", {"id": "none"}), ("POST", "/api/fii-dii/delete", {"date": "2000-01-03"}),
     ("POST", "/api/research/run/{name}", None),
+    ("GET", "/api/analytics/share", {"symbol": "SBIN"}), ("GET", "/api/analytics/rotation", None),
+    ("GET", "/api/analytics/correlation", {"symbols": "SBIN,TCS"}), ("GET", "/api/analytics/paper", None),
 ]
 # Routes that change something or return a file: only checked for not crashing on an empty request
 SMOKE = [("GET", "/api/paper/trades.csv"), ("POST", "/api/paper/stop"), ("POST", "/api/today/scan"),
          ("POST", "/api/bridge/account"), ("POST", "/api/bridge/candles"), ("POST", "/api/bridge/lists")]
 # These answer ok=false offline for a good reason; the test only needs a clean JSON reply.
 MAY_REFUSE = {"/api/options-oi", "/api/notification-test", "/api/alert/delete", "/api/trade/execute",
-              "/api/alert/update", "/api/fii-dii/delete"}
+              "/api/alert/update", "/api/fii-dii/delete",
+              "/api/analytics/share", "/api/analytics/rotation", "/api/analytics/correlation"}   # no NSE store here
 
 
 def send(api, method, path, data):

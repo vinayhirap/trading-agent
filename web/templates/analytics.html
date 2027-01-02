@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block extra_css %}
+.an-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.an-row input,.an-row select{background:var(--bg-1);border:1px solid var(--border-2);border-radius:var(--r-sm);color:var(--txt);padding:7px 10px;min-width:0}
+.an-row input{flex:1 1 180px;text-transform:uppercase}
+.an-note{font-size:12px;color:var(--txt-2);margin:8px 0 0}
+.an-scroll{max-height:420px;overflow:auto}
+{% endblock %}
+{% block content %}
+<div class="page-hd"><div><div class="page-title">Analytics</div>
+  <div class="page-sub">Measurements of the past from NSE end-of-day prices. None of this is a buy signal.</div></div></div>
+<div class="gap">
+  <div class="card">
+    <div class="card-hd"><span>Share against NIFTY</span></div>
+    <form class="an-row" id="share-form"><input id="share-symbol" value="SBIN" aria-label="NSE symbol">
+      <button class="btn btn-primary btn-sm">Check</button></form>
+    <div id="share"></div>
+    <p class="an-note">NIFTY is measured through NIFTYBEES. Share prices are adjusted for splits and bonuses and leave out dividends.</p>
+  </div>
+  <div class="card">
+    <div class="card-hd"><span>Do these move together?</span></div>
+    <form class="an-row" id="corr-form"><input id="corr-symbols" value="HDFCBANK,ICICIBANK,SBIN" aria-label="Symbols, comma separated">
+      <button class="btn btn-primary btn-sm">Compare</button></form>
+    <div id="corr"></div>
+    <p class="an-note">Daily returns over one year. Close to 1 means two positions behave almost like one bigger one.</p>
+  </div>
+  <div class="card">
+    <div class="card-hd"><span>Rotation, 200 most traded shares</span><span class="dim" id="rot-asof" style="font-size:12px"></span></div>
+    <div class="an-row"><select id="quadrant" aria-label="Group">
+      <option value="leading">Leading</option><option value="improving">Improving</option>
+      <option value="weakening">Weakening</option><option value="lagging">Lagging</option></select>
+      <button class="btn btn-ghost btn-sm" type="button" id="rot-load">Load</button></div>
+    <div id="rot"></div>
+    <p class="an-note">Strength and momentum against NIFTY, centred on 100. These groups have not shown a reliable edge after charges.</p>
+  </div>
+  <div class="card">
+    <div class="card-hd"><span>Paper trading check</span></div>
+    <div id="paper"></div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const pct = v => v == null ? "—" : (v * 100).toFixed(1) + "%";
+const table = (head, rows) => `<div class="tbl-wrap an-scroll"><table><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "r mono" : "ui"}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const empty = t => `<div class="empty">${esc(t)}</div>`;
+
+async function fill(id, url, draw) {
+  $(id).innerHTML = empty("Loading");
+  try {
+    const r = await api(url);
+    $(id).innerHTML = r.ok ? draw(r) : empty(r.error || "Could not load this.");
+  } catch (e) { $(id).innerHTML = empty("Could not load this."); }
+}
+
+function drawShare(r) {
+  const perf = r.periods.length ? table(["Period", "Share", "NIFTY", "Yearly", "Worst fall", "Sharpe", "Sortino", "Beta", "Alpha a year"],
+    r.periods.map(p => [p.years + " yr" + (p.jumps ? " (check price jumps)" : ""), pct(p.total_return), pct(p.benchmark_return),
+      pct(p.cagr), pct(p.max_drawdown), num(p.sharpe), num(p.sortino), num(p.beta), pct(p.alpha_annual)])) : empty("Less than one year of history.");
+  const vol = r.cones.length ? table(["Volatility window, days", "Now", "Lowest", "Middle", "Highest", "Higher than % of its past"],
+    r.cones.map(c => [c.window, pct(c.now), pct(c.min), pct(c.median), pct(c.max), num(c.percentile, 0)])) : "";
+  return `<p class="an-note">${esc(r.symbol)}, prices to ${esc(r.asof)}</p>${perf}${vol}`;
+}
+
+function drawCorr(r) {
+  const missing = r.missing.length ? `<p class="an-note">Not in the store: ${esc(r.missing.join(", "))}</p>` : "";
+  return table(["", ...r.symbols.map(esc)], r.symbols.map((s, i) => [esc(s), ...r.matrix[i].map(v => num(v))])) + missing;
+}
+
+function drawRotation(r) {
+  $("rot-asof").textContent = "Prices to " + r.asof;
+  const q = $("quadrant").value, rows = r.rows.filter(x => x.quadrant === q);
+  return rows.length ? table(["Symbol", "Strength", "Momentum"], rows.map(x => [esc(x.symbol), num(x.strength, 1), num(x.momentum, 1)])) : empty("No shares in this group.");
+}
+
+function drawPaper(r) {
+  const c = r.scorecard, k = r.risk;
+  const checks = table(["Rule for real money", "Result"], Object.entries(c.checks).map(([name, ok]) => [esc(name), `<span class="${ok ? "up" : "dn"}">${ok ? "Pass" : "Fail"}</span>`]));
+  const head = `<p class="an-note">${c.trades} closed trades, net ${rupees(c.net)}. ${c.passed ? "All checks passed." : "Not ready for real money."}</p>`;
+  const risk = !k ? empty("No open paper positions.") : k.var95_rs == null ? empty("Not enough history to measure open risk.")
+    : `<p class="an-note">Open value ${rupees(k.open_value)}. On 1 day in 20 the loss could exceed ${rupees(k.var95_rs)}; those days averaged ${rupees(k.es95_rs)}. Your daily loss limit is ${rupees(k.daily_limit)}.</p>`;
+  return head + checks + risk;
+}
+
+const loadShare = () => fill("share", "/api/analytics/share?symbol=" + encodeURIComponent($("share-symbol").value), drawShare);
+const loadCorr = () => fill("corr", "/api/analytics/correlation?symbols=" + encodeURIComponent($("corr-symbols").value), drawCorr);
+const loadRotation = () => fill("rot", "/api/analytics/rotation", drawRotation);
+$("share-form").addEventListener("submit", e => { e.preventDefault(); loadShare(); });
+$("corr-form").addEventListener("submit", e => { e.preventDefault(); loadCorr(); });
+$("rot-load").addEventListener("click", loadRotation);
+$("quadrant").addEventListener("change", loadRotation);
+$("rot").innerHTML = empty("Press Load. It takes a few seconds the first time.");
+fill("paper", "/api/analytics/paper", drawPaper);
+loadShare();
+</script>
+{% endblock %}

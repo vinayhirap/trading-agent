@@ -69,3 +69,14 @@ Only a few MarketLens modules were opened; the rest were judged by name. That is
 ## Not tested
 Windows, Python 3.13, `win/analytics.ps1`, the owner's NSE store and paper ledger (CLI run on made-up data
 only), browser tests, live feeds. There is no web page for these reports (`web/main.py` is shared).
+
+## Analytics page (2 Jan 2027, second session)
+`/analytics`: share against NIFTY, volatility cones, correlation, rotation, paper scorecard and open risk.
+Read-only. Code: `src/analytics/report.py`, `src/analytics/web.py`, `web/templates/analytics.html`.
+Shared file touched: `web/main.py` (router, page route, page list). Also a menu link in `base.html`.
+
+Fixed: rotation listed cash ETFs such as LIQUIDCASE; funds are now left out by ISIN.
+
+Tests: 907 passed, 28 skipped (tests and qa). Browser tests: 94 passed, 4 failed (backtest button, research
+page, options tabs, status feed); the same four fail on unchanged main in the offline test machine.
+Page checked with made-up prices only.

@@ -19,6 +19,7 @@ import pandas as pd
 
 from config.settings import settings
 from src.analytics import rotation, stats, volatility
+from src.analytics.report import is_etf
 from src.data import nse_store
 from src.risk.protections import whole_trades
 
@@ -99,7 +100,7 @@ def vol(args):
 def rotate(args):
     df = store()
     if args.test:                        # shares are chosen date by date, from what was known then
-        d = df[(df["series"] == "EQ") & ~df["symbol"].str.endswith("BEES")]
+        d = df[(df["series"] == "EQ") & ~is_etf(df["isin"])]
         d = d.drop_duplicates(["date", "sid"], keep="last")
         closes, turnover = (d.pivot(index="date", columns="sid", values=c) for c in ("close", "turnover"))
         closes.index = turnover.index = pd.to_datetime(closes.index)
@@ -109,7 +110,7 @@ def rotate(args):
         print("\nBefore charges; a round trip costs about 0.7 to 1% at this capital. Compare each row with `all`.")
         return
     recent = df[(df["date"] > sorted(df["date"].unique())[-63]) & (df["series"] == "EQ")]
-    liquid = recent[~recent["symbol"].str.endswith("BEES")].groupby("symbol")["turnover"].median()
+    liquid = recent[~is_etf(recent["isin"])].groupby("symbol")["turnover"].median()
     names = [s.upper() for s in args.symbols] or liquid.nlargest(args.top).index.tolist()
     closes = wide(df, names + [BENCH])
     bench = closes.pop(BENCH)

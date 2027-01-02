@@ -601,6 +601,7 @@ PAGES = [
     ("research",      "/research",      "🔬", "Research",        "Screens and strategy tests"),
     ("astro",         "/astro",         "🔭", "Astrology",       "Sky readings and their backtest"),
     ("bridge",        "/bridge",        "📡", "TradingView test", "Alert forward test and account"),
+    ("analytics",     "/analytics",      "📈", "Analytics",       "Share, rotation and paper-trade measurements"),
     ("system_health", "/system-health", "💊", "System Health",   "Phase roadmap and module status"),
 ]
 
@@ -1795,6 +1796,10 @@ app.include_router(research_router)
 
 from src.integrations.web import router as bridge_router  # noqa: E402
 app.include_router(bridge_router)
+
+from src.analytics.web import router as analytics_router  # noqa: E402
+app.include_router(analytics_router)
+app.add_route("/analytics", page_view("analytics"), methods=["GET"])
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
