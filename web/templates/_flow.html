@@ -1,0 +1,66 @@
+<section class="card" style="margin-bottom:14px;background:#05070a;font-family:ui-monospace,Consolas,monospace">
+  <div class="card-hd" style="color:#ff9f1c"><span>FLOW &lt;GO&gt; money in and out of the market</span></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <select id="fl-period" aria-label="Period"><option value="1">Latest day</option><option value="5">5 days</option><option value="20">20 days</option><option value="m">Month to date</option><option value="y">Year to date</option></select>
+    <button type="button" class="btn btn-ghost btn-sm" id="fl-play" aria-pressed="false">Pause</button>
+  </div>
+  <svg id="fl-svg" viewBox="0 0 900 260" style="width:100%;height:auto" role="img" aria-label="FII and DII money flow"></svg>
+  <table style="width:100%"><thead><tr><th>Who</th><th>Net, ₹ Cr</th><th>Direction</th></tr></thead><tbody id="fl-body"></tbody></table>
+  <p class="page-sub" id="fl-note">Loading</p>
+</section>
+<script src="/static/js/flow.js"></script>
+<script>
+(async () => {
+  const el = id => document.getElementById(id), svg = el('fl-svg'), note = el('fl-note');
+  let res;
+  try { res = await (await fetch('/api/fii-dii')).json(); } catch (e) { note.textContent = 'Could not load the figures. Reload the page.'; return; }
+  const t = res.ok && res.data.today;
+  if (!t || !t.stats.series.length) { note.textContent = 'No FII or DII figures held yet, so no flow is drawn.'; return; }
+  const all = t.stats.series, last = all.at(-1)[0];
+  const money = v => (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  function draw() {
+    const p = el('fl-period').value;
+    const rows = p === 'm' ? all.filter(r => r[0].startsWith(last.slice(0, 7)))
+      : p === 'y' ? all.filter(r => r[0].startsWith(last.slice(0, 4))) : all.slice(-p);
+    const sums = [1, 2].map(k => rows.reduce((n, r) => n + r[k], 0));
+    const net = sums[0] + sums[1], largest = Math.max(...sums.map(Math.abs));
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const box = (x, label, v, colour) => `<rect x="${x}" y="100" width="200" height="60" rx="4" fill="#0b1118" stroke="${colour}"/>
+      <text x="${x + 100}" y="125" text-anchor="middle" fill="#e8e8e8" font-size="16">${label}</text>
+      <text x="${x + 100}" y="147" text-anchor="middle" fill="${colour}" font-size="15">${money(v)} Cr</text>`;
+    let out = '';
+    [['FII / FPI', 10, 'M210 130 C 270 60, 300 60, 370 130'], ['DII', 690, 'M690 130 C 630 200, 600 200, 530 130']].forEach(([name, x, path], i) => {
+      const s = flowScale(sums[i], largest), colour = s.out ? '#ff4d5e' : '#1fd68a';
+      out += `<path d="${path}" fill="none" stroke="${colour}" stroke-width="${s.width}" opacity=".35"/>`;
+      if (s.width && !still) for (let n = 0; n < 4; n++) {
+        // Paths run from the investor to the market; money leaving runs them backwards.
+        out += `<circle r="4" fill="${colour}"><animateMotion dur="${s.seconds}s" begin="${-n * s.seconds / 4}s" repeatCount="indefinite" path="${path}" keyPoints="${s.out ? '1;0' : '0;1'}" keyTimes="0;1" calcMode="linear"/></circle>`;
+      }
+      out += box(x, name, sums[i], colour);
+    });
+    const tone = net < 0 ? '#ff4d5e' : '#1fd68a';
+    out += `<circle cx="450" cy="130" r="80" fill="#0b1118" stroke="${tone}" stroke-width="3"/>
+      <text x="450" y="118" text-anchor="middle" fill="#ff9f1c" font-size="16">INDIAN MARKET</text>
+      <text x="450" y="142" text-anchor="middle" fill="${tone}" font-size="18">${money(net)} Cr</text>
+      <text x="450" y="162" text-anchor="middle" fill="#9aa4b2" font-size="11">combined net</text>`;
+    svg.innerHTML = out;
+    if (el('fl-play').getAttribute('aria-pressed') === 'true') svg.pauseAnimations();
+    el('fl-body').replaceChildren(...[['FII / FPI', sums[0]], ['DII', sums[1]], ['Combined', net]].map(([name, v]) => {
+      const tr = document.createElement('tr');
+      [name, money(v), v > 0 ? 'in' : v < 0 ? 'out' : 'flat'].forEach(x => { tr.insertCell().textContent = x; });
+      return tr;
+    }));
+    const missing = rows.slice(1).reduce((n, r) => n + r[3], 0);
+    note.textContent = `${rows.length} day(s), ${rows[0][0]} to ${last}. Source: ${t.source_name}, cash market, provisional.`
+      + (missing ? ` ${missing} trading day(s) missing, so totals are incomplete.` : '') + (t.behind ? ' OUT OF DATE.' : '')
+      + ' End-of-day figures animated, not live tracking. Width follows the square root of the amount. Not a signal.';
+  }
+  el('fl-period').onchange = draw;
+  el('fl-play').onclick = e => {
+    const paused = e.target.getAttribute('aria-pressed') !== 'true';
+    e.target.setAttribute('aria-pressed', paused); e.target.textContent = paused ? 'Play' : 'Pause';
+    paused ? svg.pauseAnimations() : svg.unpauseAnimations();
+  };
+  draw();
+})();
+</script>
