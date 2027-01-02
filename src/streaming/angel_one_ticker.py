@@ -250,6 +250,8 @@ class AngelOneTicker:
                     time.sleep(self.RECONNECT_DELAY)
                     continue
                 self._start_websocket()
+                if self._running:      # closed without an error: do not log in again at once
+                    time.sleep(self.RECONNECT_DELAY)
             except Exception as e:
                 logger.warning(f"AngelOneTicker: connection error — {e}")
                 self._connected = False
