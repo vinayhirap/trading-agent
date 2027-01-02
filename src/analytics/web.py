@@ -43,3 +43,14 @@ def heatmap():
 @router.get("/screener")
 def screener():
     return _answer(report.screener)
+
+
+@router.get("/live-flow")
+def live_flow_quotes():
+    from src.analytics import live_flow
+    try:
+        symbols = [r["symbol"] for r in report.heatmap(top=150)["rows"]]
+        return {"ok": True, **live_flow.snapshot(symbols)}
+    except Exception as e:      # the type only: a login error's text can quote credentials
+        return {"ok": False, "error": f"Live flow is not available ({type(e).__name__}). "
+                                      "Check the NSE store and the ANGEL_ lines in .env."}

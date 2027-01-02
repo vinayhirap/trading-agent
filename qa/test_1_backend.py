@@ -48,7 +48,7 @@ CALLS = [
     ("POST", "/api/alert/update", {"id": "none"}), ("POST", "/api/fii-dii/delete", {"date": "2000-01-03"}),
     ("POST", "/api/research/run/{name}", None),
     ("GET", "/api/analytics/share", {"symbol": "SBIN"}), ("GET", "/api/analytics/rotation", None),
-    ("GET", "/api/analytics/heatmap", None), ("GET", "/api/analytics/screener", None),
+    ("GET", "/api/analytics/heatmap", None), ("GET", "/api/analytics/live-flow", None), ("GET", "/api/analytics/screener", None),
     ("GET", "/api/analytics/correlation", {"symbols": "SBIN,TCS"}), ("GET", "/api/analytics/paper", None),
 ]
 # Routes that change something or return a file: only checked for not crashing on an empty request
@@ -58,7 +58,8 @@ SMOKE = [("GET", "/api/paper/trades.csv"), ("POST", "/api/paper/stop"), ("POST",
 MAY_REFUSE = {"/api/options-oi", "/api/notification-test", "/api/alert/delete", "/api/trade/execute",
               "/api/alert/update", "/api/fii-dii/delete",
               "/api/analytics/share", "/api/analytics/rotation", "/api/analytics/correlation",
-              "/api/analytics/heatmap", "/api/analytics/screener"}   # no NSE store here
+              "/api/analytics/heatmap", "/api/analytics/screener",
+              "/api/analytics/live-flow"}   # no NSE store here
 
 
 def send(api, method, path, data):

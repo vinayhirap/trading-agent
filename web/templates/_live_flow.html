@@ -1,0 +1,50 @@
+<section class="card" style="margin-bottom:14px">
+  <div class="card-hd"><span>Sector and company flow (estimate)</span></div>
+  <p class="page-sub" id="lf-note">Loading. The first load can take a minute.</p>
+  <div id="lf-sectors" style="margin:8px 0"></div>
+  <div style="max-height:420px;overflow:auto"><table style="width:100%">
+    <thead><tr><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th><th>Traded ₹ Cr</th><th>Est. flow ₹ Cr</th></tr></thead>
+    <tbody id="lf-body"></tbody></table></div>
+</section>
+<script>
+(() => {
+  const el = id => document.getElementById(id);
+  let data, pick = null;
+  const tone = v => v > 0 ? 'var(--green)' : v < 0 ? 'var(--red)' : 'var(--txt-2)';
+  function draw() {
+    const top = Math.max(...data.sectors.map(g => Math.abs(g.flow)), 0.01);
+    el('lf-sectors').replaceChildren(...data.sectors.map(g => {
+      const b = document.createElement('button'), half = Math.abs(g.flow) / top * 50;
+      b.type = 'button'; b.setAttribute('aria-pressed', pick === g.sector);
+      b.style.cssText = 'display:grid;grid-template-columns:230px 1fr 110px;gap:10px;width:100%;align-items:center;background:none;border:0;color:var(--txt);text-align:left;padding:3px 0';
+      if (pick === g.sector) b.style.background = 'var(--bg-3)';
+      b.innerHTML = `<span></span><span style="position:relative;height:12px;background:var(--bg-2)"><i style="position:absolute;top:0;bottom:0;transition:all .6s;background:${tone(g.flow)};left:${g.flow < 0 ? 50 - half : 50}%;width:${half}%"></i></span><span style="text-align:right;color:${tone(g.flow)}">${g.flow.toFixed(1)} Cr</span>`;
+      b.firstChild.textContent = `${g.sector} (${g.up} up, ${g.down} down)`;
+      b.onclick = () => { pick = pick === g.sector ? null : g.sector; draw(); };
+      return b;
+    }));
+    el('lf-body').replaceChildren(...data.companies.filter(r => !pick || r.sector === pick).map(r => {
+      const tr = document.createElement('tr');
+      ['symbol', 'sector', 'price', 'change', 'traded', 'flow'].forEach(k => { tr.insertCell().textContent = r[k]; });
+      tr.cells[3].style.color = tone(r.change); tr.cells[5].style.color = tone(r.flow);
+      return tr;
+    }));
+  }
+  async function load() {
+    if (!document.hidden) {
+      try {
+        const reply = await (await fetch('/api/analytics/live-flow')).json();
+        if (!reply.ok) el('lf-note').textContent = reply.error;
+        else {
+          data = reply; draw();
+          el('lf-note').textContent = (data.open ? `Market open. Estimate since ${data.since}, updated ${data.at}.`
+            : `Market closed: price change and value traded are from the last session; no flow is estimated. Read ${data.at}.`)
+            + ` ${data.got} of ${data.asked} shares. Value traded on a rising price counts as in, on a falling price as out. It is not who bought. Only counts while this page is open.`;
+        }
+      } catch (e) { el('lf-note').textContent = 'Lost contact with the app. Figures below are old.'; }
+    }
+    setTimeout(load, 15000);
+  }
+  load();
+})();
+</script>
