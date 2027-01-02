@@ -9,6 +9,7 @@ const PAPER_SYMS = ["RELIANCE","TCS","HDFCBANK","INFY","ICICIBANK","SBIN","WIPRO
 
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const link = u => /^https?:\/\//i.test(u || "") ? esc(u) : "#";   // a link from an outside feed
 const num = (v, d = 2) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("en-IN", {maximumFractionDigits: d});
 const rupees = (v, d = 0) => v == null || !isFinite(v) ? "—" : (v < 0 ? "-₹" : "₹") + num(Math.abs(v), d);
 const signed = (v, d = 0) => v == null || !isFinite(v) ? "—" : (v > 0 ? "+" : "") + rupees(v, d);

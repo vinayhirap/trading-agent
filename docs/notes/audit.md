@@ -20,13 +20,18 @@
 - A failed price download and a failed instant price push are now logged.
 
 ## Still open
-- Medium: prices from `warm_up` and the single-symbol Yahoo fallback carry no quote time, so a delayed
-  price counts as fresh for paper stop and target exits.
 - Medium: a bonus smaller than about 1:9 can still be sold as a stop when split data is old.
 - Medium: lightgbm CVE-2026-92786 has no fixed release (checked 2 Jan 2027). Load only model files
   trained on this PC.
 - Low: the lock's peak is realised equity; unrealised highs are not tracked. Selling a reviewed losing
   position can set the lock again.
 - Low: 246 broad exception handlers remain; only the two above were changed.
-- Alerts manager read, no fault found. News, F&O, Angel ticker and page code (other than portfolio)
-  not reviewed.
+- Alerts manager read, no fault found. Angel ticker, news page and holdings news reviewed (below).
+  F&O logic, news fetching and the other pages not reviewed.
+
+## Third session, 2 Jan 2027
+- High: headlines and links from news feeds could run script in the News and My holdings pages. Escaped.
+- Medium: single Yahoo lookups now carry a quote time, so a delayed NSE price is not counted as fresh.
+- Medium: the Angel ticker waits before logging in again after a socket closes without an error.
+- Lot sizes checked 2 Jan 2027 against secondary sources: NIFTY 65, BANKNIFTY 30, FINNIFTY 60,
+  MIDCPNIFTY 120, SENSEX 25, HDFCBANK 750, TCS 250, INFY 500 match. Other shares not rechecked.
