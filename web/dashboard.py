@@ -27,7 +27,7 @@ def risk_state(broker, fresh: dict, today: date, settings) -> dict:
 
     if broker.realized_today() <= -limit or (used is not None and used >= limit):
         reason = "Daily loss limit reached. No new entries today."
-    elif block := entry_block(p.closed_trades, p.initial_capital, "", today, p.dd_reviewed):
+    elif block := entry_block(p.closed_trades, p.initial_capital, "", today, p.dd_reviewed, locked=p.dd_locked):
         reason = block
     elif missing:
         reason = f"No recent price for {', '.join(missing)}, so the daily loss cannot be checked."

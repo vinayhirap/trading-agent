@@ -25,7 +25,7 @@ from loguru import logger
 
 from src.risk import corporate
 from src.risk.costs import leg_charges
-from src.risk.protections import entry_block, whole_trades
+from src.risk.protections import MAX_DRAWDOWN, entry_block, max_drawdown, whole_trades
 from src.risk.models import TradeOrder, OrderStatus, OrderSide
 
 
@@ -123,6 +123,9 @@ class PaperPortfolio:
     daily_pnl:      dict = field(default_factory=dict)   # IST date -> realised net P&L
     total_charges:  float = 0.0
     dd_reviewed:    int = 0      # closed trades already reviewed after a drawdown lock
+    dd_locked:      bool = False # set by open losses; only a review clears it
+    dd_open_seen:   float = 0.0  # open loss last seen while locked
+    dd_open_ack:    float = 0.0  # open loss the owner has already reviewed
 
 
 def _writes(method):
@@ -188,7 +191,7 @@ class PaperBroker:
         if order.side == OrderSide.BUY:
             blocked = entry_block(self.portfolio.closed_trades, self.portfolio.initial_capital,
                                   order.symbol, date.fromisoformat(_today_ist()),
-                                  self.portfolio.dd_reviewed)
+                                  self.portfolio.dd_reviewed, locked=self.portfolio.dd_locked)
             if blocked:
                 raise ValueError(blocked)
             if order.target_price and order.target_price <= current_price * (1 + self.slippage_pct):
@@ -286,7 +289,26 @@ class PaperBroker:
             # in a thread: the caller runs on the web server's event loop
             threading.Thread(target=notify_exit, daemon=True, args=(
                 record, why, self.portfolio.closed_trades[-1]["pnl"])).start()
+        self.update_lock(prices)
         return done
+
+    @_writes
+    def update_lock(self, prices: dict[str, float]) -> None:
+        """Set the drawdown lock if realised plus open losses reach the limit. Never clears it."""
+        p = self.portfolio
+        priced = {s: x for s, x in p.positions.items() if (prices.get(s) or 0) > 0}
+        loss = max(0.0, -sum((prices[s] - x["entry_price"]) * x["quantity"] - x.get("entry_charges", 0.0)
+                             for s, x in priced.items()))
+        before = (p.dd_locked, p.dd_open_seen, p.dd_open_ack)
+        if len(priced) == len(p.positions):
+            p.dd_open_ack = min(p.dd_open_ack, loss)       # a recovered loss can count again
+        counted = [{"pnl": -max(0.0, loss - p.dd_open_ack)}]
+        if max_drawdown(p.closed_trades + counted, p.initial_capital, p.dd_reviewed) >= MAX_DRAWDOWN:
+            p.dd_locked = True
+        if p.dd_locked:
+            p.dd_open_seen = round(loss, 2)
+        if before != (p.dd_locked, p.dd_open_seen, p.dd_open_ack):
+            self._save()
 
     def _after_actions(self, symbol: str, pos: dict, price: float) -> bool:
         """Apply any split or bonus first. False: do not sell automatically, a person has to look."""
@@ -310,7 +332,8 @@ class PaperBroker:
             self._save()
             logger.warning(f"{symbol}: adjusted for a corporate action on {ex_date} (factor {factor:.4f})")
         stop = pos.get("stop_loss") or 0
-        if stop and price < corporate.UNEXPLAINED * stop:
+        floor = corporate.UNEXPLAINED_STALE if corporate.stale() else corporate.UNEXPLAINED
+        if stop and price < floor * stop:
             return self._hold(symbol, pos, "Price is far below the stop: check for a split or bonus, "
                                            "then sell by hand if the fall is real.")
         if pos.pop("note", None):
@@ -346,7 +369,7 @@ class PaperBroker:
                     found.append({"symbol": symbol, "date": str(day.date()), "price": None,
                                   "note": "corporate action: check by hand"})
                     break
-                if stop and bar["low"] < 0.7 * stop:
+                if stop and bar["low"] < (corporate.UNEXPLAINED_STALE if corporate.stale() else 0.7) * stop:
                     found.append({"symbol": symbol, "date": str(day.date()), "price": None,
                                   "note": "price far below the stop: check for a split or bonus by hand"})
                     break
@@ -394,7 +417,10 @@ class PaperBroker:
     @_writes
     def mark_reviewed(self) -> None:
         """Lift a drawdown lock after the owner has looked at the trades."""
-        self.portfolio.dd_reviewed = len(self.portfolio.closed_trades)
+        p = self.portfolio
+        p.dd_reviewed = len(p.closed_trades)
+        if p.dd_locked:
+            p.dd_open_ack, p.dd_locked = p.dd_open_seen, False
         self._save()
 
     # ── Portfolio queries ─────────────────────────────────────────────────────
@@ -524,6 +550,9 @@ class PaperBroker:
                 daily_pnl=data.get("daily_pnl") if isinstance(data.get("daily_pnl"), dict) else {},
                 total_charges=data.get("total_charges", 0),
                 dd_reviewed=data.get("dd_reviewed", 0),
+                dd_locked=data.get("dd_locked", False),
+                dd_open_seen=data.get("dd_open_seen", 0.0),
+                dd_open_ack=data.get("dd_open_ack", 0.0),
             )
             logger.debug(f"Loaded paper portfolio: ₹{p.cash:,.0f} cash, "
                         f"{len(p.positions)} positions")
@@ -544,6 +573,9 @@ class PaperBroker:
                 "daily_pnl":       self.portfolio.daily_pnl,
                 "total_charges":   self.portfolio.total_charges,
                 "dd_reviewed":     self.portfolio.dd_reviewed,
+                "dd_locked":       self.portfolio.dd_locked,
+                "dd_open_seen":    self.portfolio.dd_open_seen,
+                "dd_open_ack":     self.portfolio.dd_open_ack,
             }, f, indent=2, default=str)
             f.flush()
             os.fsync(f.fileno())

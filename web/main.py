@@ -222,8 +222,8 @@ async def lifespan(app: FastAPI):
             except Exception:
                 pass
         _ps.register_tick_callback(_on_angel_tick)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning(f"Instant price push not started: {type(e).__name__}")
 
     yield
 
@@ -691,11 +691,8 @@ def live_price(symbol: str) -> float | None:
 
 
 def fill_quote(symbol: str, side: str) -> float | None:
-    """The server price a paper order fills at. An exit may use the last known price."""
-    last = live_price(symbol)
-    if last or side == "BUY":
-        return last
-    return rupee_prices([symbol]).get(symbol)
+    """The server price a paper order fills at: live only, for a sale as for a buy."""
+    return live_price(symbol)
 
 
 def paper_order_error(symbol: str, side: str, price: float) -> str | None:
@@ -708,7 +705,7 @@ def paper_order_error(symbol: str, side: str, price: float) -> str | None:
     else:
         last = fill_quote(symbol, side)
         if not last:
-            return "No price for this share yet, so the sale cannot be filled honestly. Try again when the feed is up."
+            return "No price from the live Angel One feed (market closed or feed down), so the sale cannot be filled honestly."
     if abs(price / last - 1) > MAX_PRICE_GAP:
         return f"Price is more than 2% from the last price Rs {last:,.2f}."
     return None
@@ -1090,6 +1087,8 @@ async def api_trade_execute(request: Request):
         price = fill_quote(symbol, side)   # never fill at the price the browser sent
 
         broker = PaperBroker(initial_capital=settings.INITIAL_CAPITAL)
+        live = {s: p for s in broker.portfolio.positions if (p := live_price(s))}
+        broker.update_lock(live)
         ok, reason = check_order(
             side=side, qty=qty, price=price, stop_loss=sl, symbol=symbol,
             cash=broker.portfolio.cash, capital=settings.INITIAL_CAPITAL,
@@ -1098,7 +1097,7 @@ async def api_trade_execute(request: Request):
             max_daily_loss_pct=settings.MAX_DAILY_LOSS_PCT,
             max_positions=settings.MAX_OPEN_POSITIONS,
             max_portfolio_risk=settings.MAX_PORTFOLIO_RISK,
-            prices={s: p for s in broker.portfolio.positions if (p := live_price(s))},
+            prices=live,
         )
         if not ok:
             return {"ok": False, "mode": mode, "error": reason}

@@ -30,7 +30,8 @@ def main():
     p = broker.portfolio
     worst = max_drawdown(p.closed_trades, p.initial_capital, p.dd_reviewed)
     block = entry_block(p.closed_trades, p.initial_capital, "",
-                        datetime.now(ZoneInfo("Asia/Kolkata")).date(), p.dd_reviewed)
+                        datetime.now(ZoneInfo("Asia/Kolkata")).date(), p.dd_reviewed,
+                        locked=p.dd_locked)
     print(f"Closed trades: {len(p.closed_trades)} | worst fall since last review: {worst:.1%}")
     print(block or "No portfolio-wide block on new entries.")
 

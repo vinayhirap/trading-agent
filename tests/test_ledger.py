@@ -39,10 +39,10 @@ def test_an_older_copy_does_not_erase_a_newer_trade():
 def test_an_older_copy_does_not_sell_a_holding_twice():
     PaperBroker(10_000).execute(order("AAA"), 100)
     first, stale = PaperBroker(10_000), PaperBroker(10_000)
-    assert len(first.check_exits({"AAA": 80})) == 1
-    assert stale.check_exits({"AAA": 80}) == []
+    assert len(first.check_exits({"AAA": 85})) == 1
+    assert stale.check_exits({"AAA": 85}) == []
     with pytest.raises(ValueError):
-        stale.execute(order("AAA", OrderSide.SELL), 80)
+        stale.execute(order("AAA", OrderSide.SELL), 85)
     assert len(PaperBroker(10_000).portfolio.closed_trades) == 1
 
 
@@ -93,7 +93,7 @@ def test_raising_a_stop_from_an_older_copy_keeps_newer_trades():
 def test_raising_a_stop_does_not_bring_back_a_sold_holding():
     PaperBroker(10_000).execute(order("AAA"), 100)
     stale = PaperBroker(10_000)
-    assert PaperBroker(10_000).check_exits({"AAA": 80})
+    assert PaperBroker(10_000).check_exits({"AAA": 85})
     with pytest.raises(ValueError):
         stale.raise_stop("AAA", 95, 100)
     assert PaperBroker(10_000).portfolio.positions == {}

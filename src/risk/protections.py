@@ -2,7 +2,8 @@
 Entry blocks based on the paper record. Exits are never blocked.
 
 The limits are choices, not tested optima:
-  drawdown lock  realised equity fell 10% from its peak; stays until the owner reviews it
+  drawdown lock  equity, counting open losses, fell 10% from its realised peak; stays until the
+                 owner reviews it
   cooldown       no re-entry in a share for 5 trading days after losing on it
   loss streak    no entries for 5 trading days after 3 losing trades in a row
 """
@@ -53,10 +54,10 @@ def whole_trades(closed: list, open_positions: dict | None = None) -> list:
 
 
 def entry_block(closed: list, capital: float, symbol: str, today: date,
-                reviewed: int = 0, lock: bool = True) -> str | None:
+                reviewed: int = 0, lock: bool = True, locked: bool = False) -> str | None:
     """Why a new entry is refused, or None."""
-    if lock and max_drawdown(closed, capital, reviewed) >= MAX_DRAWDOWN:
-        return (f"Drawdown lock: realised equity fell {MAX_DRAWDOWN:.0%} or more. "
+    if lock and (locked or max_drawdown(closed, capital, reviewed) >= MAX_DRAWDOWN):
+        return (f"Drawdown lock: account equity fell {MAX_DRAWDOWN:.0%} or more. "
                 "Review the trades, then run win\\protections.ps1 --reviewed.")
     last = next((t for t in reversed(closed) if t["symbol"] == symbol), None)
     if last and last["pnl"] < 0 and _days_since(last["date"], today) < COOLDOWN_DAYS:

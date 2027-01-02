@@ -11,10 +11,22 @@
 - Removed unused live-order method, unused `risk_manager.py`, and the future-reading `chikou` column.
 - pydantic-settings 2.14.2, pytest 9.0.3. Three failing tests fixed.
 
+## Second session, 2 Jan 2027 (`chat/audit`)
+- High: the drawdown lock now counts open losses and stays until reviewed.
+- High: a paper SELL needs a live Angel One price, like a buy.
+- Medium: held positions show their reason on the portfolio page. With split data missing or older than
+  4 days, a fall of more than 10% below the stop is held (25% when current).
+- yfinance 1.2.1 and curl_cffi 0.15.0 clear PYSEC-2026-2431.
+- A failed price download and a failed instant price push are now logged.
+
 ## Still open
-- Split protection needs an up-to-date `win\nse_sync.ps1`. Without it, a fall under 25% below the stop
-  (a small bonus, say 1:4) is still sold as a stop. The held note is in the portfolio data and log, not
-  shown on a page.
-- curl-cffi 0.13.0 (comes with yfinance) and lightgbm are still flagged by pip-audit.
-- A paper SELL can fill at an old last price. The drawdown lock counts closed trades only.
-- Broad exception handlers not cleaned up. Page code, alerts, news, F&O and streaming not reviewed.
+- Medium: prices from `warm_up` and the single-symbol Yahoo fallback carry no quote time, so a delayed
+  price counts as fresh for paper stop and target exits.
+- Medium: a bonus smaller than about 1:9 can still be sold as a stop when split data is old.
+- Medium: lightgbm CVE-2026-92786 has no fixed release (checked 2 Jan 2027). Load only model files
+  trained on this PC.
+- Low: the lock's peak is realised equity; unrealised highs are not tracked. Selling a reviewed losing
+  position can set the lock again.
+- Low: 246 broad exception handlers remain; only the two above were changed.
+- Alerts manager read, no fault found. News, F&O, Angel ticker and page code (other than portfolio)
+  not reviewed.

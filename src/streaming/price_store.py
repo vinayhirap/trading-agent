@@ -407,8 +407,8 @@ class PriceStore:
                                             self.update(sym, px, as_of=self._quote_time(sym, col.index[-1]))
                                 except Exception:
                                     pass
-                except Exception:
-                    pass
+                except Exception as e:      # prices then go stale: say why
+                    logger.warning(f"PriceStore: price download failed: {type(e).__name__}")
                 time.sleep(interval_seconds)
 
         t = threading.Thread(target=_poll_loop, daemon=True, name="PricePoller")

@@ -4,6 +4,7 @@ import io
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from src.risk import corporate
 from src.risk.protections import max_drawdown, whole_trades
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -34,7 +35,7 @@ def view(broker, prices: dict, fresh: dict, today: date) -> dict:
             "price": price, "stale": symbol not in fresh,
             "stop": pos.get("stop_loss") or None, "target": pos.get("target_price") or None,
             "entry_charges": round(pos.get("entry_charges", 0.0), 2),
-            "days_held": (today - opened).days if opened else None, **sold,
+            "days_held": (today - opened).days if opened else None, "note": pos.get("note", ""), **sold,
         })
 
     trades = []
@@ -60,6 +61,7 @@ def view(broker, prices: dict, fresh: dict, today: date) -> dict:
         "capital": p.initial_capital, "cash": round(p.cash, 2), "charges": round(p.total_charges, 2),
         "first_trade": first.isoformat() if first else None,
         "positions": positions, "trades": trades[::-1],
+        "actions_stale": bool(positions) and corporate.stale(),
         "stats": {
             "closed": len(trades), "realised": round(equity[-1] - p.initial_capital, 2),
             "win_rate": round(100 * len(wins) / len(pnl), 1) if pnl else None,

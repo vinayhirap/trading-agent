@@ -17,7 +17,7 @@ def trade(pnl, day="2026-12-01", symbol="A"):
 def ledger(positions=None, closed=(), today_pnl=0.0):
     portfolio = SimpleNamespace(
         cash=9_000.0, initial_capital=10_000, positions=positions or {}, closed_trades=list(closed),
-        trade_log=[{"timestamp": "2026-11-24T05:00:00+00:00"}] if closed else [], total_charges=40.0, dd_reviewed=0)
+        trade_log=[{"timestamp": "2026-11-24T05:00:00+00:00"}] if closed else [], total_charges=40.0, dd_reviewed=0, dd_locked=False)
     return SimpleNamespace(portfolio=portfolio, realized_today=lambda: today_pnl)
 
 
