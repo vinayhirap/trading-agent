@@ -2,6 +2,8 @@
   <div class="card-hd"><span>Market heatmap</span></div>
   <p class="page-sub" id="hm-note">Loading</p>
   <div id="hm-tabs">{% for p in ["1D","1W","1M","1Y"] %}<button type="button" class="btn btn-ghost btn-sm" data-p="{{ p }}" aria-pressed="false">{{ p }}</button> {% endfor %}</div>
+  <div id="hm-breadth" style="display:flex;height:6px;margin-top:10px"><i style="background:var(--green);transition:width .6s"></i><i style="background:var(--red);transition:width .6s;margin-left:auto"></i></div>
+  <p class="page-sub" id="hm-count"></p>
   <div id="hm" style="position:relative;height:440px;margin-top:10px"></div>
 </section>
 <script>
@@ -14,6 +16,8 @@
   const tiles = data.rows.map(r => {
     const a = document.createElement('div');
     a.style.cssText = 'position:absolute;overflow:hidden;border:1px solid var(--bg);padding:2px 4px;font-size:11px;white-space:pre;transition:background-color .4s';
+    a.className = 'enter'; a.style.animationDelay = box.children.length * 12 + 'ms';
+    a.onclick = () => { const f = document.getElementById('share-form'); if (!f) return; document.getElementById('share-symbol').value = r.symbol; f.requestSubmit(); f.scrollIntoView({behavior:'smooth', block:'center'}); };
     box.appendChild(a); return a;
   });
   function split(items, x, y, w, h) {
@@ -35,6 +39,11 @@
       tiles[i].textContent = text; tiles[i].title = text;
       tiles[i].style.backgroundColor = `color-mix(in srgb, ${v >= 0 ? '#12915f' : '#c23b4a'} ${Math.round(s*100)}%, #28303b)`;
     });
+    const vals = data.rows.map(r => r.change[p]).filter(v => v != null);
+    const up = vals.filter(v => v > 0).length, down = vals.filter(v => v < 0).length;
+    const bars = document.getElementById('hm-breadth').children;
+    bars[0].style.width = 100 * up / (vals.length || 1) + '%'; bars[1].style.width = 100 * down / (vals.length || 1) + '%';
+    document.getElementById('hm-count').textContent = `${up} up, ${down} down. Select a tile to compare that share with NIFTY.`;
     note.textContent = `${data.rows.length} most traded shares, prices to ${data.asof}. Tile size is turnover. Not a signal.`;
   }
   tabs.forEach(t => t.onclick = () => show(t.dataset.p));

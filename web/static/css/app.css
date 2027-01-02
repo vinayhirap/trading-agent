@@ -125,3 +125,23 @@ tr:last-child td{border-bottom:0}tbody tr:hover td{background:var(--bg-3)}
 :root{--bg:#08090b;--bg-1:#0f1114;--bg-2:#15181c;--bg-3:#1c2026;--border:#24282f;--r:4px;--r-sm:3px}
 .nav-link.active{background:var(--bg-3);box-shadow:inset 2px 0 0 var(--gold)}
 .main{padding:14px 16px}
+
+/* Motion: entrances once, feedback on actions, a flash when a price moves. */
+.main .card{transition:border-color .2s,box-shadow .2s}
+.main .card:hover{border-color:var(--border-3);box-shadow:0 0 0 1px var(--border-2),0 10px 30px rgba(0,0,0,.35)}
+.main tbody tr{transition:background-color .15s}.main tbody tr:hover{background:var(--bg-3)}
+.main th[data-dir]{color:var(--gold)}
+.enter{animation:enter .45s cubic-bezier(.2,.7,.2,1) backwards}
+@keyframes enter{from{opacity:0;transform:translateY(12px)}}
+.up{animation:up .9s}.down{animation:down .9s}
+@keyframes up{from{background:var(--green-glow);color:var(--green)}}
+@keyframes down{from{background:var(--red-glow);color:var(--red)}}
+.jump{position:sticky;top:-14px;z-index:5;display:flex;gap:4px;overflow-x:auto;padding:8px 0;margin-bottom:8px;background:var(--bg)}
+.jump button{background:none;border:0;border-bottom:2px solid transparent;color:var(--txt-2);padding:4px 10px;white-space:nowrap}
+.jump button.on{color:var(--txt);border-color:var(--gold)}
+#pal{margin:12vh auto auto;width:min(480px,92vw);background:var(--bg-1);color:var(--txt);border:1px solid var(--border-3);border-radius:8px;padding:8px}
+#pal[open]{animation:enter .18s}#pal::backdrop{background:rgba(0,0,0,.6)}
+#pal input{width:100%;padding:10px;background:var(--bg);color:var(--txt);border:1px solid var(--border-2);border-radius:4px}
+#pal a{display:block;padding:7px 10px;border-radius:4px}#pal a.on{background:var(--bg-4)}
+#hm div{cursor:pointer}#hm div:hover{filter:brightness(1.35);z-index:2}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
