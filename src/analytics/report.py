@@ -68,8 +68,13 @@ def share(symbol: str, data_dir=None) -> dict:
         row.update(years=years, jumps=int((close.pct_change().abs() > 0.30).sum()))
         periods.append(row)
     cones = volatility.cones(df.reset_index(drop=True))
+    close = df["close"][df.index >= df.index[-1] - pd.DateOffset(years=5)]
+    market = None if bench is None else bench["close"].reindex(close.index).ffill()
+    series = [{"date": str(d.date()), "share": round(float(c), 4),
+               "nifty": None if market is None or pd.isna(market[d]) else round(float(market[d]), 4)}
+              for d, c in close.items()]
     return {"symbol": symbol, "asof": str(df.index[-1].date()), "periods": periods,
-            "cones": cones.to_dict("records")}
+            "cones": cones.to_dict("records"), "series": series}
 
 
 def correlation(symbols, data_dir=None, sessions: int = 252) -> dict:
@@ -99,8 +104,14 @@ def _rotation(path: Path, _stamp: float, top: int) -> dict:
     d = d[d["sid"].isin(ids)]
     closes = d.pivot(index="date", columns="sid", values="close")
     closes.columns = d.groupby("sid")["symbol"].last().reindex(closes.columns).values
-    table = rotation.latest(closes, bench.reindex(closes.index))
-    return {"asof": str(pd.Timestamp(last).date()), "rows": table.to_dict("records")}
+    bench = bench.reindex(closes.index)
+    rows = rotation.latest(closes, bench).to_dict("records")
+    strength, momentum = rotation.indicators(closes, bench)
+    weekly = [i for i in range(-36, 0, 5)]                      # eight weekly points, the last one today
+    for row in rows:
+        s, m = strength[row["symbol"]].iloc[weekly], momentum[row["symbol"]].iloc[weekly]
+        row["tail"] = [[round(float(a), 2), round(float(b), 2)] for a, b in zip(s, m) if pd.notna(a) and pd.notna(b)]
+    return {"asof": str(pd.Timestamp(last).date()), "rows": rows}
 
 
 def relative_rotation(data_dir=None, top: int = 200) -> dict:

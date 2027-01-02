@@ -24,11 +24,14 @@ def test_share_keeps_history_across_a_rename(store):
     out = report.share("new", store)
     assert [p["years"] for p in out["periods"]] == [1, 3] and out["periods"][1]["beta"] is not None
     assert len(out["cones"]) == 4
+    assert out["series"][-1]["date"] == out["asof"] and out["series"][0]["nifty"] > 0
 
 
 def test_rotation_leaves_out_funds(store):
     names = {r["symbol"] for r in report.relative_rotation(store)["rows"]}
     assert names == {"AAA", "NEW"}
+    rows = report.relative_rotation(store)["rows"]
+    assert all(len(r["tail"]) == 8 and r["tail"][-1][0] == round(r["strength"], 2) for r in rows)
 
 
 def test_correlation_reports_unknown_symbols(store):

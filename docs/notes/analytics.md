@@ -80,3 +80,8 @@ Fixed: rotation listed cash ETFs such as LIQUIDCASE; funds are now left out by I
 Tests: 907 passed, 28 skipped (tests and qa). Browser tests: 94 passed, 4 failed (backtest button, research
 page, options tabs, status feed); the same four fail on unchanged main in the offline test machine.
 Page checked with made-up prices only.
+
+## Charts (2 Jan 2027)
+Analytics page now draws growth against NIFTY, falls from peak, a volatility cone, a correlation heatmap and a
+rotation graph with eight weekly points. Uses the vendored lightweight-charts and inline SVG; no new package.
+Checked in headless Chromium at 1400 and 390 px with made-up prices.

@@ -3,9 +3,16 @@
 {% block extra_css %}
 .an-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .an-row input,.an-row select{background:var(--bg-1);border:1px solid var(--border-2);border-radius:var(--r-sm);color:var(--txt);padding:7px 10px;min-width:0}
-.an-row input{flex:1 1 180px;text-transform:uppercase}
+.an-row input{flex:1 1 180px;text-transform:uppercase}.an-row input::placeholder{text-transform:none}
 .an-note{font-size:12px;color:var(--txt-2);margin:8px 0 0}
 .an-scroll{max-height:420px;overflow:auto}
+.an-chart{height:300px;min-width:0}.an-chart.low{height:150px}
+.an-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--txt-2);margin:10px 0 4px}
+.an-key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.an-svg{display:block;width:100%;height:auto}
+.an-svg text{fill:var(--txt-2);font-size:11px;font-family:var(--font)}
+.an-svg .sym{fill:var(--txt);font-weight:600}
+.heat td.r{text-align:center!important;font-weight:600}
 {% endblock %}
 {% block content %}
 <div class="page-hd"><div><div class="page-title">Analytics</div>
@@ -15,6 +22,17 @@
     <div class="card-hd"><span>Share against NIFTY</span></div>
     <form class="an-row" id="share-form"><input id="share-symbol" value="SBIN" aria-label="NSE symbol">
       <button class="btn btn-primary btn-sm">Check</button></form>
+    <div id="share-charts" hidden>
+      <div class="an-row"><button class="btn btn-ghost btn-sm an-years" type="button" data-y="1">1 yr</button>
+        <button class="btn btn-ghost btn-sm an-years" type="button" data-y="3">3 yr</button>
+        <button class="btn btn-ghost btn-sm an-years" type="button" data-y="5">5 yr</button></div>
+      <div class="an-key"><span><i style="background:#6aa5ff"></i><span id="key-share">Share</span></span><span><i style="background:#e8b04b"></i>NIFTY</span><span>Both start at 100</span></div>
+      <div class="an-chart" id="growth"></div>
+      <div class="an-key"><span><i style="background:#f2707a"></i>How far below its earlier peak, %</span></div>
+      <div class="an-chart low" id="falls"></div>
+      <div class="an-key"><span><i style="background:#6aa5ff"></i>Volatility now</span><span><i style="background:#8a95a5"></i>Middle of its past</span><span><i style="background:#343e4b"></i>Usual range (middle half)</span></div>
+      <div id="cone"></div>
+    </div>
     <div id="share"></div>
     <p class="an-note">NIFTY is measured through NIFTYBEES. Share prices are adjusted for splits and bonuses and leave out dividends.</p>
   </div>
@@ -28,9 +46,11 @@
   <div class="card">
     <div class="card-hd"><span>Rotation, 200 most traded shares</span><span class="dim" id="rot-asof" style="font-size:12px"></span></div>
     <div class="an-row"><select id="quadrant" aria-label="Group">
-      <option value="leading">Leading</option><option value="improving">Improving</option>
+      <option value="all">All groups</option><option value="leading" selected>Leading</option><option value="improving">Improving</option>
       <option value="weakening">Weakening</option><option value="lagging">Lagging</option></select>
-      <button class="btn btn-ghost btn-sm" type="button" id="rot-load">Load</button></div>
+      <input id="rot-mine" placeholder="Or your own symbols, e.g. SBIN,TCS" aria-label="Symbols to plot">
+      <button class="btn btn-ghost btn-sm" type="button" id="rot-load">Show</button></div>
+    <div id="rrg"></div>
     <div id="rot"></div>
     <p class="an-note">Strength and momentum against NIFTY, centred on 100. These groups have not shown a reliable edge after charges.</p>
   </div>
@@ -41,7 +61,9 @@
 </div>
 {% endblock %}
 {% block extra_js %}
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>
+{
 const pct = v => v == null ? "—" : (v * 100).toFixed(1) + "%";
 const table = (head, rows) => `<div class="tbl-wrap an-scroll"><table><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "r mono" : "ui"}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 const empty = t => `<div class="empty">${esc(t)}</div>`;
@@ -54,7 +76,60 @@ async function fill(id, url, draw) {
   } catch (e) { $(id).innerHTML = empty("Could not load this."); }
 }
 
+let shareData = null, years = 3, charts = [];
+
+function makeChart(id, format) {
+  const chart = LightweightCharts.createChart($(id), {autoSize: true,
+    layout: {background: {color: "transparent"}, textColor: "#8a95a5", attributionLogo: false},
+    grid: {vertLines: {color: "#1e242d"}, horzLines: {color: "#1e242d"}},
+    rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false},
+    handleScroll: false, handleScale: false, localization: {priceFormatter: format}});
+  charts.push(chart);
+  return chart;
+}
+
+function drawHistory() {
+  charts.forEach(c => c.remove());
+  charts = [];
+  const all = shareData.series, last = new Date(all[all.length - 1].date);
+  last.setFullYear(last.getFullYear() - years);
+  const from = last.toISOString().slice(0, 10), rows = all.filter(x => x.date >= from);
+  const base = rows[0], market = rows.find(x => x.nifty != null);
+  const growth = makeChart("growth", v => v.toFixed(0));
+  growth.addLineSeries({color: "#6aa5ff", lineWidth: 2, priceLineVisible: false})
+    .setData(rows.map(x => ({time: x.date, value: 100 * x.share / base.share})));
+  if (market) growth.addLineSeries({color: "#e8b04b", lineWidth: 2, priceLineVisible: false})
+    .setData(rows.filter(x => x.nifty != null).map(x => ({time: x.date, value: 100 * x.nifty / market.nifty})));
+  let peak = 0;
+  const falls = makeChart("falls", v => v.toFixed(0) + "%");
+  falls.addBaselineSeries({baseValue: {type: "price", price: 0}, lineWidth: 1, priceLineVisible: false,
+    bottomLineColor: "#f2707a", bottomFillColor1: "rgba(242,112,122,.08)", bottomFillColor2: "rgba(242,112,122,.4)"})
+    .setData(rows.map(x => { peak = Math.max(peak, x.share); return {time: x.date, value: 100 * (x.share / peak - 1)}; }));
+  growth.timeScale().fitContent();
+  falls.timeScale().fitContent();
+  document.querySelectorAll(".an-years").forEach(b => b.classList.toggle("btn-primary", +b.dataset.y === years));
+}
+
+const width = id => Math.max($(id).clientWidth, 280);
+
+function drawCone(cones) {
+  if (!cones.length) { $("cone").innerHTML = ""; return; }
+  const W = width("cone"), H = 230, L = 40, B = 26, T = 12;
+  const top = Math.max(...cones.map(c => Math.max(c.now, c.p75))) * 1.15;
+  const x = i => L + (W - L - 20) * (i + 0.5) / cones.length, y = v => T + (H - T - B) * (1 - v / top);
+  const line = (key, color) => `<polyline fill="none" stroke="${color}" stroke-width="2" points="${cones.map((c, i) => `${x(i)},${y(c[key])}`).join(" ")}"/>`
+    + cones.map((c, i) => `<circle cx="${x(i)}" cy="${y(c[key])}" r="3.5" fill="${color}"><title>${c.window} days: ${pct(c[key])}</title></circle>`).join("");
+  const band = [...cones.map((c, i) => `${x(i)},${y(c.p75)}`), ...cones.map((c, i) => `${x(i)},${y(c.p25)}`).reverse()].join(" ");
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => `<line x1="${L}" x2="${W - 10}" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#1e242d"/><text x="${L - 6}" y="${y(top * f) + 4}" text-anchor="end">${(top * f * 100).toFixed(0)}%</text>`).join("");
+  $("cone").innerHTML = `<svg class="an-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Volatility now against its own history">${ticks}<polygon points="${band}" fill="#343e4b" opacity=".6"/>${line("median", "#8a95a5")}${line("now", "#6aa5ff")}${cones.map((c, i) => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${c.window} days</text>`).join("")}</svg>`;
+}
+
 function drawShare(r) {
+  shareData = r;
+  $("share-charts").hidden = false;
+  $("key-share").textContent = r.symbol;
+  drawHistory();
+  drawCone(r.cones);
   const perf = r.periods.length ? table(["Period", "Share", "NIFTY", "Yearly", "Worst fall", "Sharpe", "Sortino", "Beta", "Alpha a year"],
     r.periods.map(p => [p.years + " yr" + (p.jumps ? " (check price jumps)" : ""), pct(p.total_return), pct(p.benchmark_return),
       pct(p.cagr), pct(p.max_drawdown), num(p.sharpe), num(p.sortino), num(p.beta), pct(p.alpha_annual)])) : empty("Less than one year of history.");
@@ -65,13 +140,61 @@ function drawShare(r) {
 
 function drawCorr(r) {
   const missing = r.missing.length ? `<p class="an-note">Not in the store: ${esc(r.missing.join(", "))}</p>` : "";
-  return table(["", ...r.symbols.map(esc)], r.symbols.map((s, i) => [esc(s), ...r.matrix[i].map(v => num(v))])) + missing;
+  const cell = v => v == null ? "—" : `<div style="background:${v >= 0 ? `rgba(242,112,122,${(0.75 * v).toFixed(2)})` : `rgba(106,165,255,${(-0.75 * v).toFixed(2)})`};border-radius:4px;padding:6px">${v.toFixed(2)}</div>`;
+  return `<div class="heat">${table(["", ...r.symbols.map(esc)], r.symbols.map((s, i) => [esc(s), ...r.matrix[i].map(cell)]))}</div>
+    <div class="an-key"><span><i style="background:rgba(242,112,122,.75)"></i>Moves together</span><span><i style="background:rgba(106,165,255,.75)"></i>Moves opposite</span></div>` + missing;
 }
 
-function drawRotation(r) {
+const COLORS = {leading: "#35c795", weakening: "#e8b04b", lagging: "#f2707a", improving: "#6aa5ff"};
+let rotationData = null;
+const reach = x => Math.hypot(x.strength - 100, x.momentum - 100);
+
+function drawGraph(rows) {
+  if (!rows.length) { $("rrg").innerHTML = ""; return; }
+  const W = width("rrg"), H = Math.min(520, Math.max(320, W * 0.6)), P = 28;
+  const points = rows.flatMap(r => r.tail);
+  const span = Math.max(1, ...points.map(p => Math.max(Math.abs(p[0] - 100), Math.abs(p[1] - 100)))) * 1.1;
+  const x = v => P + (W - 2 * P) * (v - 100 + span) / (2 * span), y = v => P + (H - 2 * P) * (100 + span - v) / (2 * span);
+  const cx = x(100), cy = y(100);
+  const zone = (px, py, w, h, q) => `<rect x="${px}" y="${py}" width="${w}" height="${h}" fill="${COLORS[q]}" opacity=".07"/>`;
+  const name = (px, py, q, anchor) => `<text x="${px}" y="${py}" text-anchor="${anchor}" style="fill:${COLORS[q]};font-weight:700">${q.toUpperCase()}</text>`;
+  const trails = rows.map(r => {
+    const color = COLORS[r.quadrant], end = r.tail[r.tail.length - 1];
+    return `<g><title>${esc(r.symbol)}: ${r.quadrant}, strength ${r.strength.toFixed(1)}, momentum ${r.momentum.toFixed(1)}</title>
+      <polyline fill="none" stroke="${color}" stroke-width="1.5" opacity=".55" points="${r.tail.map(p => `${x(p[0])},${y(p[1])}`).join(" ")}"/>
+      ${r.tail.slice(0, -1).map(p => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="1.8" fill="${color}" opacity=".55"/>`).join("")}
+      <circle cx="${x(end[0])}" cy="${y(end[1])}" r="5" fill="${color}"/>
+      <text class="sym" x="${x(end[0]) + 7}" y="${y(end[1]) + 4}">${esc(r.symbol)}</text></g>`;
+  }).join("");
+  $("rrg").innerHTML = `<svg class="an-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rotation graph">
+    ${zone(cx, P, W - P - cx, cy - P, "leading")}${zone(cx, cy, W - P - cx, H - P - cy, "weakening")}${zone(P, cy, cx - P, H - P - cy, "lagging")}${zone(P, P, cx - P, cy - P, "improving")}
+    <line x1="${P}" x2="${W - P}" y1="${cy}" y2="${cy}" stroke="#475364"/><line x1="${cx}" x2="${cx}" y1="${P}" y2="${H - P}" stroke="#475364"/>
+    ${name(W - P - 6, P + 14, "leading", "end")}${name(W - P - 6, H - P - 6, "weakening", "end")}${name(P + 6, H - P - 6, "lagging", "start")}${name(P + 6, P + 14, "improving", "start")}
+    ${trails}<text x="${W / 2}" y="${H - 6}" text-anchor="middle">Strength against NIFTY →</text>
+    <text transform="translate(12 ${H / 2}) rotate(-90)" text-anchor="middle">Momentum →</text></svg>`;
+}
+
+function showRotation() {
+  const r = rotationData;
+  if (!r) return;
   $("rot-asof").textContent = "Prices to " + r.asof;
-  const q = $("quadrant").value, rows = r.rows.filter(x => x.quadrant === q);
-  return rows.length ? table(["Symbol", "Strength", "Momentum"], rows.map(x => [esc(x.symbol), num(x.strength, 1), num(x.momentum, 1)])) : empty("No shares in this group.");
+  const q = $("quadrant").value;
+  const mine = $("rot-mine").value.toUpperCase().split(",").map(s => s.trim()).filter(Boolean);
+  const rows = mine.length ? r.rows.filter(x => mine.includes(x.symbol)) : r.rows.filter(x => q === "all" || x.quadrant === q);
+  drawGraph([...rows].sort((a, b) => reach(b) - reach(a)).slice(0, 12));
+  const missing = mine.filter(s => !r.rows.some(x => x.symbol === s));
+  const note = missing.length ? `<p class="an-note">Not among the 200 most traded: ${esc(missing.join(", "))}</p>` : "";
+  const capped = rows.length > 12 ? `<p class="an-note">The graph shows the 12 furthest from the centre, each with eight weeks of trail. The table lists all ${rows.length}.</p>` : "";
+  $("rot").innerHTML = note + capped + (rows.length ? table(["Symbol", "Group", "Strength", "Momentum"], rows.map(x => [esc(x.symbol), x.quadrant, num(x.strength, 1), num(x.momentum, 1)])) : empty("No shares to show."));
+}
+
+async function loadRotation() {
+  if (rotationData) return showRotation();
+  $("rot").innerHTML = empty("Loading");
+  const r = await api("/api/analytics/rotation");
+  if (!r.ok) { $("rot").innerHTML = empty(r.error || "Could not load this."); return; }
+  rotationData = r;
+  showRotation();
 }
 
 function drawPaper(r) {
@@ -83,15 +206,19 @@ function drawPaper(r) {
   return head + checks + risk;
 }
 
-const loadShare = () => fill("share", "/api/analytics/share?symbol=" + encodeURIComponent($("share-symbol").value), drawShare);
+const loadShare = () => { $("share-charts").hidden = true; return fill("share", "/api/analytics/share?symbol=" + encodeURIComponent($("share-symbol").value), drawShare); };
 const loadCorr = () => fill("corr", "/api/analytics/correlation?symbols=" + encodeURIComponent($("corr-symbols").value), drawCorr);
-const loadRotation = () => fill("rot", "/api/analytics/rotation", drawRotation);
 $("share-form").addEventListener("submit", e => { e.preventDefault(); loadShare(); });
 $("corr-form").addEventListener("submit", e => { e.preventDefault(); loadCorr(); });
 $("rot-load").addEventListener("click", loadRotation);
 $("quadrant").addEventListener("change", loadRotation);
-$("rot").innerHTML = empty("Press Load. It takes a few seconds the first time.");
+$("rot-mine").addEventListener("keydown", e => { if (e.key === "Enter") loadRotation(); });
+document.querySelectorAll(".an-years").forEach(b => b.addEventListener("click", () => { years = +b.dataset.y; drawHistory(); }));
+let resize;
+addEventListener("resize", () => { clearTimeout(resize); resize = setTimeout(() => { if (shareData) drawCone(shareData.cones); showRotation(); }, 200); });
+$("rot").innerHTML = empty("Press Show. It takes a few seconds the first time.");
 fill("paper", "/api/analytics/paper", drawPaper);
 loadShare();
+}
 </script>
 {% endblock %}
