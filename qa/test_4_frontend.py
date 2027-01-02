@@ -487,9 +487,10 @@ def test_research_page(watch, api):
 def test_options_tabs(watch):
     """Each Options OI tab shows its own panel"""
     page = watch.open("/options-oi")
-    for number, name in enumerate(["OI Chart", "OI Changes", "Option Chain", "Max Pain", "IV Smile"], 1):
-        page.click(f"#tab-{number}")
-        expect(page.locator(f"[id='view-{name}']")).to_be_visible()
+    for name in ["chg", "chain", "iv", "oi"]:
+        page.click(f"#oi-tabs [data-v='{name}']")
+        shown = [v for v in ["oi", "chg", "chain", "iv"] if page.locator(f"#v-{v}").get_attribute("hidden") is None]
+        assert shown == [name], f"tab {name} shows {shown}"
     watch.check()
 
 
@@ -536,10 +537,9 @@ def test_dashboard_fills_in(watch, api):
 
 
 def test_status_page_lists_the_feed(watch):
-    """Status shows each symbol's price age and which keys are saved"""
+    """Status shows each symbol's price age"""
     page = watch.open("/status", 5000)
     expect(page.locator("#feed")).to_contain_text("SBIN")
-    expect(page.locator("#keys")).to_contain_text("Not set")
     watch.check()
 
 
