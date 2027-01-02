@@ -22,12 +22,18 @@
     }).observe(el, { childList: true, characterData: true, subtree: true });
   });
 
-  const heads = [...main.querySelectorAll('.card-hd')].filter(h => h.offsetParent);
+  // The title only: headers also hold links, menus, buttons and grey notes.
+  const title = h => {
+    const c = h.cloneNode(true);
+    c.querySelectorAll('a,button,select,input,label,small,.dim').forEach(x => x.remove());
+    return c.textContent.replace(/\s+/g, ' ').split(/[(,]/)[0].trim().slice(0, 28);
+  };
+  const heads = [...main.querySelectorAll('.card-hd')].filter(h => h.offsetParent && title(h));
   if (heads.length > 2) {
     const bar = document.createElement('div'); bar.className = 'jump';
     const tabs = heads.map(h => {
       const b = document.createElement('button'); b.type = 'button';
-      b.textContent = (h.firstElementChild || h).textContent.trim().split(',')[0].slice(0, 28);
+      b.textContent = title(h);
       b.onclick = () => h.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' });
       bar.appendChild(b); return b;
     });
