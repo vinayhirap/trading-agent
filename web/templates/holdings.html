@@ -146,7 +146,7 @@ function card(r) {
       <h4>Your position</h4><p class="dim">${hidden ? "Amounts hidden" : money}<br>${hidden ? "" : cost}</p>${hidden ? "" : exit}${taxLines(r)}</div>
     <div><h4>Evidence</h4>${r.pillars.map(p => `<p style="margin-bottom:7px"><span class="${STATE[p.state][0]}">${STATE[p.state][1]}</span> <strong>${p.name}</strong><br><span class="dim">${p.text}</span></p>`).join("") || "<p>Not enough price history.</p>"}</div>
     <div>${t ? `<h4>Last year</h4>${spark(t.spark)}<p class="dim">1m ${pc(t.m1)} · 3m ${pc(t.m3)} ${t.m12 == null ? "" : `· 12m ${pc(t.m12)} (NIFTY gap ${t.m12_vs_nifty} points)`} · ${t.off_high}% from high · yearly swing about ${t.volatility}%</p>` : ""}
-      <h4>News</h4>${r.news.length ? list(r.news.map(n => `<a href="${n.url}" target="_blank" rel="noopener noreferrer">${n.title}</a> <span class="dim">${n.date}</span>`)) : "<p>No headlines found.</p>"}</div>
+      <h4>News</h4>${r.news.length ? list(r.news.map(n => `<a href="${link(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a> <span class="dim">${esc(n.date)}</span>`)) : "<p>No headlines found.</p>"}</div>
   </div></details>`;
 }
 

@@ -193,13 +193,13 @@ function filterNews() {
   el("shown-news").textContent = `${arts.length} of ${allArticles.length} headlines, newest first`;
   el("news-list").innerHTML = arts.map(a => {
     const [cls, badge, col] = newsTone(a), strength = Math.abs(a.score || 0);
-    return `<a class="news-card ${cls}" href="${a.url || "#"}" target="_blank" rel="noopener noreferrer">
-      <div class="news-title">${a.title || "Untitled"}</div>
+    return `<a class="news-card ${cls}" href="${link(a.url)}" target="_blank" rel="noopener noreferrer">
+      <div class="news-title">${esc(a.title || "Untitled")}</div>
       <div class="news-meta">
-        <span class="news-src">${(a.source || "Unknown").replace(/_/g, " ")}</span>
+        <span class="news-src">${esc((a.source || "Unknown").replace(/_/g, " "))}</span>
         <span class="news-age">${timeAgo(a.published_at)}</span>
-        <span class="sent-badge ${badge}">${a.sentiment}</span>
-        ${(a.symbols || []).slice(0, 4).map(x => `<span class="dim mono" style="font-size:9px">${x}</span>`).join("")}
+        <span class="sent-badge ${badge}">${esc(a.sentiment)}</span>
+        ${(a.symbols || []).slice(0, 4).map(x => `<span class="dim mono" style="font-size:9px">${esc(x)}</span>`).join("")}
       </div>
       ${strength ? `<div class="sent-bar"><div class="sent-fill" style="width:${strength * 100}%;background:${col}"></div></div>` : ""}
     </a>`;
@@ -216,16 +216,16 @@ function renderMentioned() {
   allArticles.forEach(a => (a.symbols || []).forEach(x => { counts[x] = (counts[x] || 0) + 1; }));
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
   el("top-mentioned").innerHTML = top.map(([x, n]) =>
-    `<button class="btn btn-ghost btn-sm" style="display:flex;justify-content:space-between;width:100%" onclick="pick('${x}')">
-       <span class="mono">${x}</span><span class="dim">${n} headline${n > 1 ? "s" : ""}</span></button>`).join("")
+    `<button class="btn btn-ghost btn-sm" style="display:flex;justify-content:space-between;width:100%" data-sym="${esc(x)}" onclick="pick(this.dataset.sym)">
+       <span class="mono">${esc(x)}</span><span class="dim">${n} headline${n > 1 ? "s" : ""}</span></button>`).join("")
     || `<div style="color:var(--txt-3);font-size:11px">No symbols mentioned</div>`;
 }
 
 function renderImpact(events) {
   el("impact-list").innerHTML = events.map(e =>
-    `<a href="${e.url || "#"}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;padding:8px 10px;background:var(--bg-3);border-radius:5px;border-left:2px solid var(--gold)">
-       <div style="font-size:11px;font-weight:600;color:var(--txt);margin-bottom:2px">${e.title}</div>
-       <div style="font-size:10px;color:var(--txt-3)">${e.impact} · ${timeAgo(e.published_at)}</div></a>`).join("")
+    `<a href="${link(e.url)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;padding:8px 10px;background:var(--bg-3);border-radius:5px;border-left:2px solid var(--gold)">
+       <div style="font-size:11px;font-weight:600;color:var(--txt);margin-bottom:2px">${esc(e.title)}</div>
+       <div style="font-size:10px;color:var(--txt-3)">${esc(e.impact)} · ${timeAgo(e.published_at)}</div></a>`).join("")
     || `<div style="color:var(--txt-3);font-size:11px">No high-impact headlines</div>`;
 }
 

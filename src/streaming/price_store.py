@@ -273,14 +273,17 @@ class PriceStore:
                     fresh = self._yfinance_fallback(sym)
                     if fresh:
                         # this lookup carries no quote time: the same number again is not newer
-                        self.update(sym, fresh, as_of=ts if fresh == price else None)
+                        when = self._yahoo_time(sym)
+                        if when is None and fresh == price:
+                            when = ts
+                        self.update(sym, fresh, as_of=when)
                         return fresh
             return price
 
         if fallback:
             price = self._yfinance_fallback(sym)
             if price:
-                self.update(sym, price)
+                self.update(sym, price, as_of=self._yahoo_time(sym))
             return price
         return None
 
@@ -430,6 +433,23 @@ class PriceStore:
             return None
         return bar_start.to_pydatetime().astimezone(timezone.utc) + timedelta(seconds=60)
 
+    def _yahoo_time(self, symbol: str) -> datetime | None:
+        """Quote time for a single Yahoo lookup. An NSE share or index whose time cannot be read
+        counts as a day old; other markets return None and keep the fetch time."""
+        from src.data.models import ALL_SYMBOLS, AssetClass
+        symbol = symbol.upper()
+        info = ALL_SYMBOLS.get(symbol)
+        if info and info.asset_class not in (AssetClass.EQUITY, AssetClass.INDEX):
+            return None
+        unknown = datetime.now(timezone.utc) - timedelta(days=1)
+        try:
+            import yfinance as yf
+            bars = yf.Ticker(info.symbol if info else f"{symbol}.NS").history(period="5d", interval="1m")
+            return (self._quote_time(symbol, bars.index[-1]) if len(bars) else None) or unknown
+        except Exception as e:
+            logger.debug(f"PriceStore: no quote time for {symbol}: {type(e).__name__}")
+            return unknown
+
     # ── yfinance fallback ─────────────────────────────────────────────────────
 
     MCX_SYMBOLS_NO_FALLBACK = {
@@ -456,7 +476,7 @@ class PriceStore:
         for sym in symbols:
             px = self._yfinance_fallback(sym)
             if px:
-                self.update(sym, px)
+                self.update(sym, px, as_of=self._yahoo_time(sym))
                 fetched += 1
         logger.info(f"PriceStore: warmed up {fetched}/{len(symbols)} symbols")
 
