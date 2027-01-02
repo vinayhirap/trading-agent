@@ -17,7 +17,6 @@
     const a = document.createElement('div');
     a.style.cssText = 'position:absolute;overflow:hidden;border:1px solid var(--bg);padding:2px 4px;font-size:11px;white-space:pre;transition:background-color .4s';
     a.className = 'enter'; a.style.animationDelay = box.children.length * 12 + 'ms';
-    a.onclick = () => { const f = document.getElementById('share-form'); if (!f) return; document.getElementById('share-symbol').value = r.symbol; f.requestSubmit(); f.scrollIntoView({behavior:'smooth', block:'center'}); };
     box.appendChild(a); return a;
   });
   function split(items, x, y, w, h) {
@@ -43,7 +42,7 @@
     const up = vals.filter(v => v > 0).length, down = vals.filter(v => v < 0).length;
     const bars = document.getElementById('hm-breadth').children;
     bars[0].style.width = 100 * up / (vals.length || 1) + '%'; bars[1].style.width = 100 * down / (vals.length || 1) + '%';
-    document.getElementById('hm-count').textContent = `${up} up, ${down} down. Select a tile to compare that share with NIFTY.`;
+    document.getElementById('hm-count').textContent = `${up} up, ${down} down. Select a tile for actions.`;
     note.textContent = `${data.rows.length} most traded shares, prices to ${data.asof}. Tile size is turnover. Not a signal.`;
   }
   tabs.forEach(t => t.onclick = () => show(t.dataset.p));

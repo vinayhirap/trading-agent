@@ -58,20 +58,31 @@
     }
   });
 
+  // Command line, Bloomberg style: SYMBOL then a function code, then Enter.
+  const CODES = [['DES', 'Analyse against NIFTY', s => '/analytics?sym=' + s],
+    ['GP', 'Price chart', s => '/charts?sym=' + s],
+    ['TKT', 'Paper order ticket', s => '/trade?sym=' + s]];
   const pal = document.createElement('dialog'); pal.id = 'pal';
-  pal.innerHTML = '<input aria-label="Go to page" placeholder="Go to page"><div></div>';
+  pal.innerHTML = '<input aria-label="Command" placeholder="SBIN GP, or a page name"><div></div>';
   document.body.appendChild(pal);
   const input = pal.firstChild, list = pal.lastChild;
   const pages = [...document.querySelectorAll('.sidebar .nav-link')];
   let found = [], at = 0;
-  const draw = () => {
-    list.replaceChildren(...found.map((p, i) => {
-      const a = document.createElement('a'); a.href = p.href; a.textContent = p.textContent;
-      if (i === at) a.className = 'on';
-      return a;
-    }));
+  const draw = () => list.replaceChildren(...found.map((f, i) => {
+    const a = document.createElement('a'); a.href = f.href; a.textContent = f.text;
+    if (i === at) a.className = 'on';
+    return a;
+  }));
+  const search = () => {
+    const q = input.value.trim(), [sym = '', code = ''] = q.toUpperCase().split(/\s+/);
+    const acts = /^[A-Z0-9&-]{2,20}$/.test(sym) ? CODES.filter(c => c[0].startsWith(code))
+      .map(c => ({ text: `${sym} ${c[0]}   ${c[1]}`, href: c[2](encodeURIComponent(sym)) })) : [];
+    const hits = pages.filter(p => p.textContent.toLowerCase().includes(q.toLowerCase()))
+      .map(p => ({ text: p.textContent, href: p.href }));
+    found = code || !hits.length || !q ? acts.concat(hits) : hits.concat(acts);
+    at = 0; draw();
   };
-  const search = () => { found = pages.filter(p => p.textContent.toLowerCase().includes(input.value.toLowerCase())); at = 0; draw(); };
+  const open = text => { input.value = text || ''; search(); if (!pal.open) pal.showModal(); };
   input.oninput = search;
   input.onkeydown = e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -79,10 +90,24 @@
       at = (at + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % (found.length || 1); draw();
     } else if (e.key === 'Enter' && found[at]) location.href = found[at].href;
   };
+  pal.addEventListener('click', e => { if (e.target === pal) pal.close(); });
   document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      if (!pal.open) { input.value = ''; search(); pal.showModal(); }
-    }
+    const typing = e.target.closest && e.target.closest('input,select,textarea');
+    if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); open(); }
   });
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'btn btn-ghost btn-sm'; btn.textContent = 'Command  /'; btn.onclick = () => open();
+  document.querySelector('.topbar-right')?.prepend(btn);
+  // A symbol in a heatmap tile or the first column of a table opens its actions.
+  main.addEventListener('click', e => {
+    const el = e.target.closest('#hm > div, td:first-child');
+    if (!el || e.target.closest('a,button,input,select')) return;
+    const sym = el.textContent.trim().split('\n')[0];
+    if (/^[A-Z][A-Z0-9&-]{1,19}$/.test(sym)) open(sym);
+  });
+  const wanted = new URLSearchParams(location.search).get('sym'), form = document.getElementById('share-form');
+  if (wanted && form) {
+    document.getElementById('share-symbol').value = wanted.toUpperCase();
+    form.requestSubmit(); form.scrollIntoView({ block: 'start' });
+  }
 })();
