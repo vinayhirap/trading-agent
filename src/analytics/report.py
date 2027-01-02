@@ -139,3 +139,28 @@ def paper(ledger: Path, data_dir=None) -> dict:
         risk = stats.portfolio_risk(values, closes) | {"open_value": sum(values.values()),
                                                        "daily_limit": capital * settings.MAX_DAILY_LOSS_PCT}
     return {"scorecard": card, "risk": risk, "positions": list(positions)}
+
+
+@lru_cache(maxsize=2)
+def _heatmap(path: Path, _stamp: float, top: int) -> dict:
+    last = pd.read_parquet(path, columns=["date"])["date"].max()
+    d = _read(path, [("date", ">=", last - pd.Timedelta(days=100))])
+    d = d[(d["series"] == "EQ") & ~is_etf(d["isin"])]
+    recent = d[d["date"] > sorted(d["date"].unique())[-21:][0]]
+    turnover = recent.groupby("symbol")["turnover"].median().nlargest(top)
+    found = history([*turnover.index], path.parent)
+    rows = []
+    for symbol, value in turnover.items():
+        df = found.get(symbol)
+        if df is None or df.index[-1] != last:          # suspended or renamed
+            continue
+        close = df["close"]
+        change = {k: None if len(close) <= n else round(float(close.iloc[-1] / close.iloc[-1 - n] - 1) * 100, 2)
+                  for k, n in (("1D", 1), ("1W", 5), ("1M", 21), ("1Y", 252))}
+        rows.append({"symbol": symbol, "turnover": float(value), "change": change})
+    return {"asof": str(pd.Timestamp(last).date()), "rows": rows}
+
+
+def heatmap(data_dir=None, top: int = 60) -> dict:
+    path = _file(data_dir)
+    return _heatmap(path, path.stat().st_mtime, top)

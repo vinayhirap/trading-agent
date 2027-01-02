@@ -47,3 +47,9 @@ def test_paper_with_nothing_yet(store, tmp_path):
 def test_missing_store_says_what_to_do(tmp_path):
     with pytest.raises(report.NoData, match="nse_sync"):
         report.share("SBIN", tmp_path)
+
+
+def test_heatmap_leaves_out_funds_and_gives_changes(store):
+    rows = report.heatmap(store)["rows"]
+    assert {r["symbol"] for r in rows} == {"AAA", "NEW"}
+    assert all(r["change"]["1D"] is not None and r["turnover"] > 0 for r in rows)

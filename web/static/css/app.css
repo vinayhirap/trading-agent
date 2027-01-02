@@ -120,3 +120,8 @@ tr:last-child td{border-bottom:0}tbody tr:hover td{background:var(--bg-3)}
 .page-hd>div:first-child{min-width:0;flex:1 1 320px}
 /* the ML panel is added at the top by its own script; show the page's own content first */
 .main{display:flex;flex-direction:column}.main>*{flex-shrink:0}.main>.ml-box{order:99;margin-top:14px}
+
+/* Terminal look: flat black ground, tight panels, amber marks where you are. */
+:root{--bg:#08090b;--bg-1:#0f1114;--bg-2:#15181c;--bg-3:#1c2026;--border:#24282f;--r:4px;--r-sm:3px}
+.nav-link.active{background:var(--bg-3);box-shadow:inset 2px 0 0 var(--gold)}
+.main{padding:14px 16px}
