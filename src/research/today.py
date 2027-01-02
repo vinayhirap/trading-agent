@@ -59,7 +59,8 @@ def size(found: list, portfolio, capital: float, today: date,
             break
         name, close, stop = c["symbol"], c["close"], c["stop"]
         if name in portfolio.positions or entry_block(
-                portfolio.closed_trades, portfolio.initial_capital, name, today, portfolio.dd_reviewed):
+                portfolio.closed_trades, portfolio.initial_capital, name, today, portfolio.dd_reviewed,
+                locked=portfolio.dd_locked):
             continue
         allowed = max(0.0, min(capital * risk_pct, room))
         qty = max_quantity(close, stop, capital, cash, allowed / capital)
@@ -148,7 +149,8 @@ def live(scan: dict | None, portfolio, priced: list, today: date, last_session: 
         if not unpriced else None
     limit = capital * max_daily_loss_pct
 
-    blocked = entry_block(portfolio.closed_trades, portfolio.initial_capital, "", today, portfolio.dd_reviewed)
+    blocked = entry_block(portfolio.closed_trades, portfolio.initial_capital, "", today, portfolio.dd_reviewed,
+                          locked=portfolio.dd_locked)
     if not blocked and realized_today <= -limit:
         blocked = "Daily loss limit reached. No new entries today."
     if not blocked and loss is not None and loss <= -limit:

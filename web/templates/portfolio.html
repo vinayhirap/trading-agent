@@ -12,6 +12,7 @@ summary{cursor:pointer;font-weight:600}
   <div class="page-sub">Practice money only. Your real holdings are under <a href="/holdings" style="text-decoration:underline">My holdings</a>.</div></div>
   <div class="page-actions"><a href="/api/paper/trades.csv" class="btn btn-ghost" download>Download sales (CSV)</a><a href="/trade" class="btn btn-primary">New paper order</a></div></div>
 <div class="note" id="fail" hidden></div>
+<div class="note" id="stale-actions" hidden>Split and bonus data is missing or old. Run win\nse_sync.ps1. Until then a fall of more than 10% below a stop is not sold automatically.</div>
 <div class="kpi-row">
   <div class="kpi"><div class="kpi-lbl">Account value</div><div class="kpi-val" id="k-value">—</div><div class="kpi-sub" id="k-cap"></div></div>
   <div class="kpi"><div class="kpi-lbl">Total profit or loss</div><div class="kpi-val" id="k-total">—</div><div class="kpi-sub" id="k-pct"></div></div>
@@ -58,6 +59,7 @@ const live = x => { const m = Market.prices[x.symbol]; return x.price != null &&
 /* Open rows and the figures that move with the price. */
 function paint() {
   if (!p) return;
+  $("stale-actions").hidden = !p.actions_stale;
   let value = p.cash, open = 0, unknown = 0;
   const rows = p.positions.map(x => {
     const px = live(x), old = x.price != null && isStale(x.symbol);
@@ -68,7 +70,7 @@ function paint() {
     if (net == null) unknown++; else open += net;
     return {x, px, net, old};
   });
-  $("open").innerHTML = rows.map(({x, px, net, old}) => `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(x.symbol)}">${esc(x.symbol)}</a></td><td class="r">${x.quantity}</td>
+  $("open").innerHTML = rows.map(({x, px, net, old}) => `<tr><td class="ui"><a href="/charts?sym=${encodeURIComponent(x.symbol)}">${esc(x.symbol)}</a>${x.note ? `<div class="dn" style="font-size:11px;white-space:normal">Not sold automatically. ${esc(x.note)}</div>` : ""}</td><td class="r">${x.quantity}</td>
       <td class="r">${num(x.entry)}</td><td class="r ${old ? "dim" : ""}">${px == null ? "no price" : num(px) + (isClosed(x.symbol) ? " (last close)" : old ? " (stale)" : "")}</td>
       <td class="r ${tone(net)}">${net == null ? "unknown" : signed(net, 2)}</td><td class="r"></td>
       <td class="r">${x.stop ? num(x.stop) : "—"}${px && x.stop ? ` <span class="dim">${num((px - x.stop) / px * 100, 1)}%</span>` : ""}
