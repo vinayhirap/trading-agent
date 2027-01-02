@@ -133,8 +133,8 @@ function card(r) {
   const money = r.priced ? `${r.quantity} ${r.quantity === 1 ? "share" : "shares"} × ${rupees(r.price, 2)} (close of ${r.as_of})` : "No price found; value shown is at cost";
   const cost = r.avg == null ? "Buy price unknown" : `Average ${rupees(r.avg, 2)}, invested ${rs(r.invested)}`;
   const exit = r.sell_cost == null ? "" : `<p class="dim">Selling all now would cost about ${rupees(r.sell_cost, 2)}${r.net_pnl == null ? "" : `, leaving ${gain(r.net_pnl)} before tax`}.</p>`;
-  return `<details class="h-row" data-symbol="${r.symbol}"><summary class="h-grid">
-    <span><strong>${r.symbol}</strong>${r.flags.length ? ' <span class="v-bad">⚠ check news</span>' : ""}<span class="sub">${r.sector}</span></span>
+  return `<details class="h-row" data-symbol="${esc(r.symbol)}"><summary class="h-grid">
+    <span><strong>${esc(r.symbol)}</strong>${r.flags.length ? ' <span class="v-bad">⚠ check news</span>' : ""}<span class="sub">${esc(r.sector)}</span></span>
     <span class="verdict v-${TONE[r.verdict] || "warn"}">${r.verdict}</span>
     <span class="num"><span class="lbl">Value</span>${rs(r.value)}<span class="sub">${!r.priced ? "at cost" : r.stale ? `price of ${r.as_of}` : ""}</span></span>
     <span class="num ${tone(r.day_pct)}"><span class="lbl">Day</span>${pc(r.day_pct)}<span class="sub">${r.day_change == null ? "" : gain(r.day_change)}</span></span>
@@ -189,10 +189,10 @@ function render(next) {
   const mark = c => c.ok === true ? '<span class="v-good">✓</span>' : c.ok === false ? '<span class="v-warn">!</span>' : '<span class="v-flat">?</span>';
   $("h-panels").innerHTML =
     `<div class="panel"><h3>Risk spread check</h3>${report.checks.map(c => `<div class="chk">${mark(c)}<strong>${c.name}</strong><span class="dim">${c.text}</span></div>`).join("")}</div>`
-    + `<div class="panel"><h3>By sector</h3>${report.sectors.map(x => `<div class="bar"><span>${x.name}</span><span><i style="width:${x.weight}%"></i></span><span class="num">${x.weight}%</span></div>`).join("")}</div>`;
+    + `<div class="panel"><h3>By sector</h3>${report.sectors.map(x => `<div class="bar"><span>${esc(x.name)}</span><span><i style="width:${x.weight}%"></i></span><span class="num">${x.weight}%</span></div>`).join("")}</div>`;
   $("h-panels").innerHTML += returns();
   const notes = [...report.warnings, ...(report.note ? [report.note] : [])];
-  $("h-warn").innerHTML = notes.length ? `<div class="warnbox">${list(notes)}</div>` : "";
+  $("h-warn").innerHTML = notes.length ? `<div class="warnbox">${list(notes.map(esc))}</div>` : "";
   const chosen = $("h-filter").value;
   $("h-filter").innerHTML = '<option value="">All verdicts</option>' + [...new Set(report.rows.map(r => r.verdict))].map(v => `<option>${v}</option>`).join("");
   $("h-filter").value = [...$("h-filter").options].some(o => o.value === chosen) ? chosen : "";

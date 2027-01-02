@@ -51,3 +51,21 @@ def test_holdings_news():
               pc = String, tone = () => "", list = a => a.join(""), taxLines = () => "", spark = () => "";
         {function("holdings.html", "card")}
         console.log(card({json.dumps(r)}));"""))
+
+
+def test_holdings_warnings_and_sectors():
+    """A flagged headline is copied into the warning box; sector names come from Yahoo."""
+    report = {"version": 1, "source": "x", "generated_at": "T", "rows": [], "no_price": [], "checks": [],
+              "warnings": [f"X: read it: {HOSTILE['title']}"], "sectors": [{"name": HOSTILE["title"], "weight": 1}]}
+    out = run(f"""
+        const els = {{}}; let out = "";
+        const $ = id => els[id] || (els[id] = {{options: [], value: "", setAttribute() {{}},
+            set innerHTML(v) {{ out = out.replace(els[id]["_h"] ?? "\\0", ""); els[id]["_h"] = v; out += v; }},
+            get innerHTML() {{ return els[id]["_h"] || ""; }}, set textContent(v) {{}}}});
+        let report = null; const hidden = false, VERSION = 1;
+        const rs = String, gain = String, pc = String, rupees = String, tone = () => "", kpi = () => "",
+              returns = () => "", drawList = () => {{}};
+        const list = items => `<ul>${{items.map(i => `<li>${{i}}</li>`).join("")}}</ul>`;
+        {function("holdings.html", "render")}
+        render({json.dumps(report)}); console.log(out);""")
+    assert "<li>" in out and "<img" not in out, out
