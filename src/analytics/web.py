@@ -33,3 +33,8 @@ def rotation():
 @router.get("/paper")
 def paper():
     return _answer(report.paper, PaperBroker.LOG_PATH)
+
+
+@router.get("/heatmap")
+def heatmap():
+    return _answer(report.heatmap)

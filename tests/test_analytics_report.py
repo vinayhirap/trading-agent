@@ -24,11 +24,14 @@ def test_share_keeps_history_across_a_rename(store):
     out = report.share("new", store)
     assert [p["years"] for p in out["periods"]] == [1, 3] and out["periods"][1]["beta"] is not None
     assert len(out["cones"]) == 4
+    assert out["series"][-1]["date"] == out["asof"] and out["series"][0]["nifty"] > 0
 
 
 def test_rotation_leaves_out_funds(store):
     names = {r["symbol"] for r in report.relative_rotation(store)["rows"]}
     assert names == {"AAA", "NEW"}
+    rows = report.relative_rotation(store)["rows"]
+    assert all(len(r["tail"]) == 8 and r["tail"][-1][0] == round(r["strength"], 2) for r in rows)
 
 
 def test_correlation_reports_unknown_symbols(store):
@@ -44,3 +47,9 @@ def test_paper_with_nothing_yet(store, tmp_path):
 def test_missing_store_says_what_to_do(tmp_path):
     with pytest.raises(report.NoData, match="nse_sync"):
         report.share("SBIN", tmp_path)
+
+
+def test_heatmap_leaves_out_funds_and_gives_changes(store):
+    rows = report.heatmap(store)["rows"]
+    assert {r["symbol"] for r in rows} == {"AAA", "NEW"}
+    assert all(r["change"]["1D"] is not None and r["turnover"] > 0 for r in rows)

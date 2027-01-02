@@ -1,0 +1,43 @@
+<section class="card">
+  <div class="card-hd"><span>Market heatmap</span></div>
+  <p class="page-sub" id="hm-note">Loading</p>
+  <div id="hm-tabs">{% for p in ["1D","1W","1M","1Y"] %}<button type="button" class="btn btn-ghost btn-sm" data-p="{{ p }}" aria-pressed="false">{{ p }}</button> {% endfor %}</div>
+  <div id="hm" style="position:relative;height:440px;margin-top:10px"></div>
+</section>
+<script>
+(async () => {
+  const box = document.getElementById('hm'), note = document.getElementById('hm-note');
+  const tabs = [...document.querySelectorAll('#hm-tabs button')], full = {'1D':3,'1W':7,'1M':15,'1Y':50};
+  let data;
+  try { data = await (await fetch('/api/analytics/heatmap')).json(); } catch (e) { note.textContent = 'Could not load the heatmap. Reload the page.'; return; }
+  if (!data.ok) { note.textContent = data.error; return; }
+  const tiles = data.rows.map(r => {
+    const a = document.createElement('div');
+    a.style.cssText = 'position:absolute;overflow:hidden;border:1px solid var(--bg);padding:2px 4px;font-size:11px;white-space:pre;transition:background-color .4s';
+    box.appendChild(a); return a;
+  });
+  function split(items, x, y, w, h) {
+    if (items.length === 1) { Object.assign(tiles[items[0]].style, {left:x+'px', top:y+'px', width:w+'px', height:h+'px'}); return; }
+    const total = items.reduce((s,i) => s + data.rows[i].turnover, 0);
+    let k = 0, sum = 0;
+    while (k < items.length - 1 && sum < total / 2) sum += data.rows[items[k++]].turnover;
+    const f = sum / total, a = items.slice(0,k), b = items.slice(k);
+    if (w > h) { split(a,x,y,w*f,h); split(b,x+w*f,y,w*(1-f),h); }
+    else { split(a,x,y,w,h*f); split(b,x,y+h*f,w,h*(1-f)); }
+  }
+  const layout = () => tiles.length && box.clientWidth && split([...tiles.keys()], 0, 0, box.clientWidth, box.clientHeight);
+  function show(p) {
+    tabs.forEach(t => t.setAttribute('aria-pressed', t.dataset.p === p));
+    tabs.forEach(t => t.style.borderColor = t.dataset.p === p ? 'var(--gold)' : '');
+    data.rows.forEach((r,i) => {
+      const v = r.change[p], s = v == null ? 0 : Math.min(Math.abs(v) / full[p], 1);
+      const text = r.symbol + '\n' + (v == null ? '--' : (v > 0 ? '+' : '') + v.toFixed(2) + '%');
+      tiles[i].textContent = text; tiles[i].title = text;
+      tiles[i].style.backgroundColor = `color-mix(in srgb, ${v >= 0 ? '#12915f' : '#c23b4a'} ${Math.round(s*100)}%, #28303b)`;
+    });
+    note.textContent = `${data.rows.length} most traded shares, prices to ${data.asof}. Tile size is turnover. Not a signal.`;
+  }
+  tabs.forEach(t => t.onclick = () => show(t.dataset.p));
+  layout(); show('1D'); new ResizeObserver(layout).observe(box);
+})();
+</script>
