@@ -1,0 +1,25 @@
+<section class="card">
+  <div class="card-hd"><span>My watchlist</span></div>
+  <p class="page-sub" id="wl-note">Loading</p>
+  <table style="width:100%"><thead><tr><th>Symbol</th><th>Price</th><th>1W %</th><th>1M %</th></tr></thead><tbody id="wl-body"></tbody></table>
+</section>
+<script>
+(async () => {
+  const note = document.getElementById('wl-note');
+  let stars = [];
+  try { stars = JSON.parse(localStorage.getItem('watch') || '[]'); } catch (e) {}
+  if (!stars.length) { note.textContent = 'Empty. Star a share in the stock filter on Analytics.'; return; }
+  let data;
+  try { data = await (await fetch('/api/analytics/screener')).json(); } catch (e) { note.textContent = 'Could not load prices. Reload the page.'; return; }
+  if (!data.ok) { note.textContent = data.error; return; }
+  const rows = data.rows.filter(r => stars.includes(r.symbol));
+  document.getElementById('wl-body').replaceChildren(...rows.map(r => {
+    const tr = document.createElement('tr');
+    ['symbol', 'price', 'week', 'month'].forEach(k => { tr.insertCell().textContent = r[k] ?? '--'; });
+    return tr;
+  }));
+  const gone = stars.filter(s => !rows.some(r => r.symbol === s));
+  note.textContent = `End-of-day prices to ${data.asof}.` + (data.age_days > 4 ? ` WARNING: ${data.age_days} days old.` : '')
+    + (gone.length ? ` Not in the 300 most traded: ${gone.join(', ')}.` : '');
+})();
+</script>

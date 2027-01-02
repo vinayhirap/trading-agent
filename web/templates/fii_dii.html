@@ -6,6 +6,10 @@
 .flows th:not(:first-child),.flows td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 .flows th:last-child.src,.flows td:last-child.src{text-align:left}
 #chart svg{width:100%;height:auto;display:block}
+#chart.grow rect{transform-box:fill-box;transform-origin:center;animation:grow .6s ease-out backwards}
+#chart.grow polyline{animation:wipe 1s ease-out backwards}
+@keyframes grow{from{transform:scaleY(0)}}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 .key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px}
 </style>
 <div class="page-hd">
@@ -98,7 +102,7 @@ const dayName = iso => new Date(iso + "T12:00:00+05:30").toLocaleDateString("en-
 const put = (id, v) => { const el = document.getElementById(id); el.textContent = fmtNet(v); el.className = "kpi-val " + netTone(v); };
 const set = (id, text) => { document.getElementById(id).textContent = text; };
 
-let series = [];
+let series = [], drawn = "";
 function draw() {
   const rows = series.slice(-$("range").value), sum = $("view").value === "sum";
   const box = $("chart");
@@ -121,6 +125,9 @@ function draw() {
   const nLo = Math.min(...seen.map(p => p[1])), nHi = Math.max(...seen.map(p => p[1]));
   if (seen.length > 1) marks += `<polyline fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" opacity=".75" points="${seen.map(p => `${p[0]},${top + (nHi - p[1]) / (nHi - nLo || 1) * h}`).join(" ")}"/>`;
   const niftyText = seen.length > 1 ? ` Dashed line: NIFTY 50 close, own scale, ${Math.round(nLo).toLocaleString("en-IN")} to ${Math.round(nHi).toLocaleString("en-IN")}${seen.length < pts.length ? ` (${seen.length} of ${pts.length} days)` : ""}.` : "";
+  const key = [$("range").value, $("view").value, rows.length, Object.keys(nifty).length].join();
+  box.classList.toggle("grow", key !== drawn);
+  drawn = key;
   box.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="FII and DII net flows">
     <line x1="${left}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" opacity=".4"/>${marks}
     ${[...new Set([hi, 0, lo])].map(label).join("")}
